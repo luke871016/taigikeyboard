@@ -19,6 +19,16 @@ extension ActionHandler {
             return false
         }
 
+        // The ↻ key of a TPS custom layout types nothing: while composing it turns the glyph before
+        // the caret into the next of its key's ring (engine `TpsCycle`); idle it does nothing, and the
+        // next-word row stays.
+        if char == CustomLayout.cycleKey, settings.inputMode == .tps {
+            if composingManager.isComposing, let layout = settings.activeCustomLayout {
+                composingManager.tpsCycle(layout.cycleRings)
+            }
+            return true
+        }
+
         // Unified case transformation. Adapter: KK's Keyboard.KeyboardCase →
         // RustEngineBridge.CaseTransformLetterCase. `autoCap` is read for
         // logging only — `transformInputCase` ignores it, as the legacy
@@ -69,20 +79,14 @@ extension ActionHandler {
                     composingManager.appendCharacter(processedChar)
                 }
             } else {
-                // Not composing: check NextWord state
-                if processedChar == "-", nextWordController.isShowing {
-                    // "-" during NextWord: output directly, keep NextWord suggestions
-                    hostText.insert("-")
-                    logger.debug("[INPUT] '-' committed in NextWord mode, keeping suggestions")
+                // Not composing: clear any NextWord suggestions before entering composing
+                if nextWordController.isShowing {
+                    nextWordController.clearDisplay()
+                }
+                if isTPS {
+                    composingManager.tpsKey(processedChar)
                 } else {
-                    if nextWordController.isShowing {
-                        nextWordController.clearDisplay()
-                    }
-                    if isTPS {
-                        composingManager.tpsKey(processedChar)
-                    } else {
-                        composingManager.startComposing(with: processedChar)
-                    }
+                    composingManager.startComposing(with: processedChar)
                 }
             }
         } else if composingManager.isComposing, processedChar.first?.isNumber == true {
@@ -95,7 +99,7 @@ extension ActionHandler {
         } else {
             // Non-composing char (punctuation, symbols, etc.) → commit then output
             if composingManager.isComposing {
-                composingManager.commitComposition()
+                commitCompositionWithLeadingHyphenSwallow()
             }
             // Model B §10.3: the engine commit (commitComposition→CommitRaw)
             // already applies the terminal next-word handshake (records the
@@ -205,7 +209,7 @@ extension ActionHandler {
             // commit bumps the NextWord generation so the engine's in-flight
             // prediction query is dropped stale. The space joins the held
             // commit, so the host gets one write (`HostTextWriter`, #352).
-            composingManager.commitComposition()
+            commitCompositionWithLeadingHyphenSwallow()
             hostText.insert(" ")
             nextWordController.clearDisplay()
         } else if let period = insertSpaceOrDoubleSpacePeriod(isFullWidthPunctuation: settings.isFullWidthPunctuation) {
@@ -215,10 +219,27 @@ extension ActionHandler {
         return true
     }
 
-    /// Writes a space, or — when the previous event was a plain space, nothing
+    /// Whether an idle Space press should be absorbed by the auto-inserted space
+    /// already in front of the caret (`INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE`).
+    /// Requires the provenance arm + live candidate-spacing switch, a collapsed
+    /// caret, and a space immediately before it.
+    // CROSS-PLATFORM INVARIANT — mirrors Android TextInputKeyHandler.kt
+    // `shouldSwallowIdleSpace`. Drift causes silent divergence.
+    static func shouldSwallowIdleSpace(
+        isAutoSpaceSwapArmed: Bool,
+        hasSelection: Bool,
+        textBeforeCaret: String?,
+    ) -> Bool {
+        isAutoSpaceSwapArmed && !hasSelection && textBeforeCaret?.last == " "
+    }
+
+    /// Absorbs the first idle Space when an auto-inserted space is armed before
+    /// a collapsed caret (`shouldSwallowIdleSpace`), marking it with `notePlainSpace()`
+    /// so a rapid second Space can still trigger double-space-to-period. Otherwise
+    /// writes a space, or — when the previous event was a plain space, nothing
     /// is selected and the engine's `doubleSpacePeriod` earns a period —
     /// replaces that space with it. Always on, no setting. Returns the period
-    /// written, or nil for a plain space.
+    /// written, or nil for a plain/swallowed space.
     // CROSS-PLATFORM INVARIANT — mirrors Android
     // TextInputKeyHandler.commitSpaceOrDoubleSpacePeriod. Drift causes silent divergence.
     // Characters of context the double-space rule reads: the space and the one before it.
@@ -228,6 +249,18 @@ extension ActionHandler {
     @discardableResult
     private func insertSpaceOrDoubleSpacePeriod(isFullWidthPunctuation: Bool) -> String? {
         let proxy = controllerContext.textDocumentProxy
+        if isAutoSpaceSwapArmed {
+            let hasSelection = !(proxy.selectedText ?? "").isEmpty
+            let textBeforeCaret = hasSelection ? nil : proxy.documentContextBeforeInput
+            if Self.shouldSwallowIdleSpace(
+                isAutoSpaceSwapArmed: true,
+                hasSelection: hasSelection,
+                textBeforeCaret: textBeforeCaret,
+            ) {
+                notePlainSpace()
+                return nil
+            }
+        }
         // The selection is read last: most second spaces earn no period.
         let replacement: String? = if let millis = millisSincePlainSpace,
                                       let context = proxy.documentContextBeforeInput,
@@ -305,14 +338,13 @@ extension ActionHandler {
 
         // Taigi mode
         if composingManager.isComposing {
-            // Captured before the commit clears it.
-            let capturedRawInput = composingManager.rawInput
             // Read before the commit, so a host callback cannot change the field first.
             let isActionField = Self.isActionReturnKey(controllerContext.textDocumentProxy.returnKeyType)
 
-            // Enter commits raw input (literal keystrokes).
-            // This allows English words to pass through without tone conversion
-            // (Google Pinyin convention: Enter = raw Latin text, Space = converted text)
+            // Enter commits the composition as rendered, not a converted
+            // candidate, so English words pass through without tone
+            // conversion (Google Pinyin convention: Enter = raw Latin text,
+            // Space = converted text).
             //
             // Model B §10.3: `commitComposition()`→CommitRaw → the engine's
             // Continuous final-commit emits the terminal
@@ -326,7 +358,7 @@ extension ActionHandler {
             // double-recorded the association. Removing it is
             // behavior-preserving and makes the engine effect the SOLE
             // source (§10.3).
-            composingManager.commitComposition()
+            let outcome = commitCompositionWithLeadingHyphenSwallow()
 
             // The first Return in an action field (Send / Search / Go …) only
             // confirms the composition, with no auto space; the next Return
@@ -336,14 +368,15 @@ extension ActionHandler {
                 return true
             }
 
-            // Auto-space follows what the commit WROTE, not the output mode:
-            // a raw commit is romanization in TL/POJ and Bopomofo in TPS. The
-            // hyphen check runs on the committed string, so a hyphen the user is
-            // continuing suppresses the space.
-            appendAutoSpaceIfEarned(
-                documentText: capturedRawInput,
-                wroteRomanization: Self.rawPreeditWritesRomanization(isTPSLayout: isTPSLayout),
-            )
+            // Auto-space follows what the commit WROTE, as the engine judged it
+            // (`CommitResolution.earns_auto_space`: romanization off the TPS
+            // input mode, no trailing hyphen); the gate is Auto-Space alone, as a
+            // raw commit is no bracket unit. A commit that wrote nothing earns
+            // nothing (CROSS-PLATFORM INVARIANT — mirrors Android
+            // TextInputKeyHandler.handleEnter and the desktops).
+            if case let .finalized(earnsAutoSpace, _) = outcome {
+                appendAutoSpace(ifEarned: earnsAutoSpace && settings.isAutoSpaceEnabled)
+            }
             return true
         } else {
             hostText.insert("\n")

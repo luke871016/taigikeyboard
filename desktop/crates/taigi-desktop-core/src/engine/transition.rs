@@ -43,6 +43,10 @@ pub struct ComposingTransition {
     /// Where the caret sits in `display_text`, as a UTF-16 offset — the end
     /// unless the user moved it (`MoveCaret`).
     pub caret_utf16: u32,
+    /// True when the composition's first raw segment starts with `-` (`-`, `--`,
+    /// TPS `=`, or idle `f` when `f_types_hyphen` is on). False when Idle or once
+    /// edited away.
+    pub opens_with_hyphen: bool,
 }
 
 impl ComposingTransition {
@@ -54,6 +58,7 @@ impl ComposingTransition {
             effects: response.effect.iter().filter_map(Effect::decode).collect(),
             is_composing: response.is_composing,
             caret_utf16: preedit.caret_utf16,
+            opens_with_hyphen: preedit.opens_with_hyphen,
         }
     }
 }
@@ -93,7 +98,7 @@ impl Effect {
 /// One span-local continuous-input candidate.
 ///
 /// `consumed_span_end` is a byte offset into the raw buffer the engine holds,
-/// and `canonical_tl` is the identity romanization (Core Principle #7 keys a
+/// and `canonical_tl` is the identity romanization (Core Principle #6 keys a
 /// word on the `(Hanji, canonical TL)` pair). Both must be round-tripped back
 /// to the engine verbatim on commit.
 #[derive(Clone, Debug, PartialEq)]

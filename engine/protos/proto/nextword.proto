@@ -123,8 +123,9 @@ message ResetAll {
 }
 
 // Platform → engine visibility sync. Pushes the prediction bar's visibility
-// to state after platform rendering of an async predict() result. No effects,
-// no generation bump; just state.predictions_visible = visible.
+// to state after platform rendering of an async predict() result. No
+// generation bump; state.predictions_visible = visible, and `visible = true`
+// emits RescheduleContextTimeout (shown predictions get the full window).
 message SetPredictionsVisible {
   bool visible = 1;
 }
@@ -178,8 +179,9 @@ message PredictNext {
   string                          roman             = 7;
 }
 
-// Pre-merge un-scored row tagged by source. Platform NextWordService.predict
-// returns these directly post-v3.5.5; Rust filter does merge + score.
+// Pre-merge un-scored row tagged by source. `dispatch` builds these from the
+// bundled lexicon lookup and the user rows (`dispatch/src/predict.rs`); the
+// nextword filter merges + scores them.
 message RawNextWordPrediction {
   string hanji        = 1;
   string tl           = 2;

@@ -41,15 +41,15 @@ pub(crate) enum Intent {
     /// Backspace — re-queries using the last character as context.
     Backspace { last_char: String, now_ms: i64 },
     /// Context timeout — resets state and clears candidates after the 30 s idle window.
-    ContextTimeoutFired { now_ms: i64 },
+    ContextTimeoutFired,
     /// New composing — hides candidates, keeps context; emits ClearPredictionsUI if showing.
-    ClearForNewComposing { now_ms: i64 },
+    ClearForNewComposing,
     /// Full reset — same as the context timeout, clearing all state.
-    ResetAll { now_ms: i64 },
-    /// Platform-driven UI visibility sync. Mutates `state.predictions_visible` only;
-    /// no effects, no generation bump. Called by the platform after
-    /// rendering the result of an async predict() so subsequent clear/reset
-    /// paths know whether to emit `ClearPredictionsUI`.
+    ResetAll,
+    /// Platform-driven UI visibility sync. Mutates `state.predictions_visible`;
+    /// no generation bump. `true` emits `RescheduleContextTimeout`. Called by
+    /// the platform after rendering the result of an async predict() so
+    /// subsequent clear/reset paths know whether to emit `ClearPredictionsUI`.
     SetPredictionsVisible { visible: bool },
 }
 

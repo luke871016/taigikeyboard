@@ -49,6 +49,8 @@ final class ComposingBackend {
 
     /// The owner's composition as the last reply described it.
     private var isOwnerComposing = false
+    /// Whether the owner's composition opens with a raw ASCII hyphen (`Preedit.opens_with_hyphen`).
+    private var isOwnerLeadingHyphen = false
 
     init(
         coordinator: ComposingSessionCoordinator,
@@ -70,6 +72,11 @@ final class ComposingBackend {
         owns(session) && isOwnerComposing
     }
 
+    /// Whether `session` owns the engine and its open composition began with `-`.
+    func isComposingLeadingHyphen(_ session: ComposingSessionToken) -> Bool {
+        owns(session) && isOwnerComposing && isOwnerLeadingHyphen
+    }
+
     /// `session` takes the engine (`takeInputOwnership`); a session that already
     /// holds it keeps its composition. Any list held for a session is dropped:
     /// the window went down with the handover.
@@ -89,12 +96,14 @@ final class ComposingBackend {
         var message = Taigi_DesktopShell_ActivateRequest()
         message.token = session.value
         // A session that already held the engine keeps its composition.
-        if case let .reply(_, _, isComposing) = exchange(
+        if case let .reply(_, _, isComposing, compositionOpensWithHyphen) = exchange(
             .activate(message), settings: snapshot(in: settings.userDefaults), op: "activate",
         ) {
             isOwnerComposing = isComposing
+            isOwnerLeadingHyphen = isComposing && compositionOpensWithHyphen
         } else {
             isOwnerComposing = false
+            isOwnerLeadingHyphen = false
         }
     }
 
@@ -105,6 +114,7 @@ final class ComposingBackend {
     func release(_ session: ComposingSessionToken, settings: SettingsStore) {
         guard coordinator.release(session) else { return }
         isOwnerComposing = false
+        isOwnerLeadingHyphen = false
         var message = Taigi_DesktopShell_ReleaseRequest()
         message.token = session.value
         _ = exchange(.release(message), settings: snapshot(in: settings.userDefaults), op: "release")
@@ -116,12 +126,9 @@ final class ComposingBackend {
         var message = Taigi_DesktopShell_KeyRequest()
         message.token = request.session.value
         message.event = Taigi_DesktopShell_KeyEvent(key)
-        // A swap is a pass-through key's, and only an idle session passes an
-        // attaching character through: composing, it commits with it.
-        let isIdle = !isComposing(request.session)
         message.panel = Self.panel(
             request,
-            attaches: isIdle && passThroughMaySwap(key, settings: request.settings),
+            attaches: keyAttachesToAutoSpace(key, request: request),
         )
         return session(.key(message), in: request, op: "key")
     }
@@ -145,7 +152,10 @@ final class ComposingBackend {
         guard owns(request.session) else { return nil }
         var message = Taigi_DesktopShell_CommitForSymbolPickerRequest()
         message.token = request.session.value
-        message.panel = Self.panel(request, attaches: false)
+        message.panel = Self.panel(
+            request,
+            attaches: isComposingLeadingHyphen(request.session),
+        )
         return session(.commitForSymbolPicker(message), in: request, op: "commitForSymbolPicker")?.effects
     }
 
@@ -188,8 +198,9 @@ final class ComposingBackend {
         message.refetch = refetch
         message.panel = Self.panel(request, attaches: false)
         switch exchange(.represent(message), settings: snapshot(in: request.settings.userDefaults), op: "represent") {
-        case let .reply(_, effects, isComposing):
+        case let .reply(_, effects, isComposing, compositionOpensWithHyphen):
             isOwnerComposing = isComposing
+            isOwnerLeadingHyphen = isComposing && compositionOpensWithHyphen
             switch effects.first {
             case nil:
                 return .unchanged
@@ -210,7 +221,7 @@ final class ComposingBackend {
     /// What became of one request.
     private enum Outcome {
         /// The owner's reply, every effect translated.
-        case reply(handled: Bool, effects: [ComposingEffect], isComposing: Bool)
+        case reply(handled: Bool, effects: [ComposingEffect], isComposing: Bool, compositionOpensWithHyphen: Bool)
         /// Nothing ran, or the session does not own the engine: nothing to
         /// replay, and the key goes to the host.
         case nothing
@@ -228,8 +239,9 @@ final class ComposingBackend {
         op: String,
     ) -> ComposingKeyReply? {
         switch exchange(message, settings: snapshot(in: request.settings.userDefaults), op: op) {
-        case let .reply(handled, effects, isComposing):
+        case let .reply(handled, effects, isComposing, compositionOpensWithHyphen):
             isOwnerComposing = isComposing
+            isOwnerLeadingHyphen = isComposing && compositionOpensWithHyphen
             return ComposingKeyReply(handled: handled, effects: effects)
         case .nothing:
             return nil
@@ -284,7 +296,12 @@ final class ComposingBackend {
                 Self.logger.error("[\(op)] an effect this side cannot replay")
                 return .failedInternally
             }
-            return .reply(handled: reply.handled, effects: effects, isComposing: reply.isComposing)
+            return .reply(
+                handled: reply.handled,
+                effects: effects,
+                isComposing: reply.isComposing,
+                compositionOpensWithHyphen: reply.compositionOpensWithHyphen,
+            )
         case .failInternal:
             Self.logger.error("[\(op)] core failed internally")
             return .failedInternally
@@ -300,6 +317,7 @@ final class ComposingBackend {
     private func recoverFromInternalFailure(session: ComposingSessionToken) -> [ComposingEffect] {
         let wasComposing = isOwnerComposing
         isOwnerComposing = false
+        isOwnerLeadingHyphen = false
         var cancel = Taigi_DesktopShell_CancelRequest()
         cancel.token = session.value
         cancel.panel = Taigi_DesktopShell_PanelState()
@@ -311,10 +329,10 @@ final class ComposingBackend {
 
     /// The window's state, every question asked now, before the request
     /// crosses. The highlight is asked whether or not a list is up — the core's
-    /// picker commit reads it; the slots only while one is. The swap's
-    /// client check — two client queries — is asked only when a swap can
-    /// happen: an arm and what the request writes attaches (`attaches`, read
-    /// last). The switch the swap reads (Auto-Space, or Annotate in Brackets) is
+    /// picker commit reads it; the slots only while one is. The client check
+    /// — two client queries — is asked only when the arm can be consumed:
+    /// an arm and a key or symbol that swaps or swallows (`attaches`, read
+    /// last). The switch the check reads (Auto-Space, or Annotate in Brackets) is
     /// the core's: `pass_through_may_swap` on the key path, `symbol_may_swap`
     /// for a picked symbol.
     private static func panel(
@@ -340,14 +358,43 @@ final class ComposingBackend {
         return panel
     }
 
-    /// Whether a pass-through `key` would take the armed space's place: the
-    /// core's verdict (`pass_through_may_swap`) under `settings` — what the
-    /// key types, or under TPS the full-width mark it writes. False when the
-    /// seam gives no answer (logged): no swap is offered.
+    private func keyAttachesToAutoSpace(_ key: KeyEventSnapshot, request: ComposingRequest) -> Bool {
+        if isComposing(request.session) {
+            return isOwnerLeadingHyphen && composingKeyMaySwallow(
+                key,
+                isListOnScreen: request.panel.isListOnScreen,
+                settings: request.settings,
+            )
+        }
+        return passThroughMaySwap(key, settings: request.settings)
+    }
+
+    /// Whether a pass-through `key` would consume an armed auto space (idle
+    /// Space swallow or attaching-punctuation swap): the core's verdict
+    /// (`pass_through_may_swap`) under `settings` — what the key types, or under
+    /// TPS the full-width mark it writes. False when the seam gives no answer
+    /// (logged): no swap or swallow is offered.
     private func passThroughMaySwap(_ key: KeyEventSnapshot, settings: SettingsStore) -> Bool {
         var message = Taigi_DesktopShell_PassThroughSwapRequest()
         message.event = Taigi_DesktopShell_KeyEvent(key)
         return maySwap(op: "passThroughSwap", request: .passThroughSwap(message), settings: settings) {
+            guard case let .passThroughSwap(reply) = $0 else { return nil }
+            return reply.maySwap
+        }
+    }
+
+    /// Whether `key` arriving mid-composition could finalize and swallow an
+    /// armed preceding auto space (`composing_key_may_swallow`).
+    private func composingKeyMaySwallow(
+        _ key: KeyEventSnapshot,
+        isListOnScreen: Bool,
+        settings: SettingsStore,
+    ) -> Bool {
+        var message = Taigi_DesktopShell_PassThroughSwapRequest()
+        message.event = Taigi_DesktopShell_KeyEvent(key)
+        message.isComposing = true
+        message.isListOnScreen = isListOnScreen
+        return maySwap(op: "composingKeyMaySwallow", request: .passThroughSwap(message), settings: settings) {
             guard case let .passThroughSwap(reply) = $0 else { return nil }
             return reply.maySwap
         }

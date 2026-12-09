@@ -64,6 +64,8 @@ pub const NO_ROWID: u32 = 0;
 /// `IS_VARIANT_BIT` at bit 12. Drift causes silent filter divergence.
 pub const KAUTIAN_BIT: u16 = 1 << 0;
 pub const KHIIN_BIT: u16 = 1 << 9;
+/// Supplementary Word List (`dictionary/supplementary/dev`).
+pub const DEV_BIT: u16 = 1 << 10;
 /// LKK Han-Lo Recommended Characters (`dictionary/supplementary/lkk`).
 pub const LKK_BIT: u16 = 1 << 11;
 pub const VARIANT_BIT: u16 = 1 << 12;
@@ -168,13 +170,13 @@ pub struct Filter {
 
 impl Filter {
     /// Decode a single 32-bit `enabled_sources_bitmask` (the wire format
-    /// both platforms send) into the 3-axis filter. Variant + khiin gates
+    /// every platform sends) into the 3-axis filter. Variant + khiin gates
     /// ride bits 12 + 9 of the same mask; bits 0..=11 carry per-source
     /// enables. `u32::MAX` is the "all sources enabled" sentinel that
     /// short-circuits the per-source mask check inside
     /// [`DictionaryReader::passes_filter`].
-    /// Pinned by `INVARIANT_LEX_FILTER_BITMASK` (audit §4); the layout
-    /// must stay byte-identical to the platform encoder.
+    /// Pinned by `INVARIANT_LEX_FILTER_BITMASK` in `tests/parity.rs`; the
+    /// layout must stay byte-identical to the platform encoders.
     pub fn from_enabled_bitmask(enabled_sources_bitmask: u32) -> Self {
         Self {
             variant: (enabled_sources_bitmask & (1 << 12)) != 0,

@@ -51,7 +51,7 @@ Engine state machine lives in Rust `engine/composing`. Platform side is the effe
 | Keyword | Definition | Owner |
 |---------|-----------|-------|
 | **Suggestion** | A candidate word (text + title + subtitle + metadata) | iOS KeyboardKit `AutocompleteSuggestion` (built in `Candidates/Services/TaigiAutocompleteService.swift`) / Android `ime/text/candidates/CandidateStrip.kt` composable |
-| **literalRomanCandidate** | The typed-text candidate (the romanization as typed), built in the engine; `FetchAtPos.literal_roman_candidate_disabled` (§34 / S22) gates it | `engine/protos/proto/composing.proto` (`literal_roman_candidate_disabled`), `engine/composing/src/requests.rs` |
+| **literalRomanCandidate** | The typed-text candidate (the romanization as typed), built in the engine; `FetchAtPos.literal_roman_candidate_disabled` (§34 / S22) gates it | `engine/protos/proto/composing.proto` (`literal_roman_candidate_disabled`), `engine/composing/src/continuous/listing.rs` |
 | **learnedPhrase** | A learned phrase (`learned_phrases.db`) handed to the continuous fetch | Rust `lexicon::LearnedEntry` (`engine/lexicon/src/continuous/mod.rs`) |
 | **searchKey** | fst lookup key (`tl:` / `poj:` / `hanzi:` prefix + normalized form) | Rust `phonetics::KeyFamily::search_key` (`hanzi:` = `phonetics::HANJI_KEY_PREFIX`) |
 
@@ -103,7 +103,7 @@ NextWord state machine lives in Rust `engine/nextword`. Platform glue handles ti
 ### 7. Diagnostics (`engine/diagnostics.md`)
 | Keyword | Definition | Key Class/Method |
 |---------|-----------|-----------------|
-| **DiagnosticInfo** | Minimal device metadata (appVersion, buildNumber, osVersion, deviceModel) | `DiagnosticService.gather()` |
+| **DiagnosticInfo** | Minimal device metadata (appVersion, buildNumber, osVersion, deviceModel; Android also bottomInset) | `DiagnosticService.gather()` |
 | **diagnosticActions** | Copy / Share / Email — user-initiated only, no automatic transmission | Tab4 UI buttons |
 
 ### 8. Keyboard Overlays

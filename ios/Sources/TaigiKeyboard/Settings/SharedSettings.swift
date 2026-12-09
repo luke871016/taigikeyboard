@@ -97,6 +97,13 @@ final class SharedSettings {
     // Raw strings shared with Android (`keyboard__one_handed_mode` / `keyboard__toolbar_keyboard_action`).
     private static let oneHandedModeKey: SettingsKey<OneHandedMode> = .rawRep("oneHandedMode", default: .off)
     private static let keyboardToolbarActionKey: SettingsKey<KeyboardToolbarAction> = .rawRep("keyboardToolbarAction", default: .dismiss)
+    /// Off until the user turns it on. iOS only so far.
+    private static let isSpaceFlickEnabledKey: SettingsKey<Bool> = .bool("spaceFlickEnabled", default: false)
+    /// The Taigi mode English was last entered from: where a space-bar flick returns to (`SpaceFlick`).
+    private static let lastTaigiInputModeKey: SettingsKey<InputMode> = .rawRep("lastTaigiInputMode", default: .tl)
+    // CROSS-PLATFORM INVARIANT — mirrors Android PreferenceKeys.SPLIT_KEYBOARD_ENABLED (#1272): same
+    // key string and default (on). Drift causes silent divergence.
+    private static let isSplitKeyboardEnabledKey: SettingsKey<Bool> = .bool("keyboard__split_keyboard_enabled", default: true)
 
     /// Globe key has a device-dependent default (`DeviceCapabilities.prefersGlobeKeyByDefault`)
     /// so the getter is hand-written; the descriptor is reused for writes
@@ -262,9 +269,12 @@ final class SharedSettings {
     ///   layout (`enterLayoutScript`), after the TPS restore.
     /// - All cascading writes go through `userDefaults.set(_, for:)`, which
     ///   bypasses the property setter (no re-entry into the state machine).
-    func setInputMode(_ newMode: InputMode) {
+    private func setInputMode(_ newMode: InputMode) {
         let oldMode = inputMode
         userDefaults.set(newMode, for: Self.inputModeKey)
+        if newMode == .english {
+            rememberTaigiInputMode(oldMode)
+        }
 
         if newMode == .tps, oldMode != .tps {
             let currentLayout = keyboardLayoutType
@@ -322,7 +332,7 @@ final class SharedSettings {
     /// `keyboardLayoutType == .tps` before restoring layout. This mirrors
     /// HEAD~1 byte-for-byte; any future symmetrization belongs in a
     /// separate slice.
-    func setKeyboardLayoutType(_ newLayout: KeyboardLayoutType) {
+    private func setKeyboardLayoutType(_ newLayout: KeyboardLayoutType) {
         // Choosing a layout (a built-in card, the keyboard picker, reset) ends a custom selection;
         // `applyCustomLayout(_:)` re-selects one afterwards. `setInputMode(_:)` changes it only
         // when entering the other romanization script (`enterLayoutScript`).
@@ -348,7 +358,25 @@ final class SharedSettings {
             }
         } else if newLayout != .tps, oldLayout == .tps {
             userDefaults.set(modeAfterLeavingTps, for: Self.inputModeKey)
+            if modeAfterLeavingTps == .english {
+                rememberTaigiInputMode(.tps)
+            }
         }
+    }
+
+    /// The Taigi mode (Tâi-lô, Pe̍h-ōe-jī or TPS) in use before English was entered; Tâi-lô when
+    /// English has never been entered. A space-bar flick in English returns to it (`SpaceFlick`).
+    var lastTaigiInputMode: InputMode {
+        let mode = userDefaults.value(for: Self.lastTaigiInputModeKey)
+        return mode == .english ? .tl : mode
+    }
+
+    /// Called with the mode English is entered from, on both ways in: the input mode itself
+    /// (`setInputMode(_:)`) and leaving the TPS layout for one whose mode was English.
+    private func rememberTaigiInputMode(_ mode: InputMode) {
+        // Every App Group write wakes the extension's `syncSettings()`; skip an unchanged one.
+        guard mode != .english, mode != lastTaigiInputMode else { return }
+        userDefaults.set(mode, for: Self.lastTaigiInputModeKey)
     }
 
     /// The input mode after selecting a non-TPS layout: the live mode, or — while the layout is
@@ -574,6 +602,25 @@ final class SharedSettings {
     var keyboardToolbarAction: KeyboardToolbarAction {
         get { userDefaults.value(for: Self.keyboardToolbarActionKey) }
         set { userDefaults.set(newValue, for: Self.keyboardToolbarActionKey) }
+    }
+
+    // MARK: - Space-bar flick
+
+    /// A quick left or right flick on the space bar switches between English and the Taigi mode
+    /// used last (`SpaceFlickController`). Off by default.
+    var isSpaceFlickEnabled: Bool {
+        get { userDefaults.value(for: Self.isSpaceFlickEnabledKey) }
+        set { userDefaults.set(newValue, for: Self.isSpaceFlickEnabledKey) }
+    }
+
+    // MARK: - Split keyboard
+
+    /// Split Keyboard toggle (on by default): the key rows break into two halves around a gap
+    /// where the keyboard is wide on a large screen (`SplitKeyboardTrigger`). One-handed mode,
+    /// while on, keeps the rows whole without clearing this. Mirrors Android `isSplitKeyboardEnabled`.
+    var isSplitKeyboardEnabled: Bool {
+        get { userDefaults.value(for: Self.isSplitKeyboardEnabledKey) }
+        set { userDefaults.set(newValue, for: Self.isSplitKeyboardEnabledKey) }
     }
 
     // MARK: - Globe Key
@@ -816,6 +863,13 @@ final class SharedSettings {
         return true
     }
 
+    /// Adds a layout read from a shared link at the end, leaving the selection alone. Returns false
+    /// at the cap or on write failure.
+    @discardableResult
+    func importCustomLayout(_ layout: CustomLayout) -> Bool {
+        userLayoutStore.save(layout)
+    }
+
     /// Saves a copy of `layout` named `name` right after it, leaving the selection alone. Returns
     /// false at the cap or on write failure.
     @discardableResult
@@ -880,6 +934,7 @@ final class SharedSettings {
         keyboardLayoutType = .phahTaigi
         // After the pair above: its setters run the TPS state machine, which reads these backups.
         userDefaults.remove(Self.inputModeBeforeTpsKey)
+        userDefaults.remove(Self.lastTaigiInputModeKey)
         userDefaults.remove(Self.layoutBeforeTpsKey)
         userDefaults.remove(Self.tpsCustomLayoutIdKey)
         userDefaults.remove(Self.layoutScriptOwnerKey)
@@ -917,6 +972,8 @@ final class SharedSettings {
         isToolbarAutoCollapse = true
         oneHandedMode = .off
         keyboardToolbarAction = .dismiss
+        isSpaceFlickEnabled = false
+        isSplitKeyboardEnabled = true
         // Globe key: remove stored value so device-based default takes effect
         userDefaults.remove(Self.isGlobeKeyEnabledKey)
         // TPS

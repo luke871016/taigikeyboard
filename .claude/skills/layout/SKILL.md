@@ -114,7 +114,7 @@ No harness script: you drive one emulator with `adb`, read every screenshot, and
 - **Key faces**: one screenshot of the keyboard per keyboard layout (plus the number row, where tone marks sit).
 - **Layers**: on `phahTaigi`, one screenshot each of Shift, `SYMBOLS`, `SYMBOLS2` (`ime/text/keyboard/KeyboardMode.kt`), and the number / phone pads from the contact form's Phone field.
 - **Long-press popups**: per keyboard layout, hold the key with the longest popup list (up to 9 entries, `CustomLayout.MAX_CALLOUTS`), the leftmost and the rightmost key that have one, and a top-row key, and screenshot while held: `adb -s emulator-5554 shell input swipe x y x y 3000 &`, `screencap` about 1.5 s later. Popup code: `ime/popup/` (`KeyPopupManager.kt`, `KeyPopupBox.kt`).
-- **Custom layout**: create one in the app's Layout editor (driven with taps or Maestro) that packs the longest keys the editor offers (multi-letter finals such as `ng`, `nn`) into one row and a 9-entry popup on an edge key; screenshot its key faces and that popup. Up to 5 custom layouts exist (`CustomLayout.MAX_CUSTOM_LAYOUTS`); delete the test layout at the end.
+- **Custom layout**: create one in the app's Layout editor (driven with taps or Maestro) that packs the longest keys the editor offers (multi-letter finals such as `ng`, `nn`) into one row and a 9-entry popup on an edge key; screenshot its key faces and that popup. Up to 10 custom layouts exist (`CustomLayout.MAX_CUSTOM_LAYOUTS`); delete the test layout at the end.
 - **Fullscreen**: in landscape, confirm the app's own field stays visible above the keyboard (no extract editor).
 
 ### 5.5 Instrumented tests
@@ -126,7 +126,14 @@ ANDROID_SERIAL=emulator-5554 android/gradlew -p android :app:connectedDebugAndro
   -Pandroid.testInstrumentationRunnerArguments.class=com.siansiansu.taigikeyboard.ime.text.candidates.CandidateLineStyleTest,com.siansiansu.taigikeyboard.ime.text.overlays.CandidateOverlayLayoutTest,com.siansiansu.taigikeyboard.ime.text.overlays.SymbolOverlayLayoutTest,com.siansiansu.taigikeyboard.ime.core.TaigiKeyboardFullscreenTest
 ```
 
-Never run the whole `connectedDebugAndroidTest`: `RustEngineBridgeTest` needs the dev `.so` with the panic injector. Results: `android/app/build/outputs/androidTest-results/connected/debug/TEST-*.xml`.
+Once per run, on one device, the real-engine round-trip — the only Android test that goes through the linked `.so` (either variant, dev or release):
+
+```sh
+ANDROID_SERIAL=emulator-5554 android/gradlew -p android :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.siansiansu.taigikeyboard.engine.RustEngineBridgeTest
+```
+
+Results: `android/app/build/outputs/androidTest-results/connected/debug/TEST-*.xml`.
 
 ### 5.6 What to check in each screenshot
 
@@ -294,7 +301,7 @@ Plus the settings window once (at text scale 2.0 when named: no page wider than 
 
 ### 8.4 Tests and kinds
 
-Once per run, on the Mac: `cargo test -p taigikeyboard-popup -p taigi-linux-core`, `cargo test -p taigikeyboard-settings --test panes`. Check kinds: §7.4's, with `panel-past-work-area` = past monitor ∩ `_NET_WORKAREA` (GNOME top bar and dock). Design, not defects: an over-wide cell ending in "…"; a vertical list scrolling around the cursor when taller than the screen. Known, not a new finding: Fcitx5 on GNOME Wayland (GTK native client) gets a window-relative rect and can cover the field — documented in `linux/README.md`. Owning files: `linux/crates/taigikeyboard-popup/src/main.rs` (placement, `Fit`), `layout.rs`. Report as §4, a table per frontend × layout (rows: size × typeface × caret position).
+Once per run, on the Mac: `cargo test --manifest-path linux/Cargo.toml -p taigikeyboard-popup -p taigi-linux-core`, `cargo test --manifest-path linux/Cargo.toml -p taigikeyboard-settings --test panes`. Check kinds: §7.4's, with `panel-past-work-area` = past monitor ∩ `_NET_WORKAREA` (GNOME top bar and dock). Design, not defects: an over-wide cell ending in "…"; a vertical list scrolling around the cursor when taller than the screen. Known, not a new finding: Fcitx5 on GNOME Wayland (GTK native client) gets a window-relative rect and can cover the field — documented in `linux/README.md`. Owning files: `linux/crates/taigikeyboard-popup/src/main.rs` (placement, `Fit`), `layout.rs`. Report as §4, a table per frontend × layout (rows: size × typeface × caret position).
 
 ## 9. macOS
 
@@ -306,7 +313,7 @@ Only when the maintainer names macOS. No IME install: installing the dev build r
 2. `TAIGI_LAYOUT_SHOTS=<scratchpad>/macos-shots swift test --package-path macos --filter LayoutSimTests`. The terminal needs Screen Recording permission; shots come out at the main display's scale. `make macos-libs` first when `desktop/` / `macos/crates/` changed (stale-artifact gate).
 3. Also `swift test --package-path macos --filter 'CandidatePanelPositioningTests|CandidateMetricsTests|ExpandedGridLayoutTests|HorizontalPageLayoutTests|CandidateElasticWidthTests|VerticalExpandableCandidatePanelTests'`.
 
-Settings are `UserDefaults.standard` keys with the desktop spellings (`SettingsStore.Keys`): `candidateLayout`, `candidateTextSize` (Swift `Keys.candidateSize`; `"13"` … `"23"`), `fontType`, `candidateDisplayMode`, `inputMode`. The test restores every key it touches (`clearSettingRestoredAtTeardown`).
+Settings are `UserDefaults.standard` keys with the desktop spellings (`SettingsStore.Keys`): `candidateLayout`, `hanjiFontSize` / `romanFontSize` (Int points, Swift `Keys.primaryFontSize` / `Keys.secondaryFontSize`; size `13` / `17` / `23` = `13`+`11` / `17`+`15` / `23`+`20`, the retired ladder's steps), `fontType`, `candidateDisplayMode`, `inputMode`. The test restores every key it touches (`clearSettingRestoredAtTeardown`).
 
 ### 9.2 Matrix and kinds
 
@@ -322,7 +329,7 @@ The extension draws the page's own candidate panel (`panel.js`, `style.css` with
 
 1. `make -C web extension extension-fixtures` (stages `web/target/extension/` and `web/target/extension-fixtures/`; `make -C web build` first on a clean tree).
 2. Write a temporary `web/extension/e2e/layout-sim.spec.mjs` (never committed; delete it at the end) on `web/extension/e2e/helpers.mjs`: `test` (the extension in a persistent context, its `worker`), `openTyping(context, worker, page, url, selector)`, `overlay` / `preedit` / `candidates` / `chip`. Settings go in before `openTyping`: `worker.evaluate(() => chrome.storage.sync.set({ "taigi.settings": JSON.stringify({ revision: 1, values: { candidateLayout, candidateTextSize } }) }))` (pattern: `strict.spec.mjs`). Type the §1 sentences as §1 does (toneless words, arrows on the second word of a clause, Space, Enter), read the sentences from the corpus at run time the way `web/layout-sim/sentences.mjs` does, and screenshot the page after every word.
-3. `npx playwright test --config web/extension/playwright.config.mjs layout-sim` — port 4174, output `web/test-results/extension/`. Same port and `test-results/` cautions as §1: never run `make -C web e2e` or `extension-e2e` alongside.
+3. From `web/` (Playwright lives in `web/node_modules`, as `web/Makefile` `extension-e2e` runs it): `npx playwright test --config extension/playwright.config.mjs layout-sim` — port 4174, output `web/test-results/extension/`. Same port and `test-results/` cautions as §1: never run `make -C web e2e` or `extension-e2e` alongside.
 
 ### 10.2 Matrix
 

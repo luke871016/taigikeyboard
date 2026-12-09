@@ -413,9 +413,9 @@
         ]
       },
       "values": {
-        "hanji": "貼上",
-        "tailo": "Tah--siōng-khì",
-        "poj": "Tah--siōng-khì",
+        "hanji": "貼起去",
+        "tailo": "Tah--khí-khì",
+        "poj": "Tah--khí-khì",
         "en": "Paste",
         "ja": "ペースト"
       }
@@ -474,9 +474,9 @@
         ]
       },
       "values": {
-        "hanji": "網頁拍開失敗",
-        "tailo": "Bāng-ia̍h phah-khui sit-pāi",
-        "poj": "Bāng-ia̍h phah-khui sit-pāi",
+        "hanji": "網頁拍袂開",
+        "tailo": "Bāng-ia̍h phah bē khui",
+        "poj": "Bāng-ia̍h phah bē khui",
         "en": "Could Not Open the Page",
         "ja": "ページを開けませんでした"
       }
@@ -646,9 +646,10 @@
       }
     },
     "hanjiFontSize": {
-      "comment": "Linux Appearance row: the primary text size in the candidate window, in px. The leading line of the current input mode (Hanji or romanization). The stored key stays hanjiFontSize.",
+      "comment": "Linux / macOS Appearance row: the primary text size in the candidate window, in px (points on macOS). The leading line of the current input mode (Hanji or romanization). The stored key stays hanjiFontSize.",
       "scope": {
         "platforms": [
+          "macos",
           "linux"
         ],
         "surfaces": [
@@ -664,9 +665,10 @@
       }
     },
     "romanFontSize": {
-      "comment": "Linux Appearance row: the secondary text size in the candidate window, in px. The other line of the current input mode. The stored key stays romanFontSize.",
+      "comment": "Linux / macOS Appearance row: the secondary text size in the candidate window, in px (points on macOS). The other line of the current input mode. The stored key stays romanFontSize.",
       "scope": {
         "platforms": [
+          "macos",
           "linux"
         ],
         "surfaces": [
@@ -682,9 +684,9 @@
       }
     },
     "hanjiFont": {
-      "comment": "Linux Appearance row: the Hanji typeface in the candidate window. Empty means the system sans.",
+      "comment": "Linux / macOS Appearance row: the Hanji typeface in the candidate window. Empty means the system sans. On macOS, one side of the Manage Fonts switch that says which script the typeface table chooses for.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -696,9 +698,9 @@
       }
     },
     "romanFont": {
-      "comment": "Linux Appearance row: the romanization typeface in the candidate window.",
+      "comment": "Linux / macOS Appearance row: the romanization typeface in the candidate window. On macOS, the other side of the Manage Fonts switch.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -709,10 +711,38 @@
         "ja": "ローマ字のフォント"
       }
     },
-    "candidateCornerRadius": {
-      "comment": "Linux Appearance row: the candidate window's corner radius, in px. Zero is square.",
+    "romanFontSameAsHanji": {
+      "comment": "macOS Manage Fonts, under the Romanization side of the switch: on, the romanization draws in the Hanji typeface (no romanization typeface stored); off, it keeps one of its own. 佮 kah, 漢字 hàn-jī, 仝款 kāng-khuán: Kautian main readings. TL/POJ pending USER proofread.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "佮漢字仝款",
+        "tailo": "Kah Hàn-jī kāng-khuán",
+        "poj": "Kah Hàn-jī kāng-khoán",
+        "en": "Same as Hanji",
+        "ja": "漢字と同じ"
+      }
+    },
+    "unitPoints": {
+      "comment": "macOS Appearance: the unit beside the text size, padding and corner radius fields, as System Settings' Accessibility pane writes it (pt). 點 tiám: Kautian main reading. TL/POJ pending USER proofread.",
+      "scope": {
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "點",
+        "tailo": "tiám",
+        "poj": "tiám",
+        "en": "pt",
+        "ja": "pt"
+      }
+    },
+    "candidateCornerRadius": {
+      "comment": "Linux / macOS Appearance row: the candidate window's corner radius, in px (points on macOS). Zero is square.",
+      "scope": {
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -724,9 +754,9 @@
       }
     },
     "candidateWindowPadding": {
-      "comment": "Linux Appearance row: the air around the candidate window's text, in px. It scales the window pad, the cell pad and the gaps together.",
+      "comment": "Linux / macOS Appearance row: the air around the candidate window's text, in px. It scales the window pad, the cell pad and the gaps together. On macOS it is a cell's side padding in points, and untouched it follows the text size.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -738,21 +768,21 @@
       }
     },
     "candidateHighlightFill": {
-      "comment": "Linux Appearance row: how full the highlighted candidate's background is. The row is five steps, 1–5, stored as 0, 25, 50, 75 and 100. 5 meets the window's outer edge.",
+      "comment": "Linux / macOS Appearance row: how full the highlighted candidate's background is. The row is five steps, 1–5, stored as 0, 25, 50, 75 and 100. 5 meets the window's outer edge. On macOS a pop-up of Default (theme.paletteDefault: the native highlight) and the five steps.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
         "hanji": "候選底色寸尺",
-        "tailo": "Hāu-soán té-sek chhùn-chhioh",
+        "tailo": "Hāu-suán té-sik tshùn-tshioh",
         "poj": "Hāu-soán té-sek chhùn-chhioh",
         "en": "Highlight Fill",
         "ja": "選択中の背景の大きさ"
       }
     },
     "candidateColorTheme": {
-      "comment": "Linux Appearance row: which color set the candidate window uses. Default keeps the shipped colors. The six built-in names reuse theme.palette*. Custom (theme.cardMenuCustomize) reveals the four color rows.",
+      "comment": "Linux / macOS Appearance row: which color set the candidate window uses. Default keeps the shipped colors. Custom (theme.cardMenuCustomize) reveals the four color rows. Linux offers six built-in themes (theme.palette*). macOS has no theme choice and uses desktop.candidateColorSettings instead.",
       "scope": {
         "platforms": ["linux"],
         "surfaces": ["host"]
@@ -765,10 +795,52 @@
         "ja": "カラーテーマ"
       }
     },
-    "candidateTextColor": {
-      "comment": "Linux Appearance row: the candidate window's text color. Shown when the color theme is custom.",
+    "candidateColorSettings": {
+      "comment": "macOS Appearance row label: the candidate window's own colors. The row holds only Edit… (common.edit), which opens the sheet: desktop.candidateCustomColors first (the color theme switch), then four colors + Translucent Background, always live — changing one turns it on; desktop.candidateColorReset goes back to the native window. Hanji is USER wording 2026-12-03; 色水 as in desktop.candidateTextColor.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "色水設定",
+        "tailo": "Sik-tsuí siat-tīng",
+        "poj": "Sek-chúi siat-tēng",
+        "en": "Colors",
+        "ja": "色の設定"
+      }
+    },
+    "candidateCustomColors": {
+      "comment": "macOS Colors sheet (desktop.candidateColorSettings), first row, a switch: on paints the candidate window in the four colors below (the Custom color theme), off keeps the native window (Default). The color rows stay live while it is off; changing one turns it on. DRAFT wording pending USER proofread; 色水 as in desktop.candidateTextColor, 自訂 as in theme.cardMenuCustomize.",
+      "scope": {
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "自訂色水",
+        "tailo": "Tsū-tīng sik-tsuí",
+        "poj": "Chū-tēng sek-chúi",
+        "en": "Custom Colors",
+        "ja": "カスタムカラー"
+      }
+    },
+    "candidateColorReset": {
+      "comment": "macOS Colors sheet (desktop.candidateColorSettings) button: back to the native window — the Default color theme — and clear Custom's four colors and Translucent Background. Hanji is USER wording 2026-12-03; TL/POJ follow theme.editorResetAll and desktop.candidateTextColor.",
+      "scope": {
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "恢復預設色水",
+        "tailo": "Hue-ho̍k ī-siat sik-tsuí",
+        "poj": "Hoe-ho̍k ī-siat sek-chúi",
+        "en": "Reset Colors",
+        "ja": "色を既定に戻す"
+      }
+    },
+    "candidateTextColor": {
+      "comment": "Linux / macOS Appearance row: the candidate window's text color. Shown when the color theme is custom (on macOS, in the Custom colors sheet).",
+      "scope": {
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -780,9 +852,9 @@
       }
     },
     "candidateSelectedTextColor": {
-      "comment": "Linux Appearance row: the highlighted candidate's text color. Shown when the color theme is custom.",
+      "comment": "Linux / macOS Appearance row: the highlighted candidate's text color. Shown when the color theme is custom (on macOS, in the Custom colors sheet).",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -794,9 +866,9 @@
       }
     },
     "candidateBackgroundColor": {
-      "comment": "Linux Appearance row: the candidate window's background color. Shown when the color theme is custom.",
+      "comment": "Linux / macOS Appearance row: the candidate window's background color. Shown when the color theme is custom (on macOS, in the Custom colors sheet).",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -808,9 +880,9 @@
       }
     },
     "candidateSelectedBackgroundColor": {
-      "comment": "Linux Appearance row: the highlighted candidate's background color. Shown when the color theme is custom.",
+      "comment": "Linux / macOS Appearance row: the highlighted candidate's background color. Shown when the color theme is custom (on macOS, in the Custom colors sheet).",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -821,10 +893,24 @@
         "ja": "選択中の背景の色"
       }
     },
-    "appearanceTryPlaceholder": {
-      "comment": "Linux Appearance field: type here with the running input method, so the real candidate window is the sample. The same Taigi sentence in every display language; it is the text in the field.",
+    "candidateTranslucentBackground": {
+      "comment": "macOS row in the Custom colors sheet (opened from the Appearance pane's Color Theme row): keep the native material (vibrancy on Sequoia, glass on Tahoe) behind the custom background color instead of painting it opaque.",
       "scope": {
-        "platforms": ["linux"],
+        "platforms": ["macos"],
+        "surfaces": ["host"]
+      },
+      "values": {
+        "hanji": "半透明底色",
+        "tailo": "Puàn-thàu-bîng té-sik",
+        "poj": "Poàn-thàu-bêng té-sek",
+        "en": "Translucent Background",
+        "ja": "半透明の背景"
+      }
+    },
+    "appearanceTryPlaceholder": {
+      "comment": "Linux / macOS Appearance field: type here with the running input method, so the real candidate window is the sample. The same Taigi sentence in every display language; it is the text in the field.",
+      "scope": {
+        "platforms": ["macos", "linux"],
         "surfaces": ["host"]
       },
       "values": {
@@ -833,6 +919,24 @@
         "poj": "Tī chia phah-jī chhek-chhì",
         "en": "Type here to test the candidate window",
         "ja": "ここに入力して候補ウィンドウをテストします"
+      }
+    },
+    "appearanceTryTitle": {
+      "comment": "Header above the macOS Appearance pane's try field: names the field once its placeholder (desktop.appearanceTryPlaceholder) is gone (HIG, Text fields: a separate label).",
+      "scope": {
+        "platforms": [
+          "macos"
+        ],
+        "surfaces": [
+          "host"
+        ]
+      },
+      "values": {
+        "hanji": "拍字測試",
+        "tailo": "Phah-jī tshik-tshì",
+        "poj": "Phah-jī chhek-chhì",
+        "en": "Test Typing",
+        "ja": "入力テスト"
       }
     },
     "systemFont": {
@@ -955,10 +1059,9 @@
       }
     },
     "candidateAppearanceLight": {
-      "comment": "Caption under the light-mode thumbnail in the Appearance pane's appearance selector, mirroring System Settings' Appearance row.",
+      "comment": "The light option of the Appearance pane's appearance setting.",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -976,10 +1079,9 @@
       }
     },
     "candidateAppearanceDark": {
-      "comment": "Caption under the dark-mode thumbnail in the Appearance pane's appearance selector, mirroring System Settings' Appearance row.",
+      "comment": "The dark option of the Appearance pane's appearance setting.",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -1000,7 +1102,6 @@
       "comment": "Picker label: the candidate window's one size knob — the text, the gaps and the air around them scale together (USER 2026-09-23).",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "web"
         ],
@@ -1020,7 +1121,6 @@
       "comment": "Size-picker value: the smallest step (USER 2026-09-23).",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -1041,7 +1141,6 @@
       "comment": "Size-picker value: the second-smallest step.",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -1062,7 +1161,6 @@
       "comment": "Size-picker value: the default, middle step, named Standard (USER 2026-08-21).",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -1083,7 +1181,6 @@
       "comment": "Size-picker value: the second-largest step.",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"
@@ -1104,7 +1201,6 @@
       "comment": "Size-picker value: the largest step (USER 2026-09-23).",
       "scope": {
         "platforms": [
-          "macos",
           "windows",
           "linux",
           "web"

@@ -3,7 +3,7 @@
 //! custom-dictionary store tests.
 
 use crate::common::{pair, paths, scratch};
-use phonetics::api::{derive_custom_query_key, CustomSearchKey};
+use phonetics::api::{derive_custom_query_key, CustomSearchKey, InputMode};
 use std::sync::{Arc, Mutex};
 use userdata::{
     derive_custom_search_keys, CustomDictionaryError, CustomDictionaryRow, CustomDictionaryStore,
@@ -1707,4 +1707,128 @@ fn lone_single_hyphen_custom_words_stay_intact_across_learning_stores() {
         .unwrap();
     assert_eq!(following.len(), 1);
     assert_eq!(following[0].next, "轉去");
+}
+
+#[test]
+fn all_rows_and_backup_rows_wait_out_another_connections_delete_journal_lock() {
+    let directory = scratch();
+    let files = paths(&directory);
+    let stores = UserDataStores::at(files.clone(), JournalMode::Delete);
+    stores.open_blocking();
+    stores.frequency.record("台灣", "tâi-uân");
+    stores
+        .association
+        .record(&[pair("食", "tsia̍h", "飯", "pn̄g")]);
+    stores.learned_phrases.learn_phrase("記起來", "kì-khí-lâi");
+    assert_eq!(stores.frequency.all_rows().unwrap().len(), 1);
+    assert_eq!(stores.association.all_rows().unwrap().len(), 1);
+    assert_eq!(stores.learned_phrases.backup_rows().unwrap().len(), 1);
+
+    let assert_waits_out_lock = |path: &std::path::Path, check: &dyn Fn()| {
+        let holder = rusqlite::Connection::open(path).unwrap();
+        holder.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            holder.execute_batch("COMMIT;").unwrap();
+        });
+        check();
+        release.join().unwrap();
+    };
+
+    assert_waits_out_lock(&files.frequency, &|| {
+        assert_eq!(stores.frequency.all_rows().unwrap().len(), 1);
+    });
+    assert_waits_out_lock(&files.association, &|| {
+        assert_eq!(stores.association.all_rows().unwrap().len(), 1);
+    });
+    assert_waits_out_lock(&files.learned_phrases, &|| {
+        assert_eq!(stores.learned_phrases.backup_rows().unwrap().len(), 1);
+        assert_eq!(stores.learned_phrases.all_rows().unwrap().len(), 1);
+    });
+}
+
+#[test]
+fn custom_dictionary_find_canonical_reading_handles_exact_relaxed_poj_and_polarity() {
+    let directory = scratch();
+    let store = custom_store(&directory, Arc::new(derive_custom_search_keys), 100);
+    store
+        .upsert(&CustomDictionaryRow::new("Tân-Sann", "陳三"))
+        .unwrap();
+    store
+        .upsert(&CustomDictionaryRow::new("chhia-thâu", "車頭"))
+        .unwrap();
+    store
+        .upsert(&CustomDictionaryRow::new("--khí-lâi", "起來"))
+        .unwrap();
+    store
+        .upsert(&CustomDictionaryRow::new("hōo--guá", "予我"))
+        .unwrap();
+
+    // Exact canonical-TL match (stored "Tân-Sann" folds case to "tân-sann").
+    assert_eq!(
+        store.find_canonical_reading("陳三", "tân-sann", true, InputMode::Tl),
+        Some("tân-sann".to_string())
+    );
+    assert_eq!(
+        store.find_canonical_reading("陳三", "tân-sann", false, InputMode::Tl),
+        Some("tân-sann".to_string())
+    );
+
+    // Relaxed separator match when exact_separators = false; rejected when true.
+    assert_eq!(
+        store.find_canonical_reading("陳三", "tân sann", false, InputMode::Tl),
+        Some("tân-sann".to_string())
+    );
+    assert_eq!(
+        store.find_canonical_reading("陳三", "tân sann", true, InputMode::Tl),
+        None
+    );
+    assert_eq!(
+        store.find_canonical_reading("予我", "hōo-guá", false, InputMode::Tl),
+        Some("hōo--guá".to_string())
+    );
+    assert_eq!(
+        store.find_canonical_reading("予我", "hōo-guá", true, InputMode::Tl),
+        None
+    );
+
+    // POJ stored roman folds to canonical TL under both POJ and TL modes.
+    for mode in [InputMode::Poj, InputMode::Tl, InputMode::Tps] {
+        assert_eq!(
+            store.find_canonical_reading("車頭", "tshia-thâu", false, mode),
+            Some("tshia-thâu".to_string())
+        );
+        assert_eq!(
+            store.find_canonical_reading("車頭", "tshia thâu", false, mode),
+            Some("tshia-thâu".to_string())
+        );
+    }
+
+    // Leading `--` polarity guard even when exact_separators = false.
+    assert_eq!(
+        store.find_canonical_reading("起來", "--khí-lâi", false, InputMode::Tl),
+        Some("--khí-lâi".to_string())
+    );
+    assert_eq!(
+        store.find_canonical_reading("起來", "khí-lâi", false, InputMode::Tl),
+        None
+    );
+    assert_eq!(
+        store.find_canonical_reading("予我", "--hōo-guá", false, InputMode::Tl),
+        None
+    );
+
+    // Tone mismatch and empty inputs rejected.
+    assert_eq!(
+        store.find_canonical_reading("陳三", "tân-sàn", false, InputMode::Tl),
+        None
+    );
+    assert_eq!(
+        store.find_canonical_reading("", "tân-sann", false, InputMode::Tl),
+        None
+    );
+    assert_eq!(
+        store.find_canonical_reading("陳三", "", false, InputMode::Tl),
+        None
+    );
 }

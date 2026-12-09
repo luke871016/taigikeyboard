@@ -10,7 +10,7 @@ The Android-only half of `behavioral-invariants.md` (same change protocol): the 
 2. [`INVARIANT_keyboard_long_press_delay_unchanged`](#invariant_keyboard_long_press_delay_unchanged)
 3. [`INVARIANT_keyboard_popup_drag_select_tracks_pointer`](#invariant_keyboard_popup_drag_select_tracks_pointer)
 4. [`INVARIANT_keyboard_multi_touch_first_pointer_cancels`](#invariant_keyboard_multi_touch_first_pointer_cancels)
-5. [`INVARIANT_keyboard_navbar_inset_padding_factor`](#invariant_keyboard_navbar_inset_padding_factor)
+5. [`INVARIANT_keyboard_navbar_inset_padding`](#invariant_keyboard_navbar_inset_padding)
 6. [`INVARIANT_keyboard_navbar_dismiss_bug_stays_resolved`](#invariant_keyboard_navbar_dismiss_bug_stays_resolved)
 7. [`INVARIANT_keyboard_action_cancel_unconditional_cleanup`](#invariant_keyboard_action_cancel_unconditional_cleanup)
 8. [`INVARIANT_keyboard_popup_hide_clears_anchor`](#invariant_keyboard_popup_hide_clears_anchor)
@@ -29,7 +29,7 @@ The keyboard body never combines `onConfigureWindow` forced to `MATCH_PARENT × 
 
 ### `INVARIANT_keyboard_touch_hit_box_matches_visible_bounds`
 
-The pointer hit-box of every key matches the visible bounding box of that key, including the `key_marginH` × `key_marginV` margin band, extended outward for first/last-in-row keys (left edge → 0, right edge → `keyboardView.measuredWidth`). No off-by-pixel ghost taps near key edges; no dead band between keys.
+The pointer hit-box of every key matches the visible bounding box of that key, including the `key_marginH` × `key_marginV` margin band, extended outward for first/last-in-row keys (left edge → 0, right edge → `keyboardView.measuredWidth`). In foldable/wide-screen split mode (`SplitLayoutSpec`), only the outer edge of each half stretches to `0` / `keyboardView.measuredWidth`; inner gap-adjacent keys keep their `key_marginH` band so the center gap remains a dead zone. No off-by-pixel ghost taps near key edges; no dead band between adjacent keys in a half.
 
 ### `INVARIANT_keyboard_long_press_delay_unchanged`
 
@@ -45,13 +45,19 @@ When a second `ACTION_POINTER_DOWN` arrives while a first pointer is mid-press, 
 
 Distinct from this: a same-`pointerId` `ACTION_DOWN` arriving without a clearing UP/CANCEL (stale-state recovery) drops the prior press without committing.
 
-### `INVARIANT_keyboard_navbar_inset_padding_factor`
+### `INVARIANT_keyboard_navbar_inset_padding`
 
-The bottom padding of the keyboard body equals `max(navigationBars.bottom, mandatorySystemGestures.bottom, systemGestures.bottom) × 0.90f` (truncated to int / converted to dp). The 0.90 factor is empirical-tuned to keep the keyboard visually close to the navigation-bar boundary without overlapping the gesture region. Any deviation re-introduces the visual shift that necessitated the factor in the first place.
+The bottom padding of the keyboard body is `KeyboardBottomInset.paddingPx` (`ime/core/KeyboardBottomInset.kt`). With `inset = max(navigationBars.bottom, mandatorySystemGestures.bottom, systemGestures.bottom)` and `frame` = the framework's `navigation_bar_frame_height` (48dp when the resource is missing):
+
+- `inset > 0` → `max(inset, frame)`. On AOSP gesture navigation the system's IME navigation bar already makes the inset at least `frame`; this keeps the same gap where an OEM reports less (`references/trime` `BaseInputView.getNavBarBottomInset`).
+- `inset == 0` while gesture navigation is on (AOSP `Settings.Secure` `navigation_mode` = 2, or MIUI / HyperOS `Settings.Global` `force_fsg_nav_bar` = 1) → `frame`. Xiaomi draws no IME navigation bar for third-party keyboards and reports no inset, which left the bottom row on the screen edge (user reports, 2026-12-09).
+- otherwise → 0.
+
+The earlier `× 0.90` factor was dropped: it placed the keys closer to the edge than the system's own IME navigation bar does.
 
 ### `INVARIANT_keyboard_navbar_dismiss_bug_stays_resolved`
 
-Opening the IME in Discord, Chrome, and any default `WRAP_CONTENT`-host app does not cause an "open then immediately dismiss" cycle. This is the regression surface for the 3-element IME-window hazard (`onConfigureWindow` overridden to `MATCH_PARENT × MATCH_PARENT` + custom child-position insets + `TOUCHABLE_INSETS_VISIBLE`). The keyboard body's bottom padding is derived declaratively from Compose `WindowInsets` in `KeyboardImeRoot`; `InputView.onApplyWindowInsets` applies the same factor to the emoji `media_input` root only (see `INVARIANT_keyboard_navbar_inset_padding_factor`).
+Opening the IME in Discord, Chrome, and any default `WRAP_CONTENT`-host app does not cause an "open then immediately dismiss" cycle. This is the regression surface for the 3-element IME-window hazard (`onConfigureWindow` overridden to `MATCH_PARENT × MATCH_PARENT` + custom child-position insets + `TOUCHABLE_INSETS_VISIBLE`). The keyboard body's bottom padding is derived declaratively from Compose `WindowInsets` in `KeyboardImeRoot`; `InputView.onApplyWindowInsets` applies the same padding to the emoji `media_input` root only (see `INVARIANT_keyboard_navbar_inset_padding`).
 
 ### `INVARIANT_keyboard_action_cancel_unconditional_cleanup`
 
@@ -79,7 +85,7 @@ A keyboard press is initiated only on `ACTION_DOWN` / `ACTION_POINTER_DOWN`. If 
 
 ### Tests
 
-- **JVM unit** — `KeyboardLayoutSolverTest` pins key dimensions, popup dimensions, and extended-popup geometry math (container-width-based, mode-agnostic). The `KeyTouchCoordinator` touch state machine (single-pointer state, multi-pointer first-cancel, popup-drag boundary, long-press scheduling) has no JVM test today — covered by the real-device dogfood below.
+- **JVM unit** — `KeyboardLayoutSolverTest` pins key dimensions, popup dimensions, and extended-popup geometry math (container-width-based and split-mode fractions); `SplitKeyboardLayoutTest` pins foldable/wide-screen split eligibility, gap/hinge math, row splitting, and split-segment hit boxes (`solveRowSegment`). The `KeyTouchCoordinator` touch state machine (single-pointer state, multi-pointer first-cancel, popup-drag boundary, long-press scheduling) has no JVM test today — covered by the real-device dogfood below.
 - **Real device dogfood (qualitative perf gate, `docs/contributing/known-pitfalls.md` § Review and device gates)** — S1/S2/S3 sequences plus explicit Discord/Chrome regression check for the dismiss bug.
 - **iOS** — N/A (no iOS mirror; KeyboardKit owns equivalent invariants on the iOS side).
 
@@ -88,4 +94,4 @@ A keyboard press is initiated only on `ACTION_DOWN` / `ACTION_POINTER_DOWN`. If 
 ## Cross-references
 
 - Parent doc (cross-platform invariants): `behavioral-invariants.md`.
-- Architectural context for the dismiss-bug class: `incident-log.md` and `docs/contributing/known-pitfalls.md` (platform-default IME insets; reference `references/aiongtaigi-sushi` / `references/florisboard`).
+- Architectural context for the dismiss-bug class: `incident-log.md` and `docs/contributing/known-pitfalls.md` (platform-default IME insets; reference `references/florisboard`).

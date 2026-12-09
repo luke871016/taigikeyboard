@@ -25,14 +25,19 @@ public class ActionHandler: StandardKeyboardActionHandler {
     let nextWordController = NextWordController()
 
     /// The keyboard's own writes to the host document (issue #352).
-    lazy var hostText = HostTextWriter(proxy: { [unowned self] in
-        controllerContext.textDocumentProxy
-    })
+    lazy var hostText = HostTextWriter(
+        proxy: { [unowned self] in
+            controllerContext.textDocumentProxy
+        },
+        performAsSelfCommit: { [unowned self] body in
+            composingManager.performAsSelfCommit(body)
+        },
+    )
 
     /// Set when this handler has just written an auto space, so the space now
     /// in front of the caret is known to be OURS — the question the
-    /// punctuation swap has to answer before it deletes anything
-    /// (`isAutoSpaceSwapArmed`).
+    /// punctuation swap and first-idle-Space swallow have to answer before
+    /// deleting or absorbing anything (`isAutoSpaceSwapArmed`).
     ///
     /// Provenance, not a mode: the space was written for a commit that has
     /// already happened, so neither a display mode changed since then nor
@@ -40,6 +45,11 @@ public class ActionHandler: StandardKeyboardActionHandler {
     /// space the USER typed. Mirrors the desktop's `armedAutoSpaceCaret`,
     /// minus the caret verification iOS has no client query for.
     private var isAutoSpaceArmed = false
+
+    /// Set when an idle armed auto-space opened a composition, so committing
+    /// that composition with a leading hyphen can swallow the preceding space
+    /// even across multiple composing keystrokes and partial nails (§23).
+    private var isCompositionAutoSpaceArmed = false
 
     /// The arm as it stood when the current event began. Every event consumes
     /// the arm before dispatching (`performInputEvent`), so a keystroke that
@@ -54,6 +64,10 @@ public class ActionHandler: StandardKeyboardActionHandler {
     /// `Space → Backspace → Space` never reads as a double space.
     private var plainSpaceUptime: TimeInterval?
     private var plainSpaceUptimeAtEventStart: TimeInterval?
+
+    /// Space-bar flick: KeyboardKit still tracks a flick as a press of the space bar, so the
+    /// release it sends is held back while the touch may be a flick (`SpaceFlickController`).
+    private var spaceFlickGate = SpaceFlickReleaseGate()
 
     /// Runs one user event — a key, a backspace repeat, a candidate tap, an
     /// emoji or symbol pick — as one host write.
@@ -70,10 +84,16 @@ public class ActionHandler: StandardKeyboardActionHandler {
         }
         wasAutoSpaceArmedAtEventStart = isAutoSpaceArmed
         isAutoSpaceArmed = false
+        let wasComposingAtEventStart = composingManager.isComposing
         plainSpaceUptimeAtEventStart = plainSpaceUptime
         plainSpaceUptime = nil
         hostText.beginEvent()
         defer {
+            if !composingManager.isComposing {
+                isCompositionAutoSpaceArmed = false
+            } else if !wasComposingAtEventStart {
+                isCompositionAutoSpaceArmed = wasAutoSpaceArmedAtEventStart
+            }
             // The held commit is the IME's own write: keep `textWillChange`
             // from reading it as a field switch, as the engine call did.
             composingManager.performAsSelfCommit { hostText.endEvent() }
@@ -102,23 +122,60 @@ public class ActionHandler: StandardKeyboardActionHandler {
     }
 
     /// True when the space in front of the caret is one this handler wrote and
-    /// a setting that spaces candidate commits is still on (`isCandidateSpacingOn`). The
-    /// settings are read live so switching them off stops the swap; the
-    /// provenance is the consumed arm.
+    /// a setting that spaces candidate commits is still on (`isCandidateSpacingOn`),
+    /// enabling attaching-punctuation swaps and first-idle-Space swallowing. The
+    /// settings are read live so switching them off stops both; the provenance
+    /// is the consumed arm.
     /// The stored flag is read first: it is false for almost every keystroke,
     /// which keeps the App-Group defaults read off the common path.
     var isAutoSpaceSwapArmed: Bool {
         wasAutoSpaceArmedAtEventStart && isCandidateSpacingOn
     }
 
+    /// True when an active composition inherited an armed auto space from the
+    /// preceding idle state and a candidate-spacing setting is still live.
+    var isCompositionAutoSpaceSwallowArmed: Bool {
+        isCompositionAutoSpaceArmed && isCandidateSpacingOn
+    }
+
+    /// Clears the composition-scoped auto-space arm (used when resetting or
+    /// switching modes outside `performInputEvent`).
+    func clearCompositionAutoSpaceArm() {
+        isCompositionAutoSpaceArmed = false
+    }
+
+    /// Requests a pre-commit space swallow on `hostText` when a finalizing
+    /// commit reported `swallowsPrecedingAutoSpace` and the composition arm is live.
+    func requestSwallowPrecedingSpaceIfNeeded(for outcome: RustEngineBridge.ContinuousCommitOutcome) {
+        if case let .finalized(_, swallowsPrecedingAutoSpace) = outcome,
+           swallowsPrecedingAutoSpace,
+           isCompositionAutoSpaceSwallowArmed
+        {
+            hostText.requestSwallowPrecedingSpace()
+        }
+    }
+
+    /// Commits the composition via `composingManager` and requests a preceding
+    /// auto-space swallow when the engine verdict and live arm agree.
+    @discardableResult
+    func commitCompositionWithLeadingHyphenSwallow() -> RustEngineBridge.ContinuousCommitOutcome {
+        let outcome = composingManager.commitComposition()
+        requestSwallowPrecedingSpaceIfNeeded(for: outcome)
+        return outcome
+    }
+
     /// Forgets any armed space and plain-space mark — a new field's document is not ours to rewrite.
     // CROSS-PLATFORM INVARIANT — mirrors Android TaigiKeyboard.clearSpaceMarks.
     func clearSpaceMarks() {
         isAutoSpaceArmed = false
+        isCompositionAutoSpaceArmed = false
         plainSpaceUptime = nil
+        hostText.cancelDeferredWrite()
     }
 
-    /// Marks the space this event wrote as a plain space press — the first half of a double space.
+    /// Marks this event as a plain space press — either writing a literal space
+    /// or swallowing the first idle Space against an armed auto-space, so a
+    /// rapid second Space stays eligible for double-space-to-period.
     func notePlainSpace() {
         plainSpaceUptime = ProcessInfo.processInfo.systemUptime
     }
@@ -195,6 +252,14 @@ public class ActionHandler: StandardKeyboardActionHandler {
             return
         }
 
+        if holdsReleaseForSpaceFlick(of: action) {
+            return
+        }
+        performRelease(of: action)
+    }
+
+    /// One key release: the Taigi handler first, KeyboardKit for anything it leaves.
+    private func performRelease(of action: KeyboardAction) {
         var handled = false
         TraceContext.with(TraceId.next()) {
             logger.debug("[INPUT] fn=handle gesture=release action=\(String(describing: action))")
@@ -217,15 +282,62 @@ public class ActionHandler: StandardKeyboardActionHandler {
         if handled {
             return
         }
-        super.handle(gesture, on: action)
+        super.handle(.release, on: action)
     }
 
-    /// Whether `action` writes nothing and moves no caret — shift and the
-    /// layout-page keys (emoji page included) — so the auto-space arm outlives it.
+    // MARK: - Space-bar Flick
+
+    /// A touch on the space bar has moved like a flick: until `endSpaceFlick(isFlick:)` its space
+    /// release is held back. A long press that begins meanwhile is untouched — the cursor drag's
+    /// end never comes this way (`isSpacebarDragGestureEnding`).
+    func beginSpaceFlick() {
+        spaceFlickGate.begin()
+    }
+
+    /// The armed touch ended. A flick types no space: the release is dropped, also when it is
+    /// still on its way. Anything else (lifted too late, came back, a second finger) is the space
+    /// bar's as always: a release already held back is typed now, a later one passes.
+    func endSpaceFlick(isFlick: Bool) {
+        if spaceFlickGate.end(isFlick: isFlick) {
+            performRelease(of: .space)
+        }
+    }
+
+    /// The watcher is going away mid-touch, or missed its end: nothing is held back or typed any more.
+    func cancelSpaceFlick() {
+        spaceFlickGate.cancel()
+    }
+
+    /// A new touch went down: a release that arrives from here on is its own.
+    func clearPendingSpaceFlickRelease() {
+        spaceFlickGate.clearLateRelease()
+    }
+
+    /// A flick made while composing: the composition is committed as it stands — no space, no
+    /// TPS syllable boundary — before the mode switch, which would drop it (`syncSettings()`).
+    func commitCompositionForSpaceFlick() {
+        guard composingManager.isComposing else { return }
+        performInputEvent {
+            commitCompositionWithLeadingHyphenSwallow()
+            // As after a Space commit: the switch leaves Taigi, so no next-word row follows.
+            nextWordController.clearDisplay()
+        }
+    }
+
+    /// Whether this release is the one KeyboardKit sends for the space-bar touch that is, or has
+    /// just been, a flick.
+    private func holdsReleaseForSpaceFlick(of action: KeyboardAction) -> Bool {
+        guard action == .space else { return false }
+        return spaceFlickGate.holdsRelease()
+    }
+
+    /// Whether `action` writes nothing and moves no caret — shift, the layout-page keys (emoji page
+    /// included) and the TPS ↻ key (it edits only the composition) — so the auto-space arm outlives it.
     /// CROSS-PLATFORM INVARIANT — mirrors Android `keepsAutoSpaceArm`.
     static func keepsAutoSpaceArm(_ action: KeyboardAction) -> Bool {
         switch action {
         case .shift, .keyboardType: true
+        case let .character(char): char == CustomLayout.cycleKey
         default: false
         }
     }
@@ -249,16 +361,9 @@ public class ActionHandler: StandardKeyboardActionHandler {
     }
 
     /// Align with Android: skip autocomplete to preserve NextWord suggestions
-    /// when not composing and pressing space or "-" during NextWord
+    /// when not composing and pressing space (or the TPS ↻ key, which then does nothing) during NextWord.
     private func shouldSkipAutocomplete(for action: KeyboardAction) -> Bool {
-        guard !composingManager.isComposing else { return false }
-        if action == .space {
-            return true
-        }
-        if case .character("-") = action, nextWordController.isShowing {
-            return true
-        }
-        return false
+        !composingManager.isComposing && (action == .space || action == .character(CustomLayout.cycleKey))
     }
 
     // KeyboardKit entry for a candidate tap: English mode replaces the word before the caret, Taigi mode takes our path.
@@ -274,7 +379,7 @@ public class ActionHandler: StandardKeyboardActionHandler {
         if settings.inputMode == .english {
             performInputEvent {
                 Self.writeEnglishPick(suggestion.text, to: controllerContext.textDocumentProxy)
-                appendAutoSpaceIfEarned(documentText: suggestion.text, wroteRomanization: true)
+                appendAutoSpaceIfEarned(documentText: suggestion.text)
             }
             keyboardController?.performAutocomplete()
             return

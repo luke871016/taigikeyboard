@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// events; letting it deallocate leaves a live-looking process that never
     /// receives input.
     private var server: IMKServer?
+    private var inputSourceObserver: InputSourceObserver?
 
     private let logger = DebugLogger(category: "Bootstrap")
 
@@ -33,12 +34,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // From here on, a font installed or removed behind this process — Font
         // Book, or the user's own import — drops what was resolved in it.
         FontRegistryObserver.install()
-        // The user's own typeface, if one is selected: registered here so the
-        // first candidate window of the session draws in it rather than in the
-        // system face, and so that nothing on the keystroke path has to. Only
-        // the selected one — the rest of the library is parsed when the settings
-        // window asks for the picker's roster.
-        CustomFontLibrary.shared.activate(fileName: SettingsStore().storedFontSelection.customFontFile)
+        // The user's own typefaces, if any are selected — Hanji's and
+        // romanization's: registered here so the first candidate window of the
+        // session draws in them rather than in the system face, and so that
+        // nothing on the keystroke path has to. Only the selected ones — the
+        // rest of the library is parsed when the settings window asks for the
+        // picker's roster.
+        let settings = SettingsStore()
+        CustomFontLibrary.shared.activate(fileName: settings.storedFontSelection.customFontFile)
+        if let roman = settings.storedRomanFontSelection {
+            CustomFontLibrary.shared.activate(fileName: roman.customFontFile)
+        }
         // The desktop core installs the lexicon and starts opening the user
         // data — at launch, not on the first key as on Windows and Linux
         // (inventory C6). Opening is asynchronous, so this only starts it. A
@@ -86,6 +92,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ShortcutHotkeys.registerHandlers()
         ComposingSessionCoordinator.shared.shortcutAvailabilityDidChange = ShortcutHotkeys.setEnabled
 
+        let inputSourceObserver = InputSourceObserver { isOwnSourceSelected in
+            ComposingSessionCoordinator.shared.inputSourceDidChange(isOwnSourceSelected: isOwnSourceSelected)
+        }
+        inputSourceObserver.start()
+        self.inputSourceObserver = inputSourceObserver
+
         server = IMKServer(
             name: Bundle.main.infoDictionary?["InputMethodConnectionName"] as? String,
             bundleIdentifier: Bundle.main.bundleIdentifier,
@@ -125,6 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         updateCheckTimer.tolerance = UpdateChecker.checkInterval / 10
         RunLoop.main.add(updateCheckTimer, forMode: .common)
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        inputSourceObserver?.stop()
     }
 
     /// Rebuilds the AppKit UI that reads its text once and keeps a copy.

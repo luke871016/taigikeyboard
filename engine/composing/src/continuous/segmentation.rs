@@ -1,7 +1,7 @@
 //! How the pending buffer is read and cut, from the slot-0 walk.
 
 use super::recase::{recase_hanji, recase_roman, shows_poj_roman_in_hanji};
-use super::walk::{edge_romans, sentence_hanji, SynthCut, SynthWords};
+use super::walk::{edge_romans, edge_typed_run_and_leading, sentence_hanji, SynthCut, SynthWords};
 
 use crate::shadow::{strip_tones_for_mode, ContinuousKeys};
 use ranking::FrequencyMap;
@@ -60,6 +60,7 @@ impl Default for Segmentation {
 /// slot 0 was built from, or none when the list carries no synth (an
 /// unfinished buffer, a suppressed synth, a several-word path in a word
 /// list). It never walks the buffer itself.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn explain_segmentation(
     raw: &str,
     keys: Option<&ContinuousKeys>,
@@ -68,6 +69,7 @@ pub(crate) fn explain_segmentation(
     mode: phonetics::InputMode,
     khinsiann_in_hanji: bool,
     prev_in_neutral: bool,
+    at_buffer_start: bool,
 ) -> Segmentation {
     let Some(keys) = keys else {
         return Segmentation::default();
@@ -92,36 +94,54 @@ pub(crate) fn explain_segmentation(
                 khinsiann_in_hanji,
                 edges,
                 prev_in_neutral,
+                at_buffer_start,
             )
         })
         .flatten();
+    let raw_leading_run = if at_buffer_start {
+        crate::nailed::typed_separator_run(raw)
+    } else {
+        ""
+    };
     let (cut_by, words): (&'static str, Vec<WordCut>) = match words {
         SynthWords::Edges => {
-            let mut in_neutral = khinsiann_in_hanji && prev_in_neutral;
+            let mut in_neutral = prev_in_neutral;
             let words = path
                 .edges
                 .iter()
                 .zip(&path.choices)
-                .filter_map(|(&(start, end), choice)| {
-                    let typed_run = keys
-                        .hyphen_runs
-                        .iter()
-                        .find(|&&(b, _)| b == start)
-                        .map_or(0, |&(_, run)| run);
-                    let leading = if !khinsiann_in_hanji {
-                        phonetics::api::LeadingKhinsiann::None
-                    } else if typed_run >= 2 {
-                        phonetics::api::LeadingKhinsiann::DoubleDash
-                    } else if typed_run == 1 && in_neutral {
-                        phonetics::api::LeadingKhinsiann::ContinueHyphen
+                .enumerate()
+                .filter_map(|(edge_idx, (&(start, end), choice))| {
+                    let (typed_run, roman_leading) = edge_typed_run_and_leading(
+                        keys,
+                        start,
+                        edge_idx,
+                        in_neutral,
+                        at_buffer_start,
+                    );
+                    let leading = if khinsiann_in_hanji {
+                        roman_leading
                     } else {
                         phonetics::api::LeadingKhinsiann::None
                     };
-                    in_neutral = khinsiann_in_hanji
-                        && phonetics::api::ends_in_khinsiann(&choice.canonical_tl, leading);
+                    in_neutral =
+                        phonetics::api::ends_in_khinsiann(&choice.canonical_tl, roman_leading);
                     let (raw_start, raw_end) = raw_bounds(&keys.shadow_to_raw_end, start, end)?;
                     let text = raw.get(raw_start..raw_end)?.to_owned();
                     let roman = recase_roman(&choice.roman, &text);
+                    let roman = if roman_leading != phonetics::api::LeadingKhinsiann::None
+                        && !choice.canonical_tl.starts_with("--")
+                        && !roman.starts_with("--")
+                        && matches!(
+                            mode,
+                            phonetics::InputMode::Tl
+                                | phonetics::InputMode::Poj
+                                | phonetics::InputMode::Tps
+                        ) {
+                        phonetics::api::hyphenate_roman_spaces(&roman).into_owned()
+                    } else {
+                        roman
+                    };
                     let display = choice
                         .hanji
                         .clone()
@@ -137,6 +157,20 @@ pub(crate) fn explain_segmentation(
                             leading,
                             shows_poj_roman_in_hanji(mode, choice.is_custom),
                         );
+                        let rendered =
+                            if edge_idx == 0 && !raw_leading_run.is_empty() && typed_run > 0 {
+                                match phonetics::api::apply_leading_literal_hyphens(
+                                    &rendered,
+                                    raw_leading_run,
+                                ) {
+                                    std::borrow::Cow::Owned(prefixed) => {
+                                        std::borrow::Cow::Owned(prefixed)
+                                    }
+                                    std::borrow::Cow::Borrowed(_) => rendered,
+                                }
+                            } else {
+                                rendered
+                            };
                         recase_hanji(&rendered, &text, choice.is_custom).into_owned()
                     });
                     let khinsiann_before = typed_run >= 2;

@@ -14,14 +14,18 @@ export PATH := $(shell sh tools/mise-path-prefix.sh)$(HOME)/.cargo/bin:$(PATH)
 # go through the shell, which reads the exported PATH; this one is still sh.
 SHELL := /usr/bin/env sh
 
+# Quiet test output by default (`VERBOSE=1` restores full per-test output).
+VERBOSE ?=
+CARGO_TEST_FLAGS := $(if $(filter-out 0 false no,$(VERBOSE)),,-q)
+
 # A bare `make` prints the target list; it used to run `build`, which needs macOS
 # with every toolchain installed (docs/BUILDING.md).
 .DEFAULT_GOAL := help
 
 .PHONY: build protos ios-libs android-libs macos-libs test test-crate test-changed doc dict dogfood e2e help \
-        fmt lint lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n hooks scan-secrets scan-secrets-full scan-private \
-        i18n i18n-test \
-        desktop-release desktop-patch desktop-announce version-mobile version-desktop \
+        fmt lint lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n lint-ci-tool-versions hooks scan-secrets scan-secrets-full scan-private scan-branch \
+        i18n i18n-test contributors \
+        desktop-release desktop-patch desktop-announce release-mobile version-mobile version-desktop \
         windows-check windows-release desktop-check linux-check macos-rust-check web-check web-serve web-e2e \
         update-submodules
 
@@ -70,13 +74,13 @@ macos-libs:
 	cd $(ENGINE) && bash scripts/build-macos-xcframework.sh
 
 test:
-	cd $(ENGINE) && cargo test --workspace
+	cd $(ENGINE) && cargo test $(CARGO_TEST_FLAGS) --workspace
 
 # Per-crate scoped test: run only the crates a change touches.
 # Usage: make test-crate CRATE=phonetics
 test-crate:
 	@if [ -z "$(CRATE)" ]; then echo "Usage: make test-crate CRATE=<name>"; exit 2; fi
-	cd $(ENGINE) && cargo test -p "$(CRATE)"
+	cd $(ENGINE) && cargo test $(CARGO_TEST_FLAGS) -p "$(CRATE)"
 
 # Run only the gates this branch's changes need: tools/test_select.py maps every
 # path changed since BASE (default: merge-base with jj trunk(), upstream/main, or
@@ -84,7 +88,7 @@ test-crate:
 # `python3 tools/test_select.py` without --run prints the selection.
 # Usage: make test-changed [BASE=origin/main] [PLATFORM=engine,macos]
 test-changed:
-	python3 tools/test_select.py --run $(if $(BASE),--base $(BASE)) $(if $(PLATFORM),--platform $(PLATFORM))
+	$(if $(filter-out 0 false no,$(VERBOSE)),VERBOSE=1 )python3 tools/test_select.py --run $(if $(BASE),--base $(BASE)) $(if $(PLATFORM),--platform $(PLATFORM)) $(if $(filter-out 0 false no,$(VERBOSE)),--verbose)
 
 # Generate rustdoc HTML for the workspace and open in browser. Excludes
 # android-jni because it shares `[lib] name = "rust_taigi"` with swift-ffi
@@ -123,6 +127,11 @@ i18n:
 # Pure-Python, no Android/iOS toolchain needed — runs the same logic the platform builds compile against.
 i18n-test:
 	python3 -m unittest discover -s tools/i18n -p 'test_*.py'
+
+# Mobile Contributors page: GitHub contributors (bots excluded) + avatars into iOS + Android.
+# Needs an authenticated `gh`; rerun when someone new contributes.
+contributors:
+	python3 tools/contributors.py
 
 # Generate continuous-input dogfood test table (TL/POJ/TPS + 漢字) from the
 # built dictionary.csv. Random each run; prints to stdout for manual on-device
@@ -164,7 +173,7 @@ desktop-check:
 # `make build` rebuilt the archive. Plain fmt, never `--all`: `--all` also
 # checks path dependencies, i.e. the engine crates.
 macos-rust-check:
-	cargo test --manifest-path macos/Cargo.toml --workspace --locked
+	cargo test $(CARGO_TEST_FLAGS) --manifest-path macos/Cargo.toml --workspace --locked
 	cargo clippy --manifest-path macos/Cargo.toml --workspace --all-targets --locked -- -D warnings
 	cargo fmt --check --manifest-path macos/Cargo.toml
 
@@ -210,7 +219,8 @@ desktop-patch:
 # Announce a desktop release a person has already published: prove each
 # installer downloads anonymously, mirror it to dl.taigikeyboard.tw, point the
 # website at the mirror, wait for the live appcasts; print what the workflow's
-# cask bump and Chrome Web Store submit take next. Needs `aws` and the R2_*
+# cask bump and Chrome Web Store submit take next, and the #announcements text
+# (not posted). Needs `aws` and the R2_*
 # credentials (docs/architecture/desktop-release.md). Publishing the release runs this automatically
 # (`.github/workflows/desktop-announce.yml`); this target is the same script by
 # hand, for a re-run after a failed job or an expired token.
@@ -261,6 +271,12 @@ version-mobile version-desktop:
 	if [ -z "$$version" ]; then echo "Usage: make version-mobile <MAJOR.MINOR.PATCH> | make version-desktop <YYYY.M.P>"; exit 2; fi; \
 	python3 tools/release_notes.py set-versions --train "$(patsubst version-%,%,$@)" --version "$$version"
 
+# Prepare the mobile release of the version the tree carries: rebuild, then tag
+# `mobile-<version>` and push the tag (one y/N question before anything runs). The tag publishes the GitHub
+# release with generated notes (mobile-release.yml); store uploads stay manual.
+release-mobile:
+	bash tools/release/release-mobile.sh
+
 # ---------------------------------------------------------------------------
 # Formatting & lint — apply across all stacks (`fmt`) or check (`lint`).
 # ---------------------------------------------------------------------------
@@ -275,17 +291,16 @@ version-mobile version-desktop:
 #           (spotlessCheck doubles as ktlint).
 #   JS      Biome — config: web/biome.json (version: mise.toml); TypeScript
 #           (`tsc --noEmit` checkJs) — configs: web/tsconfig.*.json (`web/types/`).
-#   PS      every tracked .ps1 is ASCII (lint-ps1): Windows PowerShell 5.1 reads a
-#           BOM-less script in the ANSI code page, where a UTF-8 em dash decodes
-#           to a curly quote that ends the string it sits in.
+#   PS      every tracked .ps1 is ASCII (lint-ps1; its message says why).
 #   Agents  `.claude/rules/` names the same paths as docs/contributing/README.md
 #           (lint-agent-rule-paths; tools/agent_rule_paths.py says why).
 #   Docs    every repo path a living doc names exists
 #           (lint-doc-paths; tools/doc_paths.py says why).
 #   i18n    generated artifacts match i18n/*.json and validation passes
 #           (lint-i18n; tools/i18n/check.py).
-# CI runs the same checks: engine.yml, desktop-shared.yml, macos.yml, web.yml, codegen-lint.yml,
-# android.yml, agent-rule-paths.yml, doc-paths.yml on pull requests; linux-build.yml nightly.
+#   CI      workflow/action tool pins and .gitleaks-scanned match mise.toml
+#           (lint-ci-tool-versions; tools/ci_tool_versions.py says why).
+# CI runs the same checks (.github/workflows/).
 RUST_WORKSPACES := engine desktop windows linux macos
 
 fmt:
@@ -294,7 +309,7 @@ fmt:
 	swiftformat ios macos
 	cd android && ./gradlew spotlessApply
 
-lint: lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n
+lint: lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n lint-ci-tool-versions
 	for ws in $(RUST_WORKSPACES); do cargo fmt --all --check --manifest-path $$ws/Cargo.toml || exit 1; done
 	cargo clippy --manifest-path $(ENGINE)/Cargo.toml --workspace --all-targets --locked -- -D warnings
 	cargo clippy --manifest-path desktop/Cargo.toml --workspace --all-targets --locked -- -D warnings
@@ -321,6 +336,9 @@ lint-doc-paths:
 lint-i18n:
 	python3 tools/i18n/check.py
 
+lint-ci-tool-versions:
+	python3 tools/ci_tool_versions.py
+
 lint-ps1:
 	@perl -e 'my @cmd = (-d ".jj" && system("command -v jj >/dev/null 2>&1") == 0) ? ("jj", "--no-pager", "--color=never", "--quiet", "file", "list", "-T", q{path ++ "\0"}, "--", "root-glob:**/*.ps1") : qw(git ls-files -z -- *.ps1); open my $$ls, "-|", @cmd or die $$!; my @files = do { local $$/ = "\0"; map { chomp; $$_ } <$$ls> }; close $$ls or die "@cmd failed\n"; my (%seen, $$bad); for my $$f (@files) { next unless length($$f) && !$$seen{$$f}++ && -f $$f; open my $$fh, "<:raw", $$f or die "$$f: $$!\n"; my $$n = 0; while (<$$fh>) { $$n++; if (/[^\t\r\n\x20-\x7e]/) { print "$$f:$$n: non-ASCII byte (Windows PowerShell 5.1 reads BOM-less scripts as ANSI)\n"; $$bad = 1 } } } exit($$bad ? 1 : 0)'
 
@@ -337,11 +355,13 @@ hooks:
 # handling live there so the local gate and the CI gate cannot drift apart.
 #
 # scan-secrets covers everything .gitleaks-scanned's watermark does not already
-# vouch for; on an 845 MB history that is ~2 s against ~72 s, and rescanning
-# immutable commits under the same rules can only find what the recorded run
-# already did. scan-secrets-full rescans everything and prints the new baseline
-# to write into .gitleaks-scanned — needed after a gitleaks upgrade, a
-# .gitleaks.toml or .gitleaksignore change, or a history rewrite.
+# vouch for (including the snapshotted jj `@` working copy when `.jj/` exists,
+# while keeping abandoned `refs/jj/*` snapshot refs excluded); on an 845 MB history
+# that is ~2 s against ~72 s, and rescanning immutable commits under the same rules
+# can only find what the recorded run already did. scan-secrets-full rescans
+# everything and prints the new baseline to write into .gitleaks-scanned — needed
+# after a gitleaks upgrade, a .gitleaks.toml or .gitleaksignore change, or a
+# history rewrite.
 scan-secrets:
 	./tools/secret-scan/gitleaks-scan.sh
 
@@ -349,11 +369,19 @@ scan-secrets-full:
 	./tools/secret-scan/gitleaks-scan.sh --full
 
 # Scan every tracked text file for the personal identifiers in the maintainer's
-# private denylist (see tools/secret-scan/private-denylist-scan.sh; the pre-commit hook runs
-# the same list over staged additions). Binaries and untracked files are not read.
-# Without the list it checks nothing and passes.
+# private denylist (see tools/secret-scan/private-denylist-scan.sh; in colocated
+# jj workspaces this reads working-copy `@` files via `jj file list`; in plain
+# Git, staged additions are also checked by the pre-commit hook). Binaries and
+# untracked/ignored files outside `@` are not read. Without the list it passes.
 scan-private:
 	./tools/secret-scan/private-denylist-scan.sh --tree
+
+# Unified local branch scan: gitleaks over the live branch (`jj trunk()..@` or
+# plain-Git `base..HEAD` + staged), tree denylist scan, and commit descriptions
+# against the private denylist. Run before opening a PR in jj workspaces (also
+# invoked automatically by .claude/hooks/lint-before-pr.sh).
+scan-branch:
+	./tools/secret-scan/scan-branch.sh
 
 # Pull the latest remote-default-branch commit for the taigi-converter submodule
 # into the working tree. Submodules always record a pinned SHA, so review + commit
@@ -365,7 +393,7 @@ update-submodules:
 	@git submodule status
 
 help:
-	@echo "Build and test (commands per platform: docs/BUILDING.md)"
+	@echo "Build and test (commands per platform: docs/BUILDING.md; VERBOSE=1 restores full per-test output)"
 	@echo "  make test               cargo test --workspace (engine, includes doctests)"
 	@echo "  make test-crate CRATE=<name>  cargo test for one engine crate"
 	@echo "  make test-changed [BASE=<ref>] [PLATFORM=engine,macos]  Only the gates the branch's changes need"
@@ -385,6 +413,7 @@ help:
 	@echo "  make dict               Full dictionary regeneration into assets/dictionaries/ (needs taigi-converter)"
 	@echo "  make i18n               Regenerate app-UI i18n native resources from i18n/*.json"
 	@echo "  make i18n-test          Run the i18n codegen + production-content unit tests"
+	@echo "  make contributors       Refresh the mobile Contributors page avatars from GitHub (needs gh auth)"
 	@echo "  make dogfood            Print continuous-input dogfood test table (TL/POJ/TPS + 漢字)"
 	@echo "  make e2e PLATFORM=linux End-to-end run on the Linux VM (test-mode build) + analyzer report"
 	@echo "  make e2e PLATFORM=linux-desktop  Same, inside both Linux VMs' real desktop sessions (GNOME+IBus, KDE+Fcitx5)"
@@ -397,9 +426,11 @@ help:
 	@echo "  make scan-secrets       Scan for credentials since the last clean full scan"
 	@echo "  make scan-secrets-full  Rescan the whole history and re-baseline .gitleaks-scanned"
 	@echo "  make scan-private       Scan tracked files against the maintainer's private denylist"
+	@echo "  make scan-branch        Scan live branch (credentials, tree denylist, commit descriptions)"
 	@echo ""
 	@echo "Maintainer releases"
 	@echo "  make version-mobile 3.6.7   Set the mobile train's version (iOS + Android)"
+	@echo "  make release-mobile     Rebuild, tag mobile-<version> and push it (GitHub release follows)"
 	@echo "  make version-desktop 2026.12.0  Set the desktop train's CalVer version (macOS + Windows + Linux + ChromeOS + browser extension)"
 	@echo "  make windows-release    Build + package + stage the installer on the draft (on Windows)"
 	@echo "                          — add RELEASE_FLAGS=--skip-sign until a certificate exists"

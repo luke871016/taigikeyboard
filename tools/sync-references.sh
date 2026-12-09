@@ -25,7 +25,7 @@ REF_DIR="$REPO_ROOT/references"
 
 # dir|url|mode   mode: "" = plain, shallow, pin:<tag>[:<upstream-url>]
 REPOS=(
-  # -- taigikeyboard org forks (incl. the two decompiled-APK archives) --
+  # -- taigikeyboard org forks --
   "azooKey|git@github.com:taigikeyboard/azooKey.git|"
   "CustardKit|git@github.com:taigikeyboard/CustardKit.git|"
   "florisboard|git@github.com:taigikeyboard/florisboard.git|"
@@ -41,8 +41,6 @@ REPOS=(
   "ISEmojiView|git@github.com:taigikeyboard/ISEmojiView.git|"
   "KeSi|git@github.com:taigikeyboard/KeSi.git|"
   "Taigi-Input-method-dictionary-supplement|git@github.com:taigikeyboard/Taigi-Input-method-dictionary-supplement.git|"
-  "moe_taigi_apk|git@github.com:taigikeyboard/moe_taigi_apk.git|"
-  "aiongtaigi-sushi|git@github.com:taigikeyboard/aiongtaigi-sushi.git|"
   "khiin-rs|git@github.com:taigikeyboard/khiin-rs.git|"
   "KeyKey|git@github.com:taigikeyboard/KeyKey.git|"
   "mozc|git@github.com:taigikeyboard/mozc.git|shallow"
@@ -61,6 +59,8 @@ REPOS=(
   "ChiaKey|git@github.com:chiakich/ChiaKey.git|"
   "hazkey|git@github.com:7ka-Hiira/hazkey.git|"
   "McBopomofoWeb|git@github.com:openvanilla/McBopomofoWeb.git|"
+  "Asteria-Japanese-IME|git@github.com:aruiki/Asteria-Japanese-IME.git|shallow"
+  "BopoMola|git@github.com:Nanako0129/BopoMola.git|shallow"
   # Pinned to the fcitx5 Ubuntu 24.04 ships; `make -C linux check-cpp`
   # syntax-checks the addon against these headers.
   "fcitx5|git@github.com:fcitx/fcitx5.git|pin:5.1.7:git@github.com:fcitx/fcitx5.git"

@@ -72,7 +72,10 @@ final class CandidateAccentColor {
     ///
     /// The system is the only source: there is no per-app override to pin a
     /// colour, because one would be a FIXED colour and so would lose both the
-    /// light/dark resolution and the frontmost-app adaptation this resolves.
+    /// light/dark resolution and the frontmost-app adaptation this resolves —
+    /// and HIG has the user's accent replace an app's outside Multicolor
+    /// (Color › App accent colors). The custom theme's colors are its own, and
+    /// `CandidateBasePanel.syncTheme` paints them without asking here.
     /// `appearance` is the panel's effective appearance: the Tahoe
     /// luminance clamp resolves dynamic colours under it, so a light-mode
     /// yellow and a dark-mode yellow darken to different pills, as the

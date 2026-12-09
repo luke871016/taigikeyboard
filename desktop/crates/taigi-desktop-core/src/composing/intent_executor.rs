@@ -10,10 +10,26 @@ use super::{
 };
 use crate::engine;
 use crate::keys::{
-    tps_keyboard_cap_of, CandidateNavigation, ComposingKeyIntent, KeyEventSnapshot, TpsKeyCapIndex,
+    tps_keyboard_cap_of, CandidateNavigation, ComposingKeyBindings, ComposingKeyIntent,
+    ComposingState, KeyEventSnapshot, TpsKeyCapIndex,
 };
+use crate::platform::DesktopPlatform;
 use crate::policies;
 use crate::settings::{keys, InputMode, SettingsDocument};
+
+/// What an armed auto space allows a pass-through key to do on this surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArmedAutoSpace {
+    /// No auto space is armed for this key.
+    None,
+    /// An auto space is armed, and the client cannot delete surrounding text
+    /// (e.g. a Linux terminal): an idle Space can still be swallowed, while
+    /// attaching punctuation cannot swap.
+    SwallowOnly,
+    /// An auto space is armed and the client can replace it: attaching
+    /// punctuation may swap and an idle Space may be swallowed.
+    SwapAndSwallow,
+}
 
 /// The document and the list window, as the executor reaches them. It is
 /// also the executor the engine's effects are replayed on.
@@ -22,6 +38,11 @@ pub trait IntentSurface: ComposingEffectExecutor {
     /// picked symbol, the auto space).
     fn insert_external(&mut self, text: &str);
 
+    /// Absorbs an idle bare Space when an auto-inserted space is armed right
+    /// before the caret (`guá ` + `Space` → `guá `, emitting nothing). `false`
+    /// when no auto space is armed for this key, or the document check refuses.
+    fn swallow_preceding_space(&mut self) -> bool;
+
     /// Replaces the space the last commit left with `replacement` (the
     /// swap, `guá ` + `，` → `guá，`). `false` when no swap is armed for
     /// this key, or the document cannot take it.
@@ -29,6 +50,10 @@ pub trait IntentSurface: ComposingEffectExecutor {
 
     /// Arms the swap for the next key, at the caret the last write left.
     fn arm_swap(&mut self);
+
+    /// Disarms any preceding auto-space swallow on this key before a
+    /// lifecycle / mode-change commit runs (default: no-op).
+    fn disarm_composing_swallow(&mut self) {}
 
     /// Whether a write of this key has failed so far (a surface keeps its
     /// first failure). A surface that cannot fail answers `false`.
@@ -186,6 +211,9 @@ pub fn perform_intent(
             else {
                 return false;
             };
+            if is_bare_space(snapshot, &typed) && swallow_auto_space(settings, surface) {
+                return true;
+            }
             let punctuation = document_punctuation(settings, &typed);
             // The swap attaches what the key writes: the mark follows the
             // output's width, not the script of the word before the caret.
@@ -271,6 +299,7 @@ fn commit_composition_left_by_mode_change(
     if !manager.is_left_by_mode_change(settings.choice(&keys::INPUT_MODE)) {
         return false;
     }
+    surface.disarm_composing_swallow();
     manager.commit_composition(surface);
     close_list(list, surface);
     true
@@ -295,14 +324,15 @@ pub fn insert_symbol(
 /// Whether a key the classifier passes through is one this input method
 /// consumes all the same: punctuation it writes itself (full width, the TPS
 /// punctuation chord included), the text of a remapped key
-/// (`KeyEventSnapshot::is_remapped`), or an attaching mark right after an
-/// auto space (`is_swap_armed`: the shell's best answer before the key
-/// runs — at least the arm; a shell that knows its document cannot take the
-/// swap folds that in too).
+/// (`KeyEventSnapshot::is_remapped`), an attaching mark right after an
+/// auto space, or the first bare idle Space immediately after an auto space
+/// (`armed`: the shell's best answer before the key runs — at least the arm;
+/// a shell that knows its document cannot take the swap folds that in via
+/// [`ArmedAutoSpace::SwallowOnly`]).
 pub fn pass_through_may_consume(
     snapshot: &KeyEventSnapshot,
     settings: &SettingsDocument,
-    is_swap_armed: bool,
+    armed: ArmedAutoSpace,
 ) -> bool {
     let Some(typed) =
         ComposingKeyIntent::document_text(snapshot, settings.choice(&keys::INPUT_MODE))
@@ -312,13 +342,22 @@ pub fn pass_through_may_consume(
     if snapshot.is_remapped || document_punctuation(settings, &typed).is_some() {
         return true;
     }
-    is_swap_armed && spaces_candidate_commits(settings) && engine::is_attaching_punctuation(&typed)
+    if !spaces_candidate_commits(settings) {
+        return false;
+    }
+    match armed {
+        ArmedAutoSpace::None => false,
+        ArmedAutoSpace::SwallowOnly => is_bare_space(snapshot, &typed),
+        ArmedAutoSpace::SwapAndSwallow => {
+            is_bare_space(snapshot, &typed) || engine::is_attaching_punctuation(&typed)
+        }
+    }
 }
 
 /// Whether a key the classifier passes through outside a composition would
-/// take an armed auto space's place: the swap's switch on
-/// (`spaces_candidate_commits`) and the text the swap writes for it attaching
-/// punctuation (`swap_auto_space`). For a shell that must make the swap's
+/// consume an armed auto space: the spacing switch on
+/// (`spaces_candidate_commits`), and either a bare idle Space (swallowed) or
+/// attaching punctuation (`swap_auto_space`). For a shell that must make the
 /// client checks before the key runs (macOS), and only asks them when this
 /// holds.
 pub fn pass_through_may_swap(snapshot: &KeyEventSnapshot, settings: &SettingsDocument) -> bool {
@@ -327,9 +366,44 @@ pub fn pass_through_may_swap(snapshot: &KeyEventSnapshot, settings: &SettingsDoc
     else {
         return false;
     };
+    if !spaces_candidate_commits(settings) {
+        return false;
+    }
+    if is_bare_space(snapshot, &typed) {
+        return true;
+    }
     let punctuation = document_punctuation(settings, &typed);
-    spaces_candidate_commits(settings)
-        && engine::is_attaching_punctuation(punctuation.as_deref().unwrap_or(&typed))
+    engine::is_attaching_punctuation(punctuation.as_deref().unwrap_or(&typed))
+}
+
+/// Whether a key arriving mid-composition could commit the composition to the
+/// document while the preceding-space spacing switch is active
+/// (`spaces_candidate_commits`). For a shell that must make the client checks
+/// before the key runs (macOS), and only asks them when this holds AND the
+/// open composition started with a hyphen.
+pub fn composing_key_may_swallow(
+    snapshot: &KeyEventSnapshot,
+    is_showing_candidates: bool,
+    settings: &SettingsDocument,
+    platform: DesktopPlatform,
+) -> bool {
+    if !spaces_candidate_commits(settings) {
+        return false;
+    }
+    let bindings = ComposingKeyBindings::from_document(settings, platform);
+    let may_commit = |state| {
+        matches!(
+            ComposingKeyIntent::intent(snapshot, state, is_showing_candidates, &bindings, platform),
+            ComposingKeyIntent::Commit
+                | ComposingKeyIntent::CommitThenInsert(_)
+                | ComposingKeyIntent::CommitThenPassThrough
+                | ComposingKeyIntent::CommitHighlightedCandidate
+                | ComposingKeyIntent::CommitAlternateScript
+                | ComposingKeyIntent::SelectCandidateSlot { .. }
+        )
+    };
+    may_commit(ComposingState::Composing)
+        || (!is_showing_candidates && may_commit(ComposingState::HyphenOnly))
 }
 
 /// Whether a picked `symbol` (`insert_symbol`) would take an armed auto
@@ -470,6 +544,14 @@ fn commit_candidate(
     }
 }
 
+fn is_bare_space(snapshot: &KeyEventSnapshot, typed: &str) -> bool {
+    typed == " " && snapshot.modifiers.is_empty()
+}
+
+fn swallow_auto_space(settings: &SettingsDocument, surface: &mut impl IntentSurface) -> bool {
+    spaces_candidate_commits(settings) && surface.swallow_preceding_space()
+}
+
 /// The swap for `text` about to be written outside a composition. The arm's
 /// EXISTENCE is the verdict — it is only ever set after a commit that wrote
 /// romanization earned its space — so only the switch
@@ -523,7 +605,7 @@ fn append_auto_space(
 
 /// The switch a candidate commit and the swap read (`policies::spaces_candidate_commits`):
 /// Auto-Space, or effective Annotate in Brackets.
-fn spaces_candidate_commits(settings: &SettingsDocument) -> bool {
+pub fn spaces_candidate_commits(settings: &SettingsDocument) -> bool {
     policies::spaces_candidate_commits(
         settings.bool(&keys::IS_AUTO_SPACE_ENABLED),
         settings.effective_output_both_scripts(),

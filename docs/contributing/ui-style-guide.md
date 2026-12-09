@@ -2,6 +2,8 @@
 
 Shared values for the main-app UI. Android takes them from `ui/theme/Theme.kt` (`AppTypography`) and `ui/theme/AppStyle.kt`; iOS from `App/Components/AppStyle.swift`. Screens use those, never inline `.sp` / point sizes or raw colours (excepted: Canvas drawing code, and the Android-only `ColorPickerDialog.kt` tab labels 13sp / slider labels 15sp — iOS uses the system picker, so no shared tier exists). A value genuinely missing goes into the style file and this table first, then onto both platforms.
 
+A new control, layout or behavior choice follows each platform's own guideline first (`platform-design-guidelines.md`); this guide holds the shared values.
+
 ## Typography
 
 | Tier | Usage | Android | iOS |
@@ -56,6 +58,8 @@ Intentional divergence — each platform keeps its native toggle: Android Materi
 ## External links
 
 Every action that leaves the app (web page, share sheet, email) uses the one link icon: iOS `arrow.up.forward.square`, Android `TaigiIcons` `Icons.AutoMirrored.Outlined.OpenInNew`. A leading glyph may name the destination (envelope for email); the trailing link icon stays. In-app actions (Copy, Export via the file exporter) use their own icons.
+
+Exception: a card's overflow menu (custom theme / layout) keeps every item text only, Share included (maintainer, 2026-12-01).
 
 Exception: a link inline in a footnote line (attribution, copyright) drops the icon and takes the surrounding text's style and colour. None ships today; a new one follows the project site's footer (`taigi-converter/index.html`).
 

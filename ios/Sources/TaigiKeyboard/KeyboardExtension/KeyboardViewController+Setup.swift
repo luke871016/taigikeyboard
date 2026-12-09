@@ -22,7 +22,6 @@ extension KeyboardViewController {
         state.keyboardContext.settings.isUndoManagerEnabled = false
 
         setupLiquidGlass()
-        setupCoreServices()
     }
 
     /// Install the Rust shared-core lexicon engine state once at extension
@@ -122,6 +121,7 @@ extension KeyboardViewController {
         lastResolvedKeyHeightScale = keyboardSettings
             .resolvedAppearance(for: state.keyboardContext.colorScheme).keyHeightScale
         lastCandidateDisplayMode = state.keyboardContext.candidateDisplayMode
+        lastSplitKeyboardState = resolveSplitKeyboardState()
     }
 
     /// Called at initial setup and from syncSettings() when input mode changes.
@@ -177,6 +177,7 @@ extension KeyboardViewController {
             // any in-flight engine call to be silently dropped at the FFI
             // boundary (`engine/composing/src/handle.rs:61-65`).
             actionHandler?.composingManager.reset()
+            actionHandler?.clearCompositionAutoSpaceArm()
             actionHandler?.composingManager.bumpGeneration()
             lastInputMode = currentInputMode
             setupAutocompleteServiceForCurrentMode()
@@ -229,6 +230,12 @@ extension KeyboardViewController {
             lastActiveCustomLayout = currentCustomLayout
             state.keyboardContext.notifyDisplayChange()
         }
+
+        // A change of the Split Keyboard setting, from the host app or the in-keyboard settings
+        // panel; size changes come through `viewDidLayoutSubviews` instead. Same context path, no composition reset.
+        refreshSplitKeyboardIfNeeded()
+        // The space-bar flick switch (off by default), set in the host app.
+        refreshSpaceFlickIfNeeded()
 
         // Auto-cap off → drop a pending uppercase. The case KeyboardKit sets itself is guarded
         // by the FIXME: layers in KeyboardViewController and ActionHandler.tryChangeKeyboardCase.

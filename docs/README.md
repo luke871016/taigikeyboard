@@ -46,7 +46,7 @@ Status: **Active** = living contract, kept in sync with the code · **Reference*
 | `architecture/linux-release.md` | Linux packages and how they are built and attached | Active |
 | `architecture/web-release.md` | Web deploy: Pages workflow, edge cache, live check | Active |
 | `architecture/chromeos-release.md` | ChromeOS input method: build, Chrome Web Store listing and privacy fields | Active |
-| `architecture/manual-release-notes.md` | Release trains, version numbers, store notes | Active |
+| `architecture/manual-release-notes.md` | Release trains, version numbers, mobile release | Active |
 | `architecture/incident-log.md` | Incidents behind the rules in `contributing/known-pitfalls.md` | Reference |
 | `architecture/pr-number-migration.md` | Resolving `#NNN` written before 2026-09-07 | Reference |
 | `architecture/maintainability-roadmap-2026-10.md` | 2026-10-09 audit follow-up — done 2026-11-20 | Done |
@@ -68,6 +68,7 @@ Status: **Active** = living contract, kept in sync with the code · **Reference*
 | `architecture/release-automation-roadmap.md` | Desktop release train automation — cut on the 1st, publish on the 5th, `RELEASE_HOLD` | Done |
 | `architecture/windows-arm64-roadmap.md` | Windows on Arm64 — Arm64X forwarder, universal installer | Done |
 | `architecture/linux-arm64-roadmap.md` | Linux arm64 packages on an Arm runner | Active |
+| `architecture/mobile-beta-roadmap.md` | Mobile beta builds — fastlane to Play internal testing + TestFlight internal | Active |
 | `architecture/bracket-annotation-roadmap.md` | Annotate in Brackets on every platform — D1–D4 | Done |
 | `architecture/khiunnkhau-contrib-roadmap.md` | Accent-variation contribution — superseded by the community-dictionary repository; D1–D7 kept | Superseded |
 
@@ -89,8 +90,8 @@ Status: **Active** = living contract, kept in sync with the code · **Reference*
 | `references/mainstream-ime-comparison.md` | IME comparison index — entry point for best-practice citations | Reference |
 | `references/chiakey-reference.md` | ChiaKey | Reference |
 | `references/khiin-reference.md` | khiin-rs | Reference |
-| `references/moe-taigi-reference.md` | MOE Taigi IME (segmentation, nail mechanism) | Reference |
 | `references/rime-reference.md` | librime | Reference |
+| `references/auto-conversion-reference.md` | Asteria + BopoMola automatic whole-sentence conversion | Reference |
 | `references/keywords.md` | Standard names for core logic and UI concepts | Reference |
 
 ## `reports/` and `releases/` — frozen snapshots
@@ -112,6 +113,8 @@ A report stays while code cites it, it holds rationale found nowhere else, or it
 | `reports/2026-10-09-audit-all.md` | Maintainability audit behind `architecture/maintainability-roadmap-2026-10.md` |
 | `reports/2026-10-10-sim-real-text-tps-windows-android.md` | Real-text TPS typing simulation (Windows, Android) |
 | `reports/2026-10-30-walker-bigram-penalty.md` | Bigram P6.1 — penalty-only conditional bigram in the walker simulator |
+| `reports/2026-12-08-live-conversion-survey.md` | Live conversion (preedit shows the model's pick before Enter) in model-based IMEs; research open |
+| `reports/2026-12-07-hanlo-usage-tsbp.md` | Which words Han-Lo text writes in romanization (tsbp); input for pricing Hàn-Lô lām romanization twins |
 | `releases/v3.5.8/plan.md` | v3.5.8 continuous-input plan (code still cites its phases) |
 
 ## Other

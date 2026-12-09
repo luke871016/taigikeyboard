@@ -34,6 +34,8 @@ import com.siansiansu.taigikeyboard.ime.text.TextInputManager
 import com.siansiansu.taigikeyboard.ime.text.candidates.spacesCandidateCommits
 import com.siansiansu.taigikeyboard.ime.text.key.KeyCode
 import com.siansiansu.taigikeyboard.ime.text.key.KeyData
+import com.siansiansu.taigikeyboard.ime.text.keyboard.VerticalFoldBounds
+import com.siansiansu.taigikeyboard.ime.text.keyboard.observeVerticalFold
 import com.siansiansu.taigikeyboard.ime.text.smartbar.SmartbarManager
 import com.siansiansu.taigikeyboard.ime.theme.ThemeId
 import com.siansiansu.taigikeyboard.ime.theme.ThemeSurface
@@ -46,6 +48,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 class TaigiKeyboard : LifecycleInputMethodService() {
@@ -93,8 +98,8 @@ class TaigiKeyboard : LifecycleInputMethodService() {
     /**
      * Set when this IME has just written an auto space, so the space now in
      * front of the caret is known to be OURS — the question the punctuation
-     * swap has to answer before it deletes anything
-     * ([com.siansiansu.taigikeyboard.ime.text.keyboard.TextInputKeyHandler]).
+     * swap and first-idle-Space swallow have to answer before deleting or
+     * absorbing anything ([com.siansiansu.taigikeyboard.ime.text.keyboard.TextInputKeyHandler]).
      *
      * Provenance, not a mode: neither a display mode changed since the commit
      * nor "the output mode would space a word like that" may authorize eating
@@ -104,6 +109,13 @@ class TaigiKeyboard : LifecycleInputMethodService() {
      * minus the caret verification Android has no equivalent query for.
      */
     private var isAutoSpaceArmed = false
+
+    /**
+     * Set when an idle armed auto-space opened a composition, preserving
+     * provenance across the composition's edits and partial nails until it
+     * ends (§23 leading-hyphen swallow).
+     */
+    private var isCompositionAutoSpaceArmed = false
 
     /**
      * The arm as it stood when the current event began. Every event consumes
@@ -129,7 +141,11 @@ class TaigiKeyboard : LifecycleInputMethodService() {
         plainSpaceUptimeMs = null
     }
 
-    /** Marks the space this event wrote as a plain space press — the first half of a double space. */
+    /**
+     * Marks this event as a plain space press — either writing a literal space
+     * or swallowing the first idle Space against an armed auto-space, so a
+     * rapid second Space stays eligible for double-space-to-period.
+     */
     internal fun notePlainSpace() {
         plainSpaceUptimeMs = SystemClock.uptimeMillis()
     }
@@ -171,16 +187,40 @@ class TaigiKeyboard : LifecycleInputMethodService() {
 
     /**
      * Whether the space in front of the caret is one this IME wrote and a
-     * setting that spaces candidate commits is still on ([isCandidateSpacingOn]). The settings
-     * are read live so switching them off stops the swap; the provenance is the
-     * consumed arm.
+     * setting that spaces candidate commits is still on ([isCandidateSpacingOn]),
+     * enabling attaching-punctuation swaps and first-idle-Space swallowing. The
+     * settings are read live so switching them off stops both; the provenance is
+     * the consumed arm.
      */
     internal val isAutoSpaceSwapArmed: Boolean
         get() = wasAutoSpaceArmedAtEventStart && isCandidateSpacingOn
 
+    /**
+     * Whether the active composition inherited an armed auto-space from the
+     * preceding idle state and a candidate-spacing setting is still active
+     * ([isCandidateSpacingOn]), gating leading-hyphen preceding-space swallow (§23).
+     */
+    internal val isCompositionAutoSpaceSwallowArmed: Boolean
+        get() = isCompositionAutoSpaceArmed && isCandidateSpacingOn
+
+    /**
+     * Promotes the preceding event's armed auto-space into the composition just
+     * started (`startComposing` / `tpsKey`), preserving provenance across edits
+     * and partial nails until the composition ends (§23).
+     */
+    internal fun promoteAutoSpaceArmToComposition() {
+        isCompositionAutoSpaceArmed = wasAutoSpaceArmedAtEventStart
+    }
+
+    /** Clears the composition-scoped auto-space arm when a composition ends or resets. */
+    internal fun clearCompositionAutoSpaceArm() {
+        isCompositionAutoSpaceArmed = false
+    }
+
     /** Forgets any armed space and plain-space mark — a new editor's document is not ours to rewrite. */
     internal fun clearSpaceMarks() {
         isAutoSpaceArmed = false
+        isCompositionAutoSpaceArmed = false
         plainSpaceUptimeMs = null
     }
 
@@ -192,6 +232,11 @@ class TaigiKeyboard : LifecycleInputMethodService() {
         private set
 
     private val navbarManager = NavigationBarManager()
+
+    private val _verticalFold = MutableStateFlow<VerticalFoldBounds?>(null)
+    val verticalFold: StateFlow<VerticalFoldBounds?> = _verticalFold.asStateFlow()
+    private var foldObserverJob: Job? = null
+    private var lastGeometryConfig: Configuration? = null
 
     companion object {
         private const val TAG = "TaigiKeyboard"
@@ -317,9 +362,8 @@ class TaigiKeyboard : LifecycleInputMethodService() {
 
         setTheme(R.style.KeyboardTheme)
 
-        AppVersionTracker.updateVersionOnInstallAndLastUse(this, prefs)
-
         super.onCreate()
+        lastGeometryConfig = Configuration(super.getResources().configuration)
 
         // Bootstrap the popup Recomposer before any popup ComposeView is
         // created. KeyPopupManager is constructed eagerly inside
@@ -439,6 +483,16 @@ class TaigiKeyboard : LifecycleInputMethodService() {
 
         textInputManager.onRegisterInputView(inputView)
         mediaInputManager.onRegisterInputView(inputView)
+
+        foldObserverJob?.cancel()
+        foldObserverJob =
+            serviceScope.launch {
+                observeVerticalFold(this@TaigiKeyboard, compositionRoot.logger).collect { fold ->
+                    val changed = _verticalFold.value != fold
+                    _verticalFold.value = fold
+                    if (changed) smartbarManager.onSplitEligibilityMaybeChanged()
+                }
+            }
     }
 
     /** Builds a [StringResolver] for the display-language [tag] (defaults to the persisted selection). */
@@ -505,6 +559,16 @@ class TaigiKeyboard : LifecycleInputMethodService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         // Compare against the real configuration: the forced-light resources never change uiMode.
         val uiModeChanged = (newConfig.diff(super.getResources().configuration) and Configuration.UI_MODE_NIGHT_MASK) != 0
+        val prevGeometry = lastGeometryConfig
+        val geometryChanged =
+            prevGeometry != null &&
+                (
+                    prevGeometry.screenWidthDp != newConfig.screenWidthDp ||
+                        prevGeometry.screenHeightDp != newConfig.screenHeightDp ||
+                        prevGeometry.smallestScreenWidthDp != newConfig.smallestScreenWidthDp ||
+                        prevGeometry.orientation != newConfig.orientation
+                )
+        lastGeometryConfig = Configuration(newConfig)
         // Keep the forced-light resources in step with every other config axis (density, locale, …).
         if (forcedLightContext != null) forcedLightContext = lightContext(newConfig)
         // Handle theme change when system dark mode changes. Under a user theme the rebuild is
@@ -513,6 +577,9 @@ class TaigiKeyboard : LifecycleInputMethodService() {
         if (uiModeChanged) rebuildInputView()
 
         super.onConfigurationChanged(newConfig)
+        if (geometryChanged && ::smartbarManager.isInitialized) {
+            smartbarManager.onSplitEligibilityMaybeChanged()
+        }
         textInputManager.onConfigurationChanged(newConfig)
         mediaInputManager.onConfigurationChanged(newConfig)
     }

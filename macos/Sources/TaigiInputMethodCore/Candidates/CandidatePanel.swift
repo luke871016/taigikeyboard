@@ -71,7 +71,6 @@ final class CandidatePanel: CandidatePresenter {
             anchoredTo: caretRect,
             hostWindowLevel: hostWindowLevel,
             hostBundleIdentifier: hostBundleIdentifier,
-            forcedAppearance: settings.appearanceMode.forcedAppearance,
         )
         guard presented else {
             // No display to place it on. The panel still holds the fresh list,
@@ -93,6 +92,9 @@ final class CandidatePanel: CandidatePresenter {
         // with is resolved as it is built.
         panel.slotKeySet = content.slotKeySet
         panel.leadCellIsUnkeyed = content.leadCellIsUnkeyed
+        // Before the cells too: the swap shortcut repaints through here, and
+        // it decides which typeface each line of a paired cell is set in.
+        panel.adoptSwap(from: settings.candidateMetrics.arranged(panel.configuredMetrics.cellArrangement))
         panel.rerender(content.cells, selecting: content.selectedIndex)
     }
 
@@ -156,7 +158,10 @@ final class CandidatePanel: CandidatePresenter {
     /// and constraints to delete a typeface they were never set in.
     func releaseCachedPanels(drawing font: CustomFont) {
         let selection = CandidateFontSelection.custom(font)
-        let affected = panels.filter { $0.value.configuredMetrics.fontSelection == selection }
+        let affected = panels.filter {
+            $0.value.configuredMetrics.fontSelection == selection
+                || $0.value.configuredMetrics.romanFontSelection == selection
+        }
         guard !affected.isEmpty else { return }
         for (layout, cached) in affected {
             cached.clear()

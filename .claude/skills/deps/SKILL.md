@@ -30,10 +30,10 @@ Every pin carries its reason next to the version. Read these before classifying;
 
 | Source | What it holds |
 |---|---|
-| `.github/dependabot.yml` `ignore:` blocks | windows-rs sub-crate majors (`windows-core` / `windows-numerics` / `windows-sys`) — family moves together with the `windows-reactor` git rev in `windows/Cargo.toml`; `sha2` 0.10 |
+| `.github/dependabot.yml` `ignore:` blocks | every entry, per ecosystem directory, with the comment above it (e.g. the windows-rs family moving with the `windows-reactor` git rev in `windows/Cargo.toml`) — read the file, not this row, for the current list |
 | `android/app/build.gradle.kts` comments above `dependencies` | `core-ktx`, `lifecycle` group, `compose-bom` capped by `minCompileSdk=37` while `compileSdk = 36`; `protobuf-javalite` tied to protoc |
 | `android/app/build.gradle.kts` `ktlint("…")` | ktlint frozen at 1.5.0 (USER 2026-08-18) |
-| `mise.toml` comments | `protoc` = the libprotoc matching `protobuf-javalite`; `gitleaks` = `.gitleaks-scanned`; `swiftformat` = `.github/workflows/codegen-lint.yml`; `wasm-bindgen` = `web/Cargo.toml`; `biome` = `web/biome.json` `$schema` |
+| `mise.toml` comments | `protoc` = `protobuf-javalite` + `.github/actions/setup-protoc/action.yml` digests; `gitleaks` = `.gitleaks-scanned` + `.github/workflows/secret-scan.yml` digest; `swiftformat` = `.github/workflows/codegen-lint.yml` digest; `node` = CI `actions/setup-node` pins (all checked by `tools/ci_tool_versions.py`); `wasm-bindgen` = `web/Cargo.toml`; `biome` = `web/biome.json` `$schema`; `spm:apple/swift-protobuf` (protoc-gen-swift) = swift-protobuf in `macos/Package.resolved`, so a swift-protobuf bump moves both together |
 | `macos/Package.swift` | `KeyboardShortcuts` `exact:` pin |
 | project memory `project_dependency_upgrade_audit.md` | history + traps (lifecycle whole-group rule, KK binary target) |
 
@@ -52,7 +52,7 @@ Each tracked `Cargo.lock` is its own workspace: `git ls-files '*Cargo.lock'` (en
 3. **MSRV gate** for every candidate version from steps 1–2, transitive included: `curl -s -H 'User-Agent: taigikeyboard-deps' https://crates.io/api/v1/crates/<name>/<ver> | jq -r .version.rust_version` vs the workspace's `rust-version` (`<ws>/Cargo.toml`). Above it → BLOCKED (MSRV). Ceiling: desktop / linux / macos sit at the rustc the latest Ubuntu ships (`docs/architecture/build-artifacts.md` § Six Cargo workspaces), and Linux and macOS link the engine, so no bump — and no engine `rust-version` raise — may need more than that; only windows (box-built) is exempt. A `null` `rust_version` is unverified: the PR's `msrv` CI job decides. An engine lock refresh that would take a BLOCKED crate runs as `CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo update …`.
 4. Same crate in several workspaces → report once with every workspace it lives in; a bump should land in all of them together.
 5. Git deps (`git =` / `rev =`): `git ls-remote <url> HEAD` vs pinned rev; REVIEW.
-6. Toolchains: every `rust-toolchain.toml` is `channel = "stable"` → nothing to evaluate unless a file pins a number.
+6. Toolchains: every `rust-toolchain.toml` pins one `channel` number (all equal); compare it with the latest stable release and report a bump as REVIEW — bumps go through `tools/rust-toolchain.sh`, never a hand edit.
 
 ### android
 

@@ -1,7 +1,8 @@
 import KeyboardKit
 
 extension OneHandedMode {
-    /// KeyboardKit dock edge that narrows the key rows to 80%; `nil` keeps full width.
+    /// KeyboardKit dock edge that narrows the key rows to 80%; `nil` keeps full width. Its `.left` /
+    /// `.right` are the leading / trailing edge, so they swap sides under a right-to-left layout.
     var dockEdge: Keyboard.DockEdge? {
         switch self {
         case .off: nil
@@ -11,8 +12,9 @@ extension OneHandedMode {
     }
 }
 
-/// `KeyboardContext` extension for one-handed mode, backed by `SharedSettings`. Writers
-/// re-render through `notifyDisplayChange()`, the same path the 文/A toggle uses.
+/// `KeyboardContext` extension for one-handed mode, backed by `SharedSettings`. Writers re-render through
+/// `notifyDisplayChange()`, the same path the 文/A toggle uses. A side picked here also ends a split forced from
+/// the callout; the callout's Split itself is `KeyboardViewController.toggleSplitKeyboard()`, which holds that state.
 /// Mirrors Android `ToolbarManager` one-handed handlers.
 extension KeyboardContext {
     private var oneHandedMode: OneHandedMode {

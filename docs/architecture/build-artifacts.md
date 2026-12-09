@@ -19,7 +19,7 @@ Every platform packages `assets/fonts/font/` (Android through a `res` source dir
 
 ## Submodule
 
-Clone with `--recurse-submodules`, or run `git submodule update --init --recursive` before `make dict`. The dictionary pipeline converts every reading through `taigi-converter`; `make dict` and `dictionary/common/taigi_bridge.py` both refuse to start without it, because without it every conversion returns an error string the pipeline would ingest as data.
+Clone with `--recurse-submodules`, or run `git submodule update --init --recursive` before `make dict`. The dictionary pipeline converts every reading through `taigi-converter`; `make dict` and `dictionary/common/taigi_bridge.py` both refuse to start without it, because the Node bridge cannot load the converter without it; the bridge checks first so the error names the missing submodule.
 
 ## Dictionary artifacts
 
@@ -54,4 +54,4 @@ Revisit when a shared dependency has to be bumped by hand in more than one lockf
 
 ## A release rebuilds first
 
-`/release-mobile` and `/release-desktop` (a desktop patch) run `make i18n` + `make build` themselves (and `make dict` when dictionary sources moved), and the monthly desktop train builds every package on GitHub-hosted runners from the release commit (`desktop-release.md`): the engine binaries a platform links are generated and gitignored, so nothing else can prove the shipped artifact was built from the commit being released.
+`make release-mobile` and `/release-desktop` (a desktop patch) run `make i18n` + `make build` themselves (and `make dict` when dictionary sources moved), and the monthly desktop train builds every package on GitHub-hosted runners from the release commit (`desktop-release.md`): the engine binaries a platform links are generated and gitignored, so nothing else can prove the shipped artifact was built from the commit being released.

@@ -351,6 +351,119 @@ final class AutoSpaceControllerTests: XCTestCase {
         XCTAssertTrue(session.client.writes.isEmpty)
     }
 
+    // MARK: - Idle Space swallow
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testFirstIdleSpaceAfterAutoSpace_isSwallowed_andSecondPassesThrough() throws {
+        let session = try swappableCommittedSession()
+        let documentBefore = try XCTUnwrap(session.client.documentTextForReads)
+        XCTAssertTrue(documentBefore.hasSuffix(" "))
+
+        let firstHandled = try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        )
+
+        XCTAssertTrue(firstHandled, "first idle Space after auto-space is swallowed")
+        XCTAssertTrue(session.client.writes.isEmpty)
+        XCTAssertEqual(session.client.documentTextForReads, documentBefore)
+
+        let secondHandled = try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        )
+
+        XCTAssertFalse(secondHandled, "second idle Space passes through to insert a literal space")
+        XCTAssertTrue(session.client.writes.isEmpty)
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testIdleSpaceAfterSwallowedSpace_disarmsPunctuationSwap() throws {
+        let session = try swappableCommittedSession()
+
+        XCTAssertTrue(try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        ))
+
+        let punctHandled = try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: "?"), client: session.client,
+        )
+
+        XCTAssertFalse(punctHandled, "swallowed Space consumes the arm")
+        XCTAssertTrue(session.client.writes.isEmpty)
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testIdleSpaceAfterPunctuationSwap_isSwallowed() throws {
+        let session = try swappableCommittedSession()
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "?"), client: session.client)
+        session.client.clearWrites()
+
+        let handled = try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        )
+
+        XCTAssertTrue(handled, "punctuation swap re-arms auto-space so the next idle Space is swallowed")
+        XCTAssertTrue(session.client.writes.isEmpty)
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testIdleSpaceWithMovedCaretNonSpaceToggleOffOrShift_passesThrough() throws {
+        // Moved caret
+        let moved = try swappableCommittedSession()
+        moved.client.selectedRangeToReturn = NSRange(
+            location: moved.client.selectedRangeToReturn.location + 2, length: 0,
+        )
+        XCTAssertFalse(try moved.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: moved.client,
+        ))
+        XCTAssertTrue(moved.client.writes.isEmpty)
+
+        // Character before caret is not a space
+        let nonSpace = try swappableCommittedSession()
+        nonSpace.client.documentTextForReads = String(
+            repeating: "x", count: nonSpace.client.selectedRangeToReturn.location,
+        )
+        XCTAssertFalse(try nonSpace.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: nonSpace.client,
+        ))
+        XCTAssertTrue(nonSpace.client.writes.isEmpty)
+
+        // Toggle flipped off after commit
+        let toggleOff = try swappableCommittedSession()
+        toggleOff.store.isAutoSpaceEnabled = false
+        XCTAssertFalse(try toggleOff.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: toggleOff.client,
+        ))
+        XCTAssertTrue(toggleOff.client.writes.isEmpty)
+
+        // Shift+Space is not bare Space
+        let shifted = try swappableCommittedSession()
+        XCTAssertFalse(try shifted.controller.handle(
+            TestFixtures.keyDownEvent(characters: " ", modifiers: .shift), client: shifted.client,
+        ))
+        XCTAssertTrue(shifted.client.writes.isEmpty)
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testIdleSpaceAfterBracketCandidateCommit_withAutoSpaceOff_isSwallowed() throws {
+        UserDefaults.standard.set(true, forKey: SettingsStore.Keys.isOutputBothScripts.name)
+        let session = try composedSession { $0.isAutoSpaceEnabled = false }
+        session.client.documentTextForReads = ""
+        session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        try session.walkToFirstTwoScriptCell()
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+        session.client.clearWrites()
+
+        XCTAssertTrue(try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        ))
+        XCTAssertTrue(session.client.writes.isEmpty)
+
+        XCTAssertFalse(try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: " "), client: session.client,
+        ))
+        XCTAssertTrue(session.client.writes.isEmpty)
+    }
+
     // MARK: - Lifecycle and pass-through commits never append
 
     func testAClickOutsideTheComposition_commitsWithoutTheSpace() throws {
@@ -596,6 +709,239 @@ final class AutoSpaceControllerTests: XCTestCase {
         }
     }
 
+    // MARK: - Leading-hyphen preceding auto-space swallow
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testLeadingHyphenCommits_swallowPrecedingAutoSpaceAcrossPathsAndPreserveTrailingSpace() throws {
+        // 1. `tsia̍h ` + `--ah` (candidate pick) → `"tsia̍h--ah "` and follow-up `.` swaps!
+        do {
+            let session = try leadingHyphenSession(firstWord: "tsiah8")
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h ")
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            try session.walk(to: "--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--ah ")
+
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--ah. ")
+        }
+
+        // 2. `hó ` + `-siann` (candidate pick) → `"hó-siann "` (under Auto-Space on)
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            XCTAssertEqual(session.client.documentTextForReads, "hó ")
+            for ch in "-siann".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó-siann ")
+        }
+
+        // 3. `hó ` + `--ah` + `.` (mid-composition punctuation) → `"hó--ah. "` and chains.
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó--ah. ")
+        }
+
+        // 4. Hanji `--轉-去` under Hanji-first + khinsiann-in-Hanji swallows preceding space.
+        do {
+            UserDefaults.standard.set(true, forKey: SettingsStore.Keys.isKautianEnabled.name)
+            UserDefaults.standard.set(true, forKey: SettingsStore.Keys.isKhinsiannInHanjiEnabled.name)
+            let session = try leadingHyphenSession(firstWord: "tsiah8")
+            session.store.storedIsHanjiFirst = true
+            try session.type("--tngkhi")
+            try session.walk(to: "--轉-去")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--轉-去")
+        }
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testLeadingHyphenStandaloneAndPartialNail_swallowAtFinalizeWithoutTrailingSpaceOnHyphen() throws {
+        // Standalone `-` via Enter and `--` via Space.
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "-"), client: session.client)
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó-")
+            // Trailing space was not earned, so `.` does not swap.
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client))
+        }
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            try session.type("--")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó-- ")
+        }
+
+        // Partial nail (`--tngkhi` → pick `--tńg`, then `khì`) swallows ONCE at finalize.
+        do {
+            let session = try leadingHyphenSession(firstWord: "tsiah8")
+            try session.type("--tngkhi")
+            session.client.clearWrites()
+            try session.walk(to: "--tńg")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertTrue(session.controller.backend.isComposing(session.controller.sessionToken))
+            XCTAssertTrue(session.client.insertedTexts.isEmpty, "nail must keep composing without committing or swallowing")
+            try session.walk(to: "khì")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--tńg-khì ")
+        }
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testLeadingHyphenCancelBackspaceAndDeletingHyphen_preservePrecedingSpace() throws {
+        // Cancel (`Esc`) leaves preceding space intact and disarms.
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "-"), client: session.client)
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{1B}"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó ")
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client))
+        }
+
+        // Backspacing out to empty preserves space and disarms.
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "-"), client: session.client)
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{7F}"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó ")
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client))
+        }
+
+        // Deleting leading `-` inside buffer (`-tai` → `tai`) keeps preceding space.
+        do {
+            let session = try leadingHyphenSession(firstWord: "ho2")
+            for ch in "-tai".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            for _ in 0 ..< 3 {
+                _ = try session.controller.handle(
+                    TestFixtures.arrowKeyDownEvent(.leftArrow, modifiers: .option), client: session.client,
+                )
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{7F}"), client: session.client)
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó tai ")
+        }
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testLeadingHyphenChromiumLaggedSelection_andBrackets_andSyllableSeparator() throws {
+        // Chromium `selectionLagsWrites = true`: swallows `--ah` AND re-arms `.` swap cleanly!
+        do {
+            let session = try makeDocumentSession()
+            session.client.selectionLagsWrites = true
+            for ch in "tsiah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+                session.client.settleSelection()
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            session.client.settleSelection()
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+                session.client.settleSelection()
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            session.client.settleSelection()
+            XCTAssertEqual(session.client.documentTextForReads, "tsiah--ah ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: "."), client: session.client)
+            session.client.settleSelection()
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "tsiah--ah. ")
+        }
+
+        // Annotate in Brackets ON with Auto-Space OFF: candidate commit arms space and raw Enter swallows
+        // without adding a trailing space (raw Enter respects `isAutoSpaceEnabled = false`); both OFF does not.
+        do {
+            UserDefaults.standard.set(true, forKey: SettingsStore.Keys.isOutputBothScripts.name)
+            let session = try makeDocumentSession { $0.isAutoSpaceEnabled = false }
+            try session.type("ho2")
+            try session.walkToFirstTwoScriptCell()
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó (好) ")
+
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó (好)--ah")
+        }
+
+        do {
+            UserDefaults.standard.set(false, forKey: SettingsStore.Keys.isOutputBothScripts.name)
+            let session = try makeDocumentSession { $0.isAutoSpaceEnabled = false }
+            session.client.documentTextForReads = "hó "
+            session.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "hó --ah")
+        }
+
+        // SyllableSeparator = .noSeparator swallows `·ah`; .space preserves preceding space before `·ah`
+        // while raw Enter `--ah` still swallows.
+        do {
+            let session = try leadingHyphenSession(firstWord: "tsiah8") {
+                $0.userDefaults.set(SyllableSeparator.noSeparator.rawValue, forKey: SettingsStore.Keys.syllableSeparator.name)
+            }
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            try session.walk(to: "·ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h·ah ")
+        }
+
+        do {
+            let session = try leadingHyphenSession(firstWord: "tsiah8") {
+                $0.userDefaults.set(SyllableSeparator.space.rawValue, forKey: SettingsStore.Keys.syllableSeparator.name)
+            }
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            try session.walk(to: "·ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h ·ah ")
+        }
+
+        do {
+            let session = try leadingHyphenSession(firstWord: "tsiah8") {
+                $0.userDefaults.set(SyllableSeparator.space.rawValue, forKey: SettingsStore.Keys.syllableSeparator.name)
+            }
+            for ch in "--ah".map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--ah ")
+        }
+    }
+
+    private func makeDocumentSession(configure: ((SettingsStore) -> Void)? = nil) throws -> Session {
+        let session = try makeSession(configure: configure)
+        session.client.documentTextForReads = ""
+        session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        session.client.caretRects[0] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        return session
+    }
+
+    private func leadingHyphenSession(
+        firstWord: String,
+        configure: ((SettingsStore) -> Void)? = nil,
+    ) throws -> Session {
+        let session = try makeDocumentSession(configure: configure)
+        try session.type(firstWord)
+        try session.walkToFirstTwoScriptCell()
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+        return session
+    }
+
     // MARK: - Helpers
 
     private struct Session: CandidateBarSession {
@@ -603,6 +949,12 @@ final class AutoSpaceControllerTests: XCTestCase {
         let client: RecordingTextInputClient
         let store: SettingsStore
         let presenter: RecordingCandidatePresenter
+
+        func walk(to cellText: String) throws {
+            let cells = try XCTUnwrap(presenter.shownContent).cells
+            let index = try XCTUnwrap(cells.firstIndex { $0.text == cellText }, "missing cell \(cellText) in \(cells)")
+            try walk(cells: index)
+        }
     }
 
     private static let composition = "taigi"

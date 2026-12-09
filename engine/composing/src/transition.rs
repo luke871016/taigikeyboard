@@ -12,7 +12,7 @@
 //! in proto-list order. `prost` preserves order on `repeated Effect` fields.
 //!
 //! `Phase::Continuous` (v3.5.8) follows **Model B** (mainstream-aligned —
-//! librime / khiin-rs / MOE / azooKey; see
+//! librime / khiin-rs / azooKey; see
 //! `docs/engine/continuous-commit-and-display.md` §10): nailed segments are **NOT**
 //! in the host document. The whole composition — `Σ nailed[i].display_text`
 //! followed by the derived display of the pending `raw` tail — occupies a
@@ -28,11 +28,12 @@
 //! pick write what they always wrote.
 
 use crate::api::{
-    Applied, CaretDirection, CommitScript, ContinuousPick, ConversionFrequency, EngineState,
-    Intent, ListedAbbreviations, ListingBasis, NailedSegment, Phase, Usage,
+    Applied, CaretDirection, CommitScript, ComposingLearning, ContinuousPick, ConversionFrequency,
+    EngineState, Intent, ListedAbbreviations, ListingBasis, NailedSegment, Phase, Usage,
 };
 use crate::commit_text::{
-    commit_resolution, finalized_composition_resolution, resolve_commit_text,
+    commit_resolution, composition_opens_with_hyphen, finalized_composition_resolution,
+    resolve_commit_text, should_swallow_preceding_space,
 };
 use crate::conversion::{next_raw_span, PreviousTail, WordListStart};
 use crate::derived::{
@@ -40,21 +41,21 @@ use crate::derived::{
     strip_tps_separator_markers,
 };
 use crate::nailed::{combined_display, join_nailed_prefix_and_tail, nailed_prefix};
-use lexicon::LearnedEntry;
 use protos::engine::composing_response::Preedit;
 use protos::engine::effect;
 use protos::engine::AppConfig;
 use protos::engine::{
     ClearCandidates, ClearPreeditWithoutCommit, CommitOutcome, CommitTextReplacingPreedit,
-    CommittedWord, ComposingResponse, Effect, NextWordClearForNewComposing, NextWordWordSelected,
-    RefreshCandidates, ResetCandidateContext, UpdatePreedit,
+    ComposingResponse, Effect, RefreshCandidates, ResetCandidateContext, UpdatePreedit,
 };
 
-/// Learned phrases (§50) — the longest composition the final commit turns
-/// into one learned `(Hanji, canonical-TL)` pair, in syllables. ChiaKey caps
-/// its in-buffer word capture at 6 characters; a Taigi phrase past six
-/// syllables is a clause, not a word.
-const MAX_LEARNED_PHRASE_SYLLABLES: usize = 6;
+mod payloads;
+
+pub(crate) use payloads::{association_roman, mark_taught_next_word};
+use payloads::{
+    learned_composition, next_word_clear_for_new_composing, next_word_nailed_terminal,
+    next_word_terminal,
+};
 
 /// The user's learned counts a Hanji conversion walk ranks with; `None` walks
 /// neutral (`crate::conversion::convert`).
@@ -73,19 +74,13 @@ pub(crate) fn apply(
     let response = match intent {
         Intent::Start { text } => match &state.phase {
             Phase::Continuous { .. } => start_under_continuous(state, text, config, frequency),
-            // §21: a leading `--` neutral-tone marker typed from Idle is a document
-            // literal, not composing input (see helper).
-            Phase::Idle => {
-                begin_composition_or_insert_leading_hyphens(state, text, config, frequency)
-            }
+            Phase::Idle => begin_composition(state, text, config, frequency),
         },
         Intent::Append { ch } => {
             let ch = crate::affricate::expand(ch, config);
             let ch = crate::f_hyphen::expand(ch, config);
             match &state.phase {
-                Phase::Idle => {
-                    begin_composition_or_insert_leading_hyphens(state, ch, config, frequency)
-                }
+                Phase::Idle => begin_composition(state, ch, config, frequency),
                 Phase::Continuous {
                     raw, caret, nailed, ..
                 } => append_continuous(
@@ -180,6 +175,7 @@ pub(crate) fn apply(
         }
         Intent::TelexKey { key } => telex_key(state, &key, config, frequency),
         Intent::TpsKey { key } => tps_key(state, &key, config, frequency),
+        Intent::TpsCycle { rings } => tps_cycle(state, &rings, config, frequency),
         Intent::MoveCaret { direction } => move_caret(state, direction, config, frequency),
         Intent::CommitAsShown => return commit_as_shown(state, config),
         Intent::CommitAsTyped => commit_as_typed(state, config),
@@ -352,11 +348,16 @@ const TPS_SEPARATOR: &str = " ";
 /// nothing precedes the caret or where a tone mark or a separator sits on
 /// either side of it (the syllable is already closed, or the separator would
 /// part a syllable from its own tone mark).
-fn tps_key_before_caret(raw: &str, caret: usize, key: &str) -> Option<(String, usize)> {
+fn tps_key_before_caret(
+    raw: &str,
+    caret: usize,
+    key: &str,
+    auto_correct: bool,
+) -> Option<(String, usize)> {
     let prefix = &raw[..caret];
     if key == TPS_SEPARATOR {
         let closes_syllable = |c: char| c == ' ' || phonetics::is_tps_tone_mark(c);
-        if closes_syllable(prefix.chars().next_back()?) {
+        if closes_syllable(prefix.chars().next_back()?) || prefix.bytes().all(|b| b == b'-') {
             return None;
         }
         if raw[caret..].chars().next().is_some_and(closes_syllable) {
@@ -367,7 +368,8 @@ fn tps_key_before_caret(raw: &str, caret: usize, key: &str) -> Option<(String, u
     if key.is_empty() {
         return None;
     }
-    let (adjusted, replace_last) = phonetics::tps_input_adjust(key, prefix);
+    let (adjusted, replace_last) =
+        phonetics::tps_input_adjust_with_auto_correct(key, prefix, auto_correct);
     match replace_last {
         Some(replacement) => {
             // The adjuster replaces the character it read, so one precedes the caret.
@@ -437,10 +439,12 @@ fn phase_preedit(phase: &Phase, config: &AppConfig) -> Preedit {
     let caret_in_tail =
         converted_caret.unwrap_or_else(|| display_caret_utf16(raw, tail, *caret, config));
     let caret_utf16 = prefix.encode_utf16().count() + caret_in_tail;
+    let opens_with_hyphen = composition_opens_with_hyphen(nailed, raw);
     Preedit {
         raw_input: raw.clone(),
         display_text: display,
         caret_utf16: caret_utf16 as u32,
+        opens_with_hyphen,
     }
 }
 
@@ -471,7 +475,18 @@ fn set_continuous(
         }),
         _ => None,
     };
-    let (conversion, caret) = crate::conversion::convert(previous, &raw, caret, config, frequency);
+    let at_buffer_start = nailed.is_empty();
+    let prev_in_neutral =
+        config.khinsiann_in_hanji && crate::nailed::nailed_ends_in_khinsiann(&nailed);
+    let (conversion, caret) = crate::conversion::convert(
+        previous,
+        &raw,
+        caret,
+        at_buffer_start,
+        prev_in_neutral,
+        config,
+        frequency,
+    );
     state.phase = Phase::Continuous {
         raw,
         caret,
@@ -525,76 +540,115 @@ fn step_continuous(
     step_response(phase_preedit(&state.phase, config))
 }
 
-/// §21 INVARIANT_KHINSIANN_LEADING_MARKER_LITERAL — a leading ASCII-hyphen run
-/// typed from `Phase::Idle` (no syllable content yet) is the neutral-tone (khinsiann)
-/// marker `--` (e.g. `--ah` 矣). It is a **document literal**, not composing
-/// input: insert the run verbatim and — if a syllable remainder follows in the
-/// same text — begin a composition with the remainder. The underlined preedit then
-/// covers only the convertible syllable, matching the candidate strip and the
-/// reference IME (MOE).
-///
-/// Internal hyphens (typed AFTER syllable content, e.g. the hyphen in `tai-bak`)
-/// never reach this fn — the buffer is already `Phase::Continuous`, so they stay
-/// composing-boundary delimiters via the `Append` Continuous arm.
-///
-/// Production keystrokes arrive one char at a time, so the common case is
-/// `text == "-"` (remainder empty → pure literal insert, stay Idle). The
-/// split also covers a multi-char `Start { text: "--ah" }` from the engine API
-/// / tests so no old-model entry survives.
-fn begin_composition_or_insert_leading_hyphens(
-    state: &mut EngineState,
-    text: String,
-    config: &AppConfig,
-    frequency: Frequency<'_>,
-) -> ComposingResponse {
-    let hyphen_len = text.bytes().take_while(|&b| b == b'-').count();
-    if hyphen_len == 0 {
-        return begin_composition(state, text, config, frequency);
-    }
-    let (run, remainder) = text.split_at(hyphen_len);
-    if remainder.is_empty() {
-        // All hyphens — insert the literal run, stay Idle (no preedit).
-        return exit_to_idle(state, vec![commit_text_replacing_preedit(run.to_string())]);
-    }
-    // Leading run + syllable remainder (multi-char `Start` / engine-API /
-    // test path ONLY — the platform sends one char per keystroke, so a
-    // production leading `-` always arrives as `Start{"-"}` with an empty
-    // remainder above). Insert the literal run first, then compose the
-    // remainder. This emits a mixed commit+composing transition; callers MUST
-    // feed leading-hyphen input char-by-char, not as one multi-char `Start`:
-    // a mixed transition can desync Android's `onUpdateSelection` clear-hook
-    // (commit fires before the preedit lands). Engine/proto level is correct
-    // and tested; the contract is char-by-char at the platform boundary.
-    let mut resp = begin_composition(state, remainder.to_string(), config, frequency);
-    resp.effect
-        .insert(0, commit_text_replacing_preedit(run.to_string()));
-    resp
-}
-
-/// `Intent::TpsKey` — see the `TpsKey` proto comment. From Idle a glyph begins
-/// the composition as `Append` does (a leading hyphen stays a document
-/// literal, §21); under Continuous the nailed segments stay untouched.
+/// `Intent::TpsKey` — see the `TpsKey` proto comment. From Idle any accepted key
+/// (including a leading hyphen) enters composing; under Continuous the nailed
+/// segments stay untouched.
 fn tps_key(
     state: &mut EngineState,
     key: &str,
     config: &AppConfig,
     frequency: Frequency<'_>,
 ) -> ComposingResponse {
+    let auto_correct = !config.tps_auto_correct_disabled;
     match &state.phase {
-        Phase::Idle => match tps_key_before_caret("", 0, key) {
-            Some((text, _)) => {
-                begin_composition_or_insert_leading_hyphens(state, text, config, frequency)
-            }
+        Phase::Idle => match tps_key_before_caret("", 0, key, auto_correct) {
+            Some((text, _)) => begin_composition(state, text, config, frequency),
             None => noop(state, config),
         },
         Phase::Continuous {
             raw, caret, nailed, ..
-        } => match tps_key_before_caret(raw, *caret, key) {
+        } => match tps_key_before_caret(raw, *caret, key, auto_correct) {
             Some((next, caret)) => {
                 step_continuous(state, next, caret, nailed.clone(), config, frequency)
             }
             None => noop(state, config),
         },
+    }
+}
+
+/// `Intent::TpsCycle` — see the `TpsCycle` proto comment. The replacement is
+/// literal (`tps_input_adjust` never runs); nailed segments stay untouched.
+fn tps_cycle(
+    state: &mut EngineState,
+    rings: &[Vec<String>],
+    config: &AppConfig,
+    frequency: Frequency<'_>,
+) -> ComposingResponse {
+    match &state.phase {
+        Phase::Idle => noop(state, config),
+        Phase::Continuous {
+            raw, caret, nailed, ..
+        } => {
+            let replaced = raw[..*caret]
+                .chars()
+                .next_back()
+                .and_then(|glyph| tps_cycle_next(glyph, rings))
+                .and_then(|next| replace_before_caret(raw, *caret, next.encode_utf8(&mut [0; 4])));
+            match replaced {
+                Some((next, caret)) => {
+                    step_continuous(state, next, caret, nailed.clone(), config, frequency)
+                }
+                None => noop(state, config),
+            }
+        }
+    }
+}
+
+/// The glyph `glyph` turns into under `TpsCycle` (ring rules: the proto
+/// comment); `None` when no ring holds it.
+fn tps_cycle_next(glyph: char, rings: &[Vec<String>]) -> Option<char> {
+    let key = phonetics::normalize_tps_lookup_scalar(glyph);
+    let is_glyph = |member: char| phonetics::normalize_tps_lookup_scalar(member) == key;
+    let rings: Vec<CycleRing> = rings
+        .iter()
+        .map(|ring| CycleRing::new(ring))
+        .filter(|ring| ring.members.len() >= 2)
+        .collect();
+    let ring = rings
+        .iter()
+        .find(|ring| ring.label_kept && is_glyph(ring.members[0]))
+        .or_else(|| {
+            rings
+                .iter()
+                .find(|ring| ring.members.iter().any(|&m| is_glyph(m)))
+        })?;
+    let at = ring.members.iter().position(|&member| is_glyph(member))?;
+    Some(ring.members[(at + 1) % ring.members.len()])
+}
+
+/// One `TpsCycle` ring's entries that can cycle, in order, each once.
+struct CycleRing {
+    /// The label (the ring's first entry) is kept, so it leads `members`.
+    label_kept: bool,
+    members: Vec<char>,
+}
+
+impl CycleRing {
+    /// Keeps one-scalar TPS glyphs and tone marks other than tone 8 (`˙` and
+    /// U+0307 share one lookup key); `ㆳ` / `ㆪ` count once.
+    fn new(ring: &[String]) -> Self {
+        let mut kept = CycleRing {
+            label_kept: false,
+            members: Vec::new(),
+        };
+        for (index, entry) in ring.iter().enumerate() {
+            let mut chars = entry.chars();
+            let (Some(member), None) = (chars.next(), chars.next()) else {
+                continue;
+            };
+            let key = phonetics::normalize_tps_lookup_scalar(member);
+            let cycles = phonetics::is_tps_char(member)
+                || (phonetics::is_tps_tone_mark(member) && key != '\u{0307}');
+            let is_repeat = kept
+                .members
+                .iter()
+                .any(|&m| phonetics::normalize_tps_lookup_scalar(m) == key);
+            if cycles && !is_repeat {
+                kept.label_kept |= index == 0;
+                kept.members.push(member);
+            }
+        }
+        kept
     }
 }
 
@@ -769,6 +823,7 @@ fn commit_raw_continuous(
     // mode-independent, v3.5.8 Phase 9 Bug 1 Option A / decision b). Every
     // nailed segment before it rides along as `preceding` — the only place
     // NextWord learns a nailed segment (behavioral-invariants §40).
+    let opens_with_hyphen = composition_opens_with_hyphen(&nailed, &raw);
     let terminal_nextword = if !raw.is_empty() {
         // §41 — both fields drop the separator marker. `text` is the tail's
         // learning text (§34: the literal candidate's key, not its permissive
@@ -792,7 +847,13 @@ fn commit_raw_continuous(
         // empty raw implies a nailed segment exists).
         next_word_nailed_terminal(&nailed)
     };
-    finalize_composition(state, combined, terminal_nextword, config)
+    finalize_composition(
+        state,
+        combined,
+        opens_with_hyphen,
+        terminal_nextword,
+        config,
+    )
 }
 
 /// `Intent::CommitPreeditThenInsertExternal` from Idle — a plain insert
@@ -852,7 +913,7 @@ fn noop(state: &EngineState, config: &AppConfig) -> ComposingResponse {
 /// `Intent::Start { text }` arriving while in `Phase::Continuous`. Codex
 /// post-impl finding #3: silently dropping `text` would lose user input.
 /// Treats the intent as "drop continuous state, then begin a fresh
-/// composition with `text`" (no §21 leading-hyphen split here). Emits the
+/// composition with `text`". Emits the
 /// abort trio followed by the regular step effects; final state is
 /// `Phase::Continuous { raw: text, nailed: [] }` (or Idle if `text` is empty).
 fn start_under_continuous(
@@ -954,14 +1015,15 @@ fn nail_segment(
         // canonical TL (raw-slice fallback) is the NextWord `roman`.
         let terminal = next_word_nailed_terminal(&new_nailed);
         // Learned phrases (§50): the whole composition, if it was a
-        // sequence of hanji picks, becomes one learned pair.
-        let learned = learned_phrase(&new_nailed, config);
-        let learned_counts_as_picked = learned.is_some() && holds_a_romanized_pick(&new_nailed);
+        // sequence of hanji picks, becomes one learned pair (or increments
+        // an existing dictionary/custom entry in dispatch).
+        let composition = learned_composition(&new_nailed, config);
         let applied = Applied {
             response: finalize(state, combined, terminal),
-            learned,
-            learned_counts_as_picked,
-            usage: None,
+            learning: ComposingLearning {
+                composition,
+                usage: None,
+            },
         };
         return (applied, CommitOutcome::Finalized);
     }
@@ -1041,10 +1103,11 @@ fn finalize(state: &mut EngineState, text: String, terminal: Effect) -> Composin
 fn finalize_composition(
     state: &mut EngineState,
     text: String,
+    opens_with_hyphen: bool,
     terminal: Effect,
     config: &AppConfig,
 ) -> ComposingResponse {
-    let resolution = finalized_composition_resolution(text.clone(), config);
+    let resolution = finalized_composition_resolution(text.clone(), opens_with_hyphen, config);
     let mut response = finalize(state, text, terminal);
     response.commit = Some(resolution);
     response
@@ -1166,20 +1229,21 @@ fn commit_as_shown(state: &mut EngineState, config: &AppConfig) -> Applied {
     if text.is_empty() {
         return noop(state, config).into();
     }
-    let (terminal, learned) = if raw.is_empty() {
+    let opens_with_hyphen = composition_opens_with_hyphen(nailed, raw);
+    let (terminal, composition) = if raw.is_empty() {
         (
             next_word_nailed_terminal(nailed),
-            learned_phrase(nailed, config),
+            learned_composition(nailed, config),
         )
     } else {
         (next_word_clear_for_new_composing(), None)
     };
-    let learned_counts_as_picked = learned.is_some() && holds_a_romanized_pick(nailed);
     Applied {
-        response: finalize_composition(state, text, terminal, config),
-        learned,
-        learned_counts_as_picked,
-        usage: None,
+        response: finalize_composition(state, text, opens_with_hyphen, terminal, config),
+        learning: ComposingLearning {
+            composition,
+            usage: None,
+        },
     }
 }
 
@@ -1215,7 +1279,7 @@ struct SegmentPick {
 /// `Intent::CommitContinuous` (R5): [`nail_segment`] with the document text
 /// the engine resolves ([`resolve_commit_text`]), answering
 /// `ComposingResponse.commit` and, for a pick that nailed or finalized, its
-/// usage (`Applied.usage`). A pick with no script, no canonical text, or a
+/// usage (`Applied.learning.usage`). A pick with no script, no canonical text, or a
 /// script it does not have, is ignored: no state change, no usage.
 ///
 /// The usage is an abbreviation pick (§46) when `listed` lists it
@@ -1256,6 +1320,10 @@ fn commit_continuous(
         hanji: hanji.as_ref().map(|_| pick.canonical_text.clone()),
         abbreviation,
     };
+    let opens_with_hyphen = match &state.phase {
+        Phase::Continuous { raw, nailed, .. } => composition_opens_with_hyphen(nailed, raw),
+        Phase::Idle => false,
+    };
     let word_list_start = ListingBasis::start_of(&state.phase, config);
     let (mut applied, outcome) = match word_list_start {
         Some(WordListStart::InTail(start)) => nail_pick_keeping_composition(
@@ -1283,9 +1351,25 @@ fn commit_continuous(
         None => nail_segment(state, resolved.text.clone(), pick, config, frequency),
     };
     if outcome != CommitOutcome::Ignored {
-        applied.usage = Some(usage);
+        applied.learning.usage = Some(usage);
     }
-    applied.response.commit = Some(commit_resolution(outcome, Some(resolved)));
+    let mut resolution = commit_resolution(outcome, Some(resolved));
+    if outcome == CommitOutcome::Finalized {
+        let finalized_text = applied
+            .response
+            .effect
+            .iter()
+            .find_map(|effect| match &effect.kind {
+                Some(effect::Kind::CommitTextReplacingPreedit(committed)) => {
+                    Some(committed.text.as_str())
+                }
+                _ => None,
+            })
+            .unwrap_or(&resolution.document_text);
+        resolution.swallows_preceding_auto_space =
+            should_swallow_preceding_space(opens_with_hyphen, finalized_text, config);
+    }
+    applied.response.commit = Some(resolution);
     applied
 }
 
@@ -1303,11 +1387,17 @@ fn confirm_composition_then_insert(
     frequency: Frequency<'_>,
     listed: Option<&ListedAbbreviations>,
 ) -> Applied {
-    if text.is_empty() || matches!(state.phase, Phase::Idle) {
+    let Phase::Continuous { raw, nailed, .. } = &state.phase else {
+        let mut response = noop(state, config);
+        response.commit = Some(commit_resolution(CommitOutcome::Ignored, None));
+        return response.into();
+    };
+    if text.is_empty() {
         let mut response = noop(state, config);
         response.commit = Some(commit_resolution(CommitOutcome::Ignored, None));
         return response.into();
     }
+    let opens_with_hyphen = composition_opens_with_hyphen(nailed, raw);
     let mut applied = if let Some(candidate) = candidate {
         let pick = SegmentPick {
             canonical_text: candidate.canonical_text,
@@ -1344,7 +1434,7 @@ fn confirm_composition_then_insert(
             &committed,
             auto_space_enabled && !config.is_tps_layout(),
         );
-        let mut resolution = finalized_composition_resolution(committed, config);
+        let mut resolution = finalized_composition_resolution(committed, opens_with_hyphen, config);
         resolution.leaves_trailing_auto_space = insert.leaves_trailing_auto_space;
         // A TPS pick can leave the composition all nailed with no raw tail.
         // Use normal confirmation learning: only fully picked compositions
@@ -1356,7 +1446,7 @@ fn confirm_composition_then_insert(
                 committed.text.push_str(&insert.text);
             }
         }
-        applied.learned = finished.learned;
+        applied.learning.composition = finished.learning.composition;
         // The host sees only the finished composition's effects, never the
         // partial pick's transient preedit or refetch request.
         applied.response = ComposingResponse {
@@ -1425,9 +1515,10 @@ fn commit_prediction(
     response.commit = Some(commit_resolution(CommitOutcome::Finalized, resolved));
     Applied {
         response,
-        learned: None,
-        learned_counts_as_picked: false,
-        usage,
+        learning: ComposingLearning {
+            composition: None,
+            usage,
+        },
     }
 }
 
@@ -1518,201 +1609,4 @@ fn finalize_effects(text: String) -> Vec<Effect> {
         clear_candidates(),
         reset_candidate_context(),
     ]
-}
-
-/// v3.6.1 R2 — resolve the NextWord `roman` arg for a committed
-/// continuous segment: the candidate's canonical TL when the platform
-/// supplied it (`CommitContinuous.association_tl` / `NailedSegment
-/// .association_tl`), else the raw committed slice. The canonical-TL path
-/// keeps the learned `prev_tl` / `next_tl` aligned with a normal candidate
-/// commit (fixing continuous-vs-normal fragmentation). Every shell sends
-/// `association_tl`; the raw fallback covers a picked candidate that
-/// carries no canonical TL (TPS-OOV, hanji-absent).
-pub(crate) fn association_roman(association_tl: &str, raw_text: &str) -> String {
-    if association_tl.is_empty() {
-        raw_text.to_owned()
-    } else {
-        association_tl.to_owned()
-    }
-}
-
-/// Sets `CommitResolution.taught_next_word` from the commit's handshake
-/// ([`next_word_terminal`]), so a shell that has the engine apply the
-/// handshakes (`ComposingRequest.next_word_context`) need not scan for it.
-pub(crate) fn mark_taught_next_word(response: &mut ComposingResponse) {
-    let taught = response
-        .effect
-        .iter()
-        .any(|effect| matches!(effect.kind, Some(effect::Kind::NextWordWordSelected(_))));
-    if let Some(commit) = response.commit.as_mut() {
-        commit.taught_next_word = taught;
-    }
-}
-
-/// The NextWord handshake of a commit whose last word is `text` / `roman`,
-/// after the nailed `preceding`: [`next_word_word_selected`] when the user
-/// picked every one of them, else `NextWordClearForNewComposing` — a segment
-/// nailed as shown is never one end of a next-word pair, and the chain would
-/// bridge across it (B4, H7). Every legacy segment is picked.
-fn next_word_terminal(text: String, roman: String, preceding: &[NailedSegment]) -> Effect {
-    if preceding.iter().all(|segment| segment.is_picked) {
-        next_word_word_selected(text, roman, true, preceding)
-    } else {
-        next_word_clear_for_new_composing()
-    }
-}
-
-/// [`next_word_terminal`] of a composition that is all nailed: its last
-/// segment is the last word — learned only when it was picked too.
-fn next_word_nailed_terminal(nailed: &[NailedSegment]) -> Effect {
-    match nailed.split_last() {
-        Some((last, preceding)) if last.is_picked => next_word_terminal(
-            last.canonical_text.clone(),
-            // R2: this segment had a candidate selected at nail time → use
-            // its canonical TL (raw-slice fallback). A pending tail has no
-            // candidate and keys on its raw form.
-            association_roman(&last.association_tl, &last.raw_text),
-            preceding,
-        ),
-        _ => next_word_clear_for_new_composing(),
-    }
-}
-
-/// Final-commit NextWord handshake: the terminal word, with the nailed
-/// segments committed before it (`preceding`, document order) so NextWord
-/// learns the whole composition as one sequence (behavioral-invariants §40).
-fn next_word_word_selected(
-    text: String,
-    roman: String,
-    trigger_prediction: bool,
-    preceding: &[NailedSegment],
-) -> Effect {
-    let preceding = preceding
-        .iter()
-        .map(|segment| CommittedWord {
-            text: segment.canonical_text.clone(),
-            roman: association_roman(&segment.association_tl, &segment.raw_text),
-        })
-        .collect();
-    Effect {
-        kind: Some(effect::Kind::NextWordWordSelected(NextWordWordSelected {
-            text,
-            roman,
-            trigger_prediction,
-            preceding,
-        })),
-    }
-}
-
-/// Whether a composition [`learned_phrase`] learned holds a word picked in
-/// romanization (a hanji-less segment, which it admits only under Hàn-Lô
-/// lām): [`Applied::learned_counts_as_picked`].
-fn holds_a_romanized_pick(nailed: &[NailedSegment]) -> bool {
-    nailed.iter().any(|seg| seg.hanji.is_none())
-}
-
-/// Learned phrases (§50) — the `(Hanji, canonical-TL)` pair a final
-/// continuous commit learns from its nailed segments, or `None` when the
-/// composition is not one: fewer than two segments, any segment the user
-/// did not pick (B4), any segment without a hanji pick or without a
-/// canonical TL, or more than
-/// [`MAX_LEARNED_PHRASE_SYLLABLES`] in total. The TL pieces join under
-/// the commit's word boundaries ([`crate::nailed::learned_reading`]): a
-/// dictionary compound with `-`, separate words with a space, and the
-/// separator the user typed wins — by kind only ([`canonical_separators`];
-/// the dictionary cannot cover every phrase and the user manages the
-/// separator, USER 2026-09-22). The cap counts
-/// the joined TL, not the segments' echoed `syllable_count` — that is
-/// platform input, and the TL is what the phrase stores.
-///
-/// Under Hàn-Lô lām (`AppConfig::lists_roman_twins`) a picked hanji-less
-/// segment whose reading is a dictionary word — a word written in
-/// romanization — stands in the phrase as its canonical TL, as the
-/// whole-sentence candidate writes it (`我kap伊`), with a space between two
-/// romanized words (`我 kap i` reads `我kap i`) and the `-` / `--` the user
-/// typed in front of one kept (`記--khí-lâi`, `我tsia̍h--ah`). A §34 literal
-/// or typo no dictionary word reads (`asdf`) never learns. The phrase still
-/// needs one Hanji segment, since one in romanization alone is already its
-/// reading's romanization row.
-fn learned_phrase(nailed: &[NailedSegment], config: &AppConfig) -> Option<LearnedEntry> {
-    if nailed.len() < 2 {
-        return None;
-    }
-    // The composition's own mode, as its fetches read it
-    // (`requests::listing_buffer`): Bopomofo typed on a TL / POJ layout is a
-    // TPS buffer, which lists no romanization and so learns none.
-    let raw: String = nailed.iter().map(|seg| seg.raw_text.as_str()).collect();
-    let han_lo =
-        crate::requests::lists_roman_twins(config, crate::derived::buffer_input_mode(&raw, config));
-    let mut hanji = String::new();
-    let mut any_hanji = false;
-    for seg in nailed {
-        if !seg.is_picked || seg.association_tl.is_empty() {
-            return None;
-        }
-        // `commit_continuous` stored an empty hanji as `None` already. A
-        // Hanji piece is the segment's stored spelling (`canonical_text`),
-        // not the shown Hanji, which POJ mode renders.
-        let Some(_) = seg.hanji else {
-            if !han_lo || !crate::nailed::reading_is_dictionary_word(&seg.association_tl, config) {
-                return None;
-            }
-            let piece = &seg.association_tl;
-            let run = crate::nailed::typed_separator_run(&seg.raw_text);
-            if !hanji.is_empty() && !run.is_empty() && !piece.starts_with('-') {
-                // The separator kind the user typed (`canonical_separators`).
-                hanji.push_str(if run.len() >= 2 { "--" } else { "-" });
-            } else if crate::commit_text::spaces_romanized_words(&hanji, piece) {
-                hanji.push(' ');
-            }
-            hanji.push_str(piece);
-            continue;
-        };
-        any_hanji = true;
-        hanji.push_str(&phonetics::api::strip_khinsiann_hanji(&seg.canonical_text));
-    }
-    if !any_hanji {
-        return None;
-    }
-    let canonical_tl = canonical_separators(&crate::nailed::learned_reading(nailed, config));
-    let syllable_count = phonetics::api::tl_syllables(&canonical_tl).count();
-    if syllable_count == 0 || syllable_count > MAX_LEARNED_PHRASE_SYLLABLES {
-        return None;
-    }
-    Some(LearnedEntry {
-        hanji,
-        canonical_tl,
-    })
-}
-
-/// The canonical separators a learned TL stores: a `-` run of three or
-/// more is the khinsiann `--` (`---` → `--`), and the khinsiann marker
-/// binds to the word before it, so the word space in front of a
-/// dictionary khinsiann piece drops (`kì --khí-lâi` → `kì--khí-lâi`).
-fn canonical_separators(tl: &str) -> String {
-    let mut out = String::with_capacity(tl.len());
-    let mut run = 0;
-    for c in tl.chars() {
-        if c == '-' {
-            if run == 0 && out.ends_with(' ') {
-                out.pop();
-            }
-            run += 1;
-            if run <= 2 {
-                out.push(c);
-            }
-        } else {
-            run = 0;
-            out.push(c);
-        }
-    }
-    out
-}
-
-fn next_word_clear_for_new_composing() -> Effect {
-    Effect {
-        kind: Some(effect::Kind::NextWordClearForNewComposing(
-            NextWordClearForNewComposing {},
-        )),
-    }
 }

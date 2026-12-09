@@ -2,7 +2,7 @@
 
 Working instructions for coding agents — and for humans — in this repository. Every rule lives here or in `docs/contributing/`; a tool's own files (`CLAUDE.md` and `.claude/` for Claude Code) hold pointers, enforcement and tooling, never a rule of their own ([`CONTRIBUTING.md`](CONTRIBUTING.md) § AI-assisted contributions). Licensing, secrets and commit conventions: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-**TaigiKeyboard** — cross-platform Taiwanese input method: iOS (Swift + KeyboardKit), Android (Kotlin + Jetpack Compose), macOS (IMKit), Windows (TSF, Rust), Linux (Fcitx5 + IBus, Rust) over a shared Rust engine. POJ/TL/TPS romanization, Hanji, tone variation, autocomplete, continuous input.
+**TaigiKeyboard** — cross-platform Taiwanese input method: iOS (Swift + KeyboardKit), Android (Kotlin + Jetpack Compose), macOS (IMKit), Windows (TSF, Rust), Linux (Fcitx5 addon in C++, IBus in Rust) over a shared Rust engine. POJ/TL/TPS romanization, Hanji, tone variation, autocomplete, continuous input.
 
 ## Project Structure
 
@@ -15,7 +15,7 @@ desktop/           # Rust crates shared by the desktops — taigi-desktop-core (
 dictionary/        # Dictionary sources + build pipeline + output artifacts
 assets/            # Committed shipped data every platform packages — dictionaries/ (pipeline output), fonts/, symbols/
 docs/              # engine/, architecture/, contributing/, phonetics/ (TL/POJ/TPS reference), ui/, references/, reports/, roadmap.md
-taigi-converter/   # Canonical TL↔POJ↔TPS converter (git submodule)
+taigi-converter/   # Reference TL↔POJ↔TPS converter (git submodule); engine/phonetics tables win a disagreement
 tools/             # Dev tooling — test selection, i18n codegen, release/, secret-scan/
 e2e/               # End-to-end typing tests — scenarios/, analyzer/, drivers/
 corpus/            # Real Taiwanese text — taigi-typing (manual-test sentences) + taigi-corpus (opt-in, future LM data); never a build input
@@ -47,6 +47,7 @@ emoji/             # Emoji data generator (own instructions file)
 | changing a file | every guide whose paths match it — `docs/contributing/README.md` § Which guide for which path |
 | adding / renaming / deleting an `i18n/*.json` key from platform code | `docs/contributing/i18n.md` |
 | adding or changing a framework / OS API call (KeyboardKit, `UITextDocumentProxy`, `InputMethodService`, Compose, DataStore) | `docs/contributing/doc-lookup.md` — verify against current docs, never from memory |
+| changing UI / UX — app screens, settings pages, controls, buttons, dialogs, keyboard, candidate window — on any platform | `docs/contributing/platform-design-guidelines.md` — follow the platform's guideline text and cite it verbatim; where it is silent, say so instead of guessing |
 | a real-device dogfood pass | `corpus/README.md` for test sentences |
 | a best-practices section, or any segmentation / lattice / ranking / next-word / continuous-input design | `docs/references/mainstream-ime-comparison.md` — never re-explore `references/` from scratch |
 
@@ -84,7 +85,6 @@ Canonical: `docs/BUILDING.md` §4–5; rationale and timings: `docs/architecture
 
 - Code, comments and docs in **English**. Living docs name UI labels by their i18n `en` value. CJK only for Taigi content (phonetic / Hanji examples, test data, proper names of dictionaries and fonts). Dated snapshots (`docs/reports/**`, `docs/releases/**`) are frozen.
 - Conventional Commits `type(scope): subject`; one PR per logical change; say which platforms you built and tested.
-- `changelog/` is edited only at release time.
 - No personal identifiers in tracked files, commits or PRs (`CONTRIBUTING.md` § Secrets).
 
 ## References

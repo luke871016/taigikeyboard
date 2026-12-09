@@ -20,6 +20,7 @@ One entry per incident: what went wrong, the USER's words where they set the rul
 
 - **PR #310** (`ad085b3b`) — a test oracle assumed `to_tl` adds default tone diacritics; `engine/phonetics/src/tables.rs` `tl_tone_mark` returns "" for tones 1/4. Two false BLOCKs raised against the wrong oracle. Same round: grep of `tables.rs` showed uppercase `TH`/`IN`/`OR` parse as valid finals, so an "unconditional fold is safe" pre-impl claim was false.
 - **2026-05-31 `tai5`→`ta` prefix collision** (S5 / `INVARIANT_CONTINUOUS_LONGEST_MATCH_PREFIX`) — the masking test built its inventory as `build_inventory(&["tai5"])`; `ta` was never in the fixture, so the production collision could not fire. Produced the fixture rule. The first fix attempt in `syllabifier::valid_span_endings` reintroduced the PR #290 `span_min_syllable_count("tania")` regression — produced the fix-location rule.
+- **2026-12-02 desktop soak, phrase dead end** (§18 guard (f)) — on Windows and IBus, `tsioksiunn7behoh8tsitpoo7` listed 祝壽 `tsiok-siū` ending at `tsioksiu`; picking it wrote `nn7beho̍htsitpōo` raw. Guard (d) covered only single-syllable spans and counted a chain that leaves an end and dies as alive. The soak's loose `clean` check missed the leaked digit. Follow-up the same day: the longest single stayed exempt from the dead-end drop, so `khitshiu2` (起手) listed 乞 `khit` (stranding `shiu2`) and no `khi`, and POJ `koain5` listed 怪 — now the longest single gives way as the longest-match anchor when a close the best path consumes strands it.
 
 ### UI event tests bypassing OS dispatch
 
@@ -35,7 +36,7 @@ One entry per incident: what went wrong, the USER's words where they set the rul
 
 ### Workaround circuit-breaker
 
-- **PR #179 → #180** (2026-04-25) — 8 Codex-approved mitigations for IME dismiss, failure rate never zero, new hosts kept appearing. Comparing to `references/aiongtaigi-sushi` / `references/florisboard` exposed the `MATCH_PARENT × MATCH_PARENT` + custom-inset architecture; #180 reverted to platform defaults. The hazard is the three elements together — `onConfigureWindow` forced to `MATCH_PARENT × MATCH_PARENT`, custom child-position `onComputeInsets`, `TOUCHABLE_INSETS_VISIBLE`; any one alone is harmless.
+- **PR #179 → #180** (2026-04-25) — 8 Codex-approved mitigations for IME dismiss, failure rate never zero, new hosts kept appearing. Comparing to `references/florisboard` exposed the `MATCH_PARENT × MATCH_PARENT` + custom-inset architecture; #180 reverted to platform defaults. The hazard is the three elements together — `onConfigureWindow` forced to `MATCH_PARENT × MATCH_PARENT`, custom child-position `onComputeInsets`, `TOUCHABLE_INSETS_VISIBLE`; any one alone is harmless.
 
 ### No unilateral release scope
 
@@ -62,7 +63,7 @@ One entry per incident: what went wrong, the USER's words where they set the rul
 - **2026-04-26 `iri/erk/eeh`** — proposed removing finals absent from the dictionary. USER: "iri/erk/eeh are meaningful; they are special finals". They are dialectal finals per `docs/phonetics/taigi-phonetics-reference.md` §3.2.6.
 - **2026-05-20 TPS schema** — proposed `tps_num = digit-tone` and a "bopomofo" option. USER: "TPS has its own tone notation; it is not typed with digits" / "TPS is not bopomofo". Answer was in `docs/phonetics/taigi-phonetics-reference.md` §5 + `engine/phonetics/src/tps.rs::ZHUYIN_TONES`.
 
-## Privacy (`docs/contributing/known-pitfalls.md` § Privacy)
+## Privacy (`CONTRIBUTING.md` § Secrets)
 
 ### Personal identifiers in the public tree
 

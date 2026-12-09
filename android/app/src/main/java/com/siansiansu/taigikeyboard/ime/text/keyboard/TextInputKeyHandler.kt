@@ -13,6 +13,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import com.siansiansu.taigikeyboard.R
+import com.siansiansu.taigikeyboard.engine.ContinuousCommitOutcome
 import com.siansiansu.taigikeyboard.engine.LetterCase
 import com.siansiansu.taigikeyboard.engine.RustEngineBridge
 import com.siansiansu.taigikeyboard.engine.doubleSpacePeriod
@@ -26,14 +27,14 @@ import com.siansiansu.taigikeyboard.ime.core.logging.tdebug
 import com.siansiansu.taigikeyboard.ime.settings.PrefHelper
 import com.siansiansu.taigikeyboard.ime.text.CandidateUpdateCoordinator
 import com.siansiansu.taigikeyboard.ime.text.CapsStateManager
-import com.siansiansu.taigikeyboard.ime.text.candidates.appendAutoSpaceIfEarned
+import com.siansiansu.taigikeyboard.ime.text.candidates.appendAutoSpace
 import com.siansiansu.taigikeyboard.ime.text.candidates.joinerReplacesAutoSpace
-import com.siansiansu.taigikeyboard.ime.text.candidates.rawPreeditWritesRomanization
 import com.siansiansu.taigikeyboard.ime.text.composing.ComposingManager
 import com.siansiansu.taigikeyboard.ime.text.composing.clearHostComposingRegion
 import com.siansiansu.taigikeyboard.ime.text.key.KeyCode
 import com.siansiansu.taigikeyboard.ime.text.key.KeyData
 import com.siansiansu.taigikeyboard.ime.text.key.KeyType
+import com.siansiansu.taigikeyboard.ime.text.layout.CustomLayout
 import com.siansiansu.taigikeyboard.ime.text.smartbar.SmartbarManager
 import java.text.BreakIterator
 import java.util.Locale
@@ -80,12 +81,10 @@ internal class TextInputKeyHandler(
     // content. Called at session-start + non-composing fallback paths
     // (DELETE / ENTER / NUMERIC-PHONE key) where a stale region could
     // otherwise be silently committed by a bare `finishComposingText()`.
-    // Pinned by `INVARIANT_composing_clear_preedit_does_not_commit`
-    // (`behavioral-invariants.md` §13).
-    fun resetComposingText(notifyInputConnection: Boolean = true) {
-        if (notifyInputConnection) {
-            clearHostComposingRegion(taigikeyboard.currentInputConnection)
-        }
+    // A host selection is kept (`clearHostComposingRegion`). Pinned by
+    // `INVARIANT_composing_clear_preedit_does_not_commit` (`behavioral-invariants.md` §13).
+    fun resetComposingText() {
+        clearHostComposingRegion(taigikeyboard.currentInputConnection)
     }
 
     /**
@@ -99,7 +98,7 @@ internal class TextInputKeyHandler(
         // is consumed here, before any dispatch or early return, and only the
         // auto-space paths put it back — and the keys that write nothing.
         taigikeyboard.beginInputEvent()
-        if (keepsAutoSpaceArm(keyData.code)) taigikeyboard.retainAutoSpaceArm()
+        if (keepsAutoSpaceArm(keyData.code, keyData.label)) taigikeyboard.retainAutoSpaceArm()
         val ic = taigikeyboard.currentInputConnection
 
         when (keyData.code) {
@@ -288,15 +287,14 @@ internal class TextInputKeyHandler(
     // editors; rich editors delete via InputConnection editing APIs. Rich web
     // editors (e.g. Gmail Google Chat, inputType TYPE_CLASS_TEXT) silently drop
     // a synthetic KEYCODE_DEL, so committed-text deletion must use the semantic
-    // path. Mirrors florisboard AbstractEditorInstance, aiongtaigi-sushi, and
-    // MOE Taigi. The composing-delete path is separate (ComposingManager).
+    // path. Mirrors florisboard AbstractEditorInstance. The composing-delete
+    // path is separate (ComposingManager).
     //
     // Any stale host composing region is dropped without being committed
     // (INVARIANT_composing_clear_preedit_does_not_commit): the selection branch's
-    // commitText clears it atomically, the no-selection branch calls
-    // resetComposingText (zero-then-finish) first. The clear is deliberately
-    // skipped when a selection is present — there setComposingText("") would
-    // itself delete the selection and the following delete would double-delete.
+    // commitText clears it atomically, the rich no-selection branch clears it
+    // (zero-then-finish) before reading cursor context; TYPE_NULL editors get
+    // a raw key event and neither.
     private fun deleteCommittedTextBackward(ic: InputConnection) {
         val inputType = taigikeyboard.currentInputEditorInfo?.inputType ?: InputType.TYPE_NULL
         val isRawEditor = (inputType and InputType.TYPE_MASK_CLASS) == InputType.TYPE_NULL
@@ -305,7 +303,7 @@ internal class TextInputKeyHandler(
         // Only the no-selection rich path reads cursor context + defensively
         // clears a stale composing region; TYPE_NULL and selection need neither.
         val readsContext = !isRawEditor && !hasSelection
-        if (readsContext) resetComposingText()
+        if (readsContext) clearHostComposingRegion(ic, hostHasSelection = false)
         val textBefore =
             if (readsContext) ic.getTextBeforeCursor(GRAPHEME_LOOKBEHIND, 0)?.toString() else null
 
@@ -330,7 +328,6 @@ internal class TextInputKeyHandler(
         val editorAction = editorActionForEnter(taigikeyboard.currentInputEditorInfo?.imeOptions ?: 0)
 
         if (composingManager?.isComposing() == true) {
-            val committedText = composingManager?.getComposingText() ?: ""
             // Model B §10.3: clear the candidate strip + NextWord state
             // BEFORE the commit so the engine's terminal next-word decision
             // (carried by commitComposition→CommitRaw) SURVIVES. clearCandidates()
@@ -345,7 +342,7 @@ internal class TextInputKeyHandler(
             // NextWord state, never the IC composing region (owned by
             // ComposingManager), so running it pre-commit is safe.
             smartbarManager.clearCandidates()
-            composingManager?.commitComposition(ic)
+            val outcome = composingManager?.commitComposition(ic)
 
             // The first Enter in an action field (Send / Search / Go …) only
             // confirms the composition, with no auto space; the next Enter runs
@@ -354,18 +351,14 @@ internal class TextInputKeyHandler(
             logger.debug(TAG) { "[ENTER] composing mode, editorAction=$editorAction" }
             if (editorAction != null) return
 
-            // Auto-space follows what the commit WROTE, not the output mode:
-            // Enter writes the composition as typed, so the layout is the
-            // whole question — TL and POJ compose romanization, TPS composes
-            // Bopomofo, which takes no word spacing. Recorded either way, so
-            // the punctuation swap below knows what the space (if any) was
-            // written for.
-            appendAutoSpaceIfEarned(
-                taigikeyboard,
-                ic,
-                committedText,
-                rawPreeditWritesRomanization(prefs.isTpsLayout),
-            )
+            // Auto-space follows what the commit WROTE, as the engine judged it
+            // (`CommitResolution.earns_auto_space`: romanization off the TPS
+            // input mode, no trailing hyphen); the gate is Auto-Space alone,
+            // as a raw commit is no bracket unit. A commit that wrote nothing
+            // earns nothing (CROSS-PLATFORM INVARIANT — mirrors iOS
+            // ActionHandler.handleReturnAction and the desktops).
+            val earnsAutoSpace = (outcome as? ContinuousCommitOutcome.Finalized)?.earnsAutoSpace == true
+            appendAutoSpace(taigikeyboard, ic, earnsAutoSpace && prefs.isAutoSpaceEnabled)
             // Model B §10.3: NO manual handleNextWordPrediction. The engine's
             // terminal next-word decision (from commitComposition→CommitRaw
             // above, run via dispatchComposingNextWordDecision) is the
@@ -437,10 +430,14 @@ internal class TextInputKeyHandler(
     }
 
     /**
-     * Writes a space, or — when the previous event was a plain space, nothing
-     * is selected and the engine's `doubleSpacePeriod` earns a period —
-     * replaces that space with it. Always on, no setting. Returns the period
-     * written, or null for a plain space.
+     * Absorbs the first idle Space when an auto-inserted space is armed before
+     * a collapsed caret ([shouldSwallowIdleSpace]), marking it with
+     * `notePlainSpace()` so a rapid second Space can still trigger
+     * double-space-to-period. Otherwise writes a space, or — when the previous
+     * event was a plain space, nothing is selected and the engine's
+     * `doubleSpacePeriod` earns a period — replaces that space with it. Always
+     * on, no setting. Returns the period written, or null for a plain/swallowed
+     * space.
      *
      * CROSS-PLATFORM INVARIANT — mirrors iOS `ActionHandler.insertSpaceOrDoubleSpacePeriod`.
      */
@@ -448,6 +445,20 @@ internal class TextInputKeyHandler(
         ic: InputConnection,
         isFullWidthPunctuation: Boolean,
     ): String? {
+        if (taigikeyboard.isAutoSpaceSwapArmed) {
+            val hasSelection = !ic.getSelectedText(0).isNullOrEmpty()
+            val textBeforeCaret = if (hasSelection) null else ic.getTextBeforeCursor(1, 0)?.toString()
+            val shouldSwallow =
+                shouldSwallowIdleSpace(
+                    isAutoSpaceSwapArmed = true,
+                    hasSelection = hasSelection,
+                    textBeforeCaret = textBeforeCaret,
+                )
+            if (shouldSwallow) {
+                taigikeyboard.notePlainSpace()
+                return null
+            }
+        }
         // The selection is read last: most second spaces earn no period.
         val replacement =
             taigikeyboard.millisSincePlainSpace
@@ -489,6 +500,22 @@ internal class TextInputKeyHandler(
                 ?: return logger.debug(TAG) { "[TAIGI] fn=handleTaigiInput dropped reason=no-input-connection" }
         taigikeyboard.compositionRoot.logger.tdebug(TAG) {
             "[TAIGI] fn=handleTaigiInput code=${keyData.code} label='${keyData.label}'"
+        }
+
+        // The ↻ key of a TPS custom layout types nothing: while composing it turns the glyph before the
+        // caret into the next of its key's ring (engine `TpsCycle`); idle it does nothing, and the
+        // next-word row stays. iOS `ActionHandler.handleCharacterInput`.
+        if (keyData.label == CustomLayout.CYCLE_KEY && prefs.inputMode == "tps") {
+            val manager = composingManager ?: return
+            val layout = CustomLayout.shown(prefs.activeCustomLayout, prefs.inputMode, prefs.keyboardLayoutType)
+            // RefreshCandidates is a no-op on Android: the strip follows the keystroke, as for `tpsKey`.
+            if (manager.isComposing() &&
+                layout != null &&
+                manager.tpsCycle(taigikeyboard.compositionRoot.customLayoutTables.cycleRings(layout), ic)
+            ) {
+                candidateCoordinator.updateTaigiCandidates()
+            }
+            return
         }
 
         val baseText =
@@ -553,18 +580,17 @@ internal class TextInputKeyHandler(
                 }
                 candidateCoordinator.updateTaigiCandidates()
             } else {
-                if (char == "-" && smartbarManager.isShowingNextWordCandidates()) {
-                    ic.commitText("-", 1)
-                    logger.debug(TAG) { "[INPUT] '-' committed in NextWord mode, keeping suggestions" }
-                } else {
-                    if (isTps) manager.tpsKey(char, ic) else manager.startComposing(char, ic)
-                    if (consumesSingleShift(char)) releaseSingleShift()
-                    if (prefs.isToolbarAutoCollapse) smartbarManager.collapseToolbarIfOpen()
-                    logger.debug("PERF") {
-                        "[1] handleTaigiInput newComposing: ${System.currentTimeMillis() - inputStart}ms"
-                    }
-                    candidateCoordinator.updateTaigiCandidates()
+                if (smartbarManager.isShowingNextWordCandidates()) {
+                    smartbarManager.clearCandidates()
                 }
+                if (isTps) manager.tpsKey(char, ic) else manager.startComposing(char, ic)
+                if (manager.isComposing()) taigikeyboard.promoteAutoSpaceArmToComposition()
+                if (consumesSingleShift(char)) releaseSingleShift()
+                if (prefs.isToolbarAutoCollapse) smartbarManager.collapseToolbarIfOpen()
+                logger.debug("PERF") {
+                    "[1] handleTaigiInput newComposing: ${System.currentTimeMillis() - inputStart}ms"
+                }
+                candidateCoordinator.updateTaigiCandidates()
             }
         } else if (manager.isComposing() && char.length == 1 && char[0].isDigit()) {
             if (isTps) manager.tpsKey(char, ic) else manager.appendCharacter(char, ic)
@@ -768,22 +794,42 @@ internal fun lastGraphemeLength(text: String): Int {
 internal fun lastGrapheme(text: String): String = text.takeLast(lastGraphemeLength(text))
 
 /**
- * Whether the key [code] writes nothing and moves no caret — shift and the
- * layout-page and emoji-page keys — so the auto-space arm outlives it.
+ * Whether the key [code] / [label] writes nothing and moves no caret — shift, the
+ * layout-page and emoji-page keys, and the TPS ↻ key (it edits only the
+ * composition) — so the auto-space arm outlives it.
  * `VIEW_NUMERIC_ADVANCED` is left out: under full width it writes `、`.
  * CROSS-PLATFORM INVARIANT — mirrors iOS `ActionHandler.keepsAutoSpaceArm`.
  */
-internal fun keepsAutoSpaceArm(code: Int): Boolean =
-    when (code) {
-        KeyCode.SHIFT,
-        KeyCode.VIEW_CHARACTERS,
-        KeyCode.VIEW_NUMERIC,
-        KeyCode.VIEW_PHONE,
-        KeyCode.VIEW_PHONE2,
-        KeyCode.VIEW_SYMBOLS,
-        KeyCode.VIEW_SYMBOLS2,
-        KeyCode.SWITCH_TO_MEDIA_CONTEXT,
-        KeyCode.SWITCH_TO_TEXT_CONTEXT,
-        -> true
-        else -> false
-    }
+internal fun keepsAutoSpaceArm(
+    code: Int,
+    label: String = "",
+): Boolean =
+    label == CustomLayout.CYCLE_KEY ||
+        when (code) {
+            KeyCode.SHIFT,
+            KeyCode.VIEW_CHARACTERS,
+            KeyCode.VIEW_NUMERIC,
+            KeyCode.VIEW_PHONE,
+            KeyCode.VIEW_PHONE2,
+            KeyCode.VIEW_SYMBOLS,
+            KeyCode.VIEW_SYMBOLS2,
+            KeyCode.SWITCH_TO_MEDIA_CONTEXT,
+            KeyCode.SWITCH_TO_TEXT_CONTEXT,
+            -> true
+            else -> false
+        }
+
+/**
+ * Whether an idle Space press should be absorbed by the auto-inserted space
+ * already in front of the caret (`INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE`).
+ * Requires the provenance arm + live candidate-spacing switch, a collapsed
+ * caret, and a space immediately before it.
+ *
+ * CROSS-PLATFORM INVARIANT — mirrors iOS `ActionHandler.shouldSwallowIdleSpace`.
+ * Drift causes silent divergence.
+ */
+internal fun shouldSwallowIdleSpace(
+    isAutoSpaceSwapArmed: Boolean,
+    hasSelection: Boolean,
+    textBeforeCaret: String?,
+): Boolean = isAutoSpaceSwapArmed && !hasSelection && textBeforeCaret?.endsWith(" ") == true

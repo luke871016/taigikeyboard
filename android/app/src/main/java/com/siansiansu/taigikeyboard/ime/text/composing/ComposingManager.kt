@@ -27,6 +27,7 @@ import com.siansiansu.taigikeyboard.engine.composingDeleteBackward
 import com.siansiansu.taigikeyboard.engine.composingFetchAtPos
 import com.siansiansu.taigikeyboard.engine.composingReset
 import com.siansiansu.taigikeyboard.engine.composingStart
+import com.siansiansu.taigikeyboard.engine.composingTpsCycle
 import com.siansiansu.taigikeyboard.engine.composingTpsKey
 import com.siansiansu.taigikeyboard.engine.continuousAppConfig
 import com.siansiansu.taigikeyboard.engine.proto.NextWordContext
@@ -76,6 +77,8 @@ class ComposingManager(
     // can commit, nail or reset, so the engine applies the composition's next-word handshake in
     // the same call and answers `NextWordDecided`. `null` (tests), the engine drops the handshake.
     private val nextWordContext: () -> NextWordContext? = { null },
+    private val shouldSwallowPrecedingSpace: () -> Boolean = { false },
+    private val onCompositionEnded: () -> Unit = {},
     private val logger: LoggerBackend = NullLoggerBackend,
 ) {
     // Engine-mirror state: 3 MutableStateFlow, public read-only StateFlow surface; sync getters read `.value`.
@@ -144,6 +147,7 @@ class ComposingManager(
         _rawInput.value = ""
         _displayText.value = ""
         _isComposing.value = false
+        onCompositionEnded()
         sharedGeneration.incrementAndGet()
     }
 
@@ -239,6 +243,27 @@ class ComposingManager(
     }
 
     /**
+     * The ↻ key while composing: the engine turns the glyph before the caret into the next member of its
+     * ring, as typed (`TpsCycle`). Returns `false` when a glyph in no ring changed nothing (no effects).
+     * iOS `ComposingManager.tpsCycle`.
+     */
+    fun tpsCycle(
+        rings: List<List<String>>,
+        ic: InputConnection,
+    ): Boolean {
+        logger.tdebug(TAG) { "[COMPOSE] fn=tpsCycle rings=${rings.size}" }
+        val transition =
+            RustEngineBridge.composingTpsCycle(
+                rings,
+                settingsProvider.current,
+                currentGeneration,
+                nextWordContext(),
+            )
+        applyTransition(transition, ic)
+        return transition.effects.isNotEmpty()
+    }
+
+    /**
      * Delete one grapheme. Returns `true` if the wrapper consumed the key.
      *
      * **Model B** (v3.5.8 Phase 9, Codex pre-impl point 5): route ALL
@@ -268,24 +293,27 @@ class ComposingManager(
         return true
     }
 
-    fun commitComposition(ic: InputConnection) {
+    /**
+     * Returns what the commit did ([ContinuousCommitOutcome.Finalized] carries
+     * the engine's auto-space verdict for the Enter key).
+     */
+    fun commitComposition(ic: InputConnection): ContinuousCommitOutcome {
         logger.tdebug(TAG) { "[COMPOSE] fn=commitComposition" }
-        if (!_isComposing.value) return
+        if (!_isComposing.value) return ContinuousCommitOutcome.Ignored
         // Model B (§10.3 + v3.5.8 Phase 9 Finding 2): finalize the WHOLE
         // current composition via CommitRaw — under Continuous the engine
         // commits `Σ nailed.display_text + derived(pending)` (the whole
         // composition) and applies its terminal next-word handshake, building the string
         // from engine state so there is no prefix duplication. An empty
         // composition makes `CommitRaw` a no-op.
-        val settings = settingsProvider.current
-        applyAsSelfCommit(
-            RustEngineBridge.composingCommitRaw(
-                settings,
-                currentGeneration,
-                nextWordContext(),
-            ),
-            ic,
+        val result = RustEngineBridge.composingCommitRaw(
+            settingsProvider.current,
+            currentGeneration,
+            nextWordContext(),
         )
+        val swallows = (result.outcome as? ContinuousCommitOutcome.Finalized)?.swallowsPrecedingAutoSpace == true
+        applyAsSelfCommit(result.transition, ic, swallowPrecedingAutoSpace = swallows)
+        return result.outcome
     }
 
     fun commitPreeditThenInsertExternal(
@@ -390,9 +418,10 @@ class ComposingManager(
             generation = currentGeneration,
             nextWordContext = nextWordContext(),
         )
+        val swallows = (result.outcome as? ContinuousCommitOutcome.Finalized)?.swallowsPrecedingAutoSpace == true
         selfCommitInProgress = true
         try {
-            applyTransition(result.transition, ic)
+            applyTransition(result.transition, ic, swallowPrecedingAutoSpace = swallows)
         } finally {
             selfCommitInProgress = false
         }
@@ -508,10 +537,11 @@ class ComposingManager(
     private fun applyAsSelfCommit(
         transition: ComposingTransition,
         ic: InputConnection,
+        swallowPrecedingAutoSpace: Boolean = false,
     ) {
         selfCommitInProgress = true
         try {
-            applyTransition(transition, ic)
+            applyTransition(transition, ic, swallowPrecedingAutoSpace = swallowPrecedingAutoSpace)
         } finally {
             selfCommitInProgress = false
         }
@@ -522,7 +552,14 @@ class ComposingManager(
     internal fun applyTransition(
         transition: ComposingTransition,
         ic: InputConnection,
+        swallowPrecedingAutoSpace: Boolean = false,
     ) {
+        // Snapshot preedit text and swallow readiness BEFORE mutating mirror state:
+        // CommitTextReplacingPreedit clears `_displayText`, whereas DefaultComposingDelegate
+        // needs the active preedit text to verify `" $previousDisplayText"` before clearing it.
+        val previousDisplayText = _displayText.value
+        val shouldSwallow = swallowPrecedingAutoSpace && shouldSwallowPrecedingSpace()
+
         // Write order: raw → display → isComposing
         // (mirrors iOS @Observable apply() — see CROSS-PLATFORM PAIR note above).
         // Per-field StateFlows emit ONLY when the assigned value differs from
@@ -545,10 +582,21 @@ class ComposingManager(
                     nextWordRouter(effect.result)
                 }
 
+                is ComposingTransition.Effect.CommitTextReplacingPreedit -> {
+                    if (shouldSwallow) {
+                        delegate.commitSwallowingPrecedingSpace(effect.text, previousDisplayText, ic)
+                    } else {
+                        delegate.execute(effect, ic)
+                    }
+                }
+
                 else -> {
                     delegate.execute(effect, ic)
                 }
             }
+        }
+        if (!transition.isComposing) {
+            onCompositionEnded()
         }
     }
 }
@@ -589,8 +637,20 @@ private fun hostReportsNoComposingRegion(
  * Used by bare-IC sites that do NOT route through [ComposingManager.reset]
  * (e.g. `TextInputManager.resetComposingText` when composingManager is
  * null or the keyboard mode bypasses composing).
+ *
+ * The zero is skipped while the host holds a selection: with no composing
+ * span active, `setComposingText` removes the selected characters first
+ * (`InputConnection` contract), so a session start would delete a host's
+ * initial selection — the basename a file-rename dialog pre-selects. A stale
+ * region beside a selection is then kept as plain text:
+ * `finishComposingText()` leaves the text as-is. A caller that already read
+ * the selection passes [hostHasSelection] to save the synchronous probe.
  */
-internal fun clearHostComposingRegion(ic: InputConnection?) {
-    ic?.setComposingText("", 1)
-    ic?.finishComposingText()
+internal fun clearHostComposingRegion(
+    ic: InputConnection?,
+    hostHasSelection: Boolean = !ic?.getSelectedText(0).isNullOrEmpty(),
+) {
+    if (ic == null) return
+    if (!hostHasSelection) ic.setComposingText("", 1)
+    ic.finishComposingText()
 }

@@ -1,6 +1,6 @@
 ---
 name: release-desktop
-description: Stage a DESKTOP hotfix — a patch release (`YYYY.M.P`, P > 0) of ONE desktop platform (`macos` / `windows` / `linux` / `chromeos` / `extension`) at the version already in the tree - upgrade check, rebuild, commit, and stage that platform's installers on an unpublished draft; stops before publishing. Required arg: the platform; optional: a release base. The monthly full release is the automatic train (`desktop-train.yml` / `desktop-publish.yml`), not this skill. Mobile train (iOS + Android) is `release-mobile`.
+description: Stage a DESKTOP hotfix — a patch release (`YYYY.M.P`, P > 0) of ONE desktop platform (`macos` / `windows` / `linux` / `chromeos` / `extension`) at the version already in the tree - upgrade check, rebuild, commit, and stage that platform's installers on an unpublished draft; stops before publishing. Required arg: the platform; optional: a release base. The monthly full release is the automatic train (`desktop-train.yml` / `desktop-publish.yml`), not this skill. Mobile train (iOS + Android) is `make release-mobile`, not a skill.
 disable-model-invocation: true
 ---
 
@@ -221,8 +221,8 @@ version of that item is still in review
 
 - Never stage a full release (`make desktop-release`) — that is the train's.
 - Never write a desktop changelog file — the notes are generated (§ 4).
-- Never touch `changelog/mobile-v<version>.md` or `changelog/store/**` — that is
-  `release-mobile`'s surface.
+- Never touch `changelog/mobile-v*.md` or `changelog/store/**` — frozen mobile
+  history.
 - Never set or clear `RELEASE_HOLD`, and never dispatch `desktop-train.yml` or
   `desktop-publish.yml` — the maintainer's calls.
 - Never bump the Homebrew cask by hand.

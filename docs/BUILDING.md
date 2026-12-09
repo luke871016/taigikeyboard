@@ -37,11 +37,8 @@ every workspace, every CI job and every release build: the root
 `rust-toolchain.toml` names it, and each Rust workspace (`engine/`, `desktop/`,
 `macos/`, `windows/`, `linux/`, `web/`) repeats it in its own
 `rust-toolchain.toml` beside its cross targets, so rustup installs both on
-first use. Local clippy and rustfmt are therefore CI's. `make lint` fails when a
-file names another version, or when your shell resolves another `rustc` (a
-`RUSTUP_TOOLCHAIN` or `rustup override` of your own): `tools/rust-toolchain.sh
-check`. To move to a new Rust, change every file in one pull request, together
-with the fixes its new lints ask for.
+first use. Local clippy and rustfmt are therefore CI's; `make lint-rust-toolchain`
+gates the pin.
 
 `engine/rust-toolchain.toml` lists the iOS, macOS and Android targets, so the
 first `cargo` run there downloads all of them. For engine-only work on Linux or
@@ -139,8 +136,16 @@ each touched platform); `BASE=<ref>` diffs against another base,
 the selection. Its iOS command names the maintainer's simulator; use the table's
 command with your own.
 
-Before opening a pull request, run `make lint` — rustfmt, clippy, SwiftFormat and
-Spotless, the same checks CI runs (`make fmt` applies the formatters).
+The `cargo test` Makefile targets (`make test`, `make desktop-check`, etc.),
+`make -C macos test`, and the `cargo test` / `swift test` steps run by
+`make test-changed` print quiet/summary output by default (other selected
+runners such as iOS `xcodebuild`, Android `gradlew`, and `make web-e2e` keep
+their standard output); pass `VERBOSE=1` to restore full per-test output (and
+`SWIFT_TEST_ARGS="--filter Foo"` to forward flags to `swift test` under
+`make -C macos test`).
+
+Before opening a pull request, run `make lint` — the checks CI runs (`make fmt`
+applies the formatters).
 
 Notes:
 

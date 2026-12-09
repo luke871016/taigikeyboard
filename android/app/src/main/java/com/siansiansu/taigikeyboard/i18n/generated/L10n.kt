@@ -280,6 +280,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.HOME_RATE_US)
     val homeAboutKeyboard: String
         @Composable get() = stringRes(StringKey.HOME_ABOUT_KEYBOARD)
+    val homeContributors: String
+        @Composable get() = stringRes(StringKey.HOME_CONTRIBUTORS)
     val homeAboutIntroProject: String
         @Composable get() = stringRes(StringKey.HOME_ABOUT_INTRO_PROJECT)
     val homeAboutIntroMaintainer: String
@@ -356,6 +358,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.KEYBOARD_ONE_HANDED_OFF)
     val keyboardOneHandedSwapSide: String
         @Composable get() = stringRes(StringKey.KEYBOARD_ONE_HANDED_SWAP_SIDE)
+    val keyboardSplitKeyboard: String
+        @Composable get() = stringRes(StringKey.KEYBOARD_SPLIT_KEYBOARD)
     val layoutRomanizationKeyboard: String
         @Composable get() = stringRes(StringKey.LAYOUT_ROMANIZATION_KEYBOARD)
     val layoutCustomLayoutsSection: String
@@ -366,6 +370,10 @@ object L10n {
         @Composable get() = stringRes(StringKey.LAYOUT_EDITOR_TITLE_NEW)
     val layoutNameHeader: String
         @Composable get() = stringRes(StringKey.LAYOUT_NAME_HEADER)
+    val layoutShare: String
+        @Composable get() = stringRes(StringKey.LAYOUT_SHARE)
+    val layoutImportLayout: String
+        @Composable get() = stringRes(StringKey.LAYOUT_IMPORT_LAYOUT)
     val layoutCalloutsTitle: String
         @Composable get() = stringRes(StringKey.LAYOUT_CALLOUTS_TITLE)
     val layoutTrayTones: String
@@ -444,6 +452,10 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_GLOBE_KEY)
     val settingsGlobeKeyInfo: String
         @Composable get() = stringRes(StringKey.SETTINGS_GLOBE_KEY_INFO)
+    val settingsSplitKeyboard: String
+        @Composable get() = stringRes(StringKey.SETTINGS_SPLIT_KEYBOARD)
+    val settingsSplitKeyboardInfo: String
+        @Composable get() = stringRes(StringKey.SETTINGS_SPLIT_KEYBOARD_INFO)
     val settingsFeedbackSectionTitle: String
         @Composable get() = stringRes(StringKey.SETTINGS_FEEDBACK_SECTION_TITLE)
     val settingsSoundFeedback: String

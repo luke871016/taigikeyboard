@@ -9,7 +9,7 @@
     <string name="i18n_common_pagePrevious">頂一頁</string>
     <string name="i18n_common_pageNext">後一頁</string>
     <string name="i18n_common_info">說明</string>
-    <string name="i18n_common_close">關閉</string>
+    <string name="i18n_common_close">關起來</string>
     <string name="i18n_common_other">其他</string>
     <string name="i18n_common_edit">編輯</string>
     <string name="i18n_common_duplicate">複製</string>
@@ -141,12 +141,13 @@
     <string name="i18n_home_setupGuideStep2TurnOn">拍開台語齒盤</string>
     <string name="i18n_home_rateUs">為阮評分</string>
     <string name="i18n_home_aboutKeyboard">關於齒盤</string>
+    <string name="i18n_home_contributors">貢獻者</string>
     <string name="i18n_home_aboutIntroProject">台語齒盤是一个自由、開源的台語拍字家私，永遠免費、無廣告，嘛袂推出付費功能。毋管是一般使用者、先生、學校抑是台語教育團體，攏會當自由使用。希望予逐家用台語、教台語的時，免有額外的負擔。</string>
     <string name="i18n_home_aboutIntroMaintainer">這个計畫目前由我一个人利用上班以外的時間開發佮維護。向望會當一直做落去，予逐个想欲用母語拍字的人，攏會當輕鬆用母語拍字。</string>
     <string name="i18n_home_websiteLink">taigikeyboard.tw</string>
     <string name="i18n_home_githubLink">GitHub</string>
     <string name="i18n_home_discordLink">Discord</string>
-    <string name="i18n_home_discordCommunity">問題討論</string>
+    <string name="i18n_home_discordCommunity">加入暗光鳥台語社</string>
     <string name="i18n_home_facebookLink">Facebook</string>
     <string name="i18n_home_instagramLink">Instagram</string>
     <string name="i18n_home_threadsLink">Threads</string>
@@ -179,11 +180,14 @@
     <string name="i18n_keyboard_oneHandedRight">正手</string>
     <string name="i18n_keyboard_oneHandedOff">一般</string>
     <string name="i18n_keyboard_oneHandedSwapSide">換爿</string>
+    <string name="i18n_keyboard_splitKeyboard">分開</string>
     <string name="i18n_layout_romanizationKeyboard">羅馬字齒盤</string>
     <string name="i18n_layout_customLayoutsSection">自訂佈局</string>
     <string name="i18n_layout_createNewLayout">新佈局…</string>
     <string name="i18n_layout_editorTitleNew">新佈局</string>
     <string name="i18n_layout_nameHeader">佈局名稱</string>
+    <string name="i18n_layout_share">分享</string>
+    <string name="i18n_layout_importLayout">匯入佈局</string>
     <string name="i18n_layout_calloutsTitle">長揤字</string>
     <string name="i18n_layout_trayTones">聲調</string>
     <string name="i18n_layout_commonLayoutsSection">通用</string>
@@ -223,6 +227,8 @@
     <string name="i18n_settings_toolbarAutoCollapseInfo">予齒盤面頂空間較大。</string>
     <string name="i18n_settings_globeKey">齒盤切換揤鈕</string>
     <string name="i18n_settings_globeKeyInfo">佇齒盤面頂加 1 粒地球揤鈕，揤著會使切換去其他齒盤。</string>
+    <string name="i18n_settings_splitKeyboard">分開齒盤</string>
+    <string name="i18n_settings_splitKeyboardInfo">大螢幕展開的時，會共齒盤分開做兩爿。</string>
     <string name="i18n_settings_feedbackSectionTitle">拍字反應</string>
     <string name="i18n_settings_soundFeedback">揤仔聲</string>
     <string name="i18n_settings_vibrationFeedback">震動反應</string>

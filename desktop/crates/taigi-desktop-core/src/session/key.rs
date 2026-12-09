@@ -18,13 +18,13 @@ use super::{
     Recorder,
 };
 use crate::composing::{
-    pass_through_may_consume, perform_intent, ComposingEffectExecutor, ComposingManager,
-    ContextToken,
+    pass_through_may_consume, perform_intent, spaces_candidate_commits, ArmedAutoSpace,
+    ComposingEffectExecutor, ComposingManager, ContextToken,
 };
 use crate::engine::Effect;
 use crate::keys::{
-    CandidateNavigation, ComposingKeyBindings, ComposingKeyIntent, KeyEventSnapshot,
-    ShortcutAction, SymbolPickerIntent,
+    CandidateNavigation, ComposingKeyBindings, ComposingKeyIntent, ComposingState,
+    KeyEventSnapshot, ShortcutAction, SymbolPickerIntent,
 };
 use crate::runtime::DesktopRuntime;
 use crate::settings::{keys, SettingsDocument};
@@ -74,6 +74,7 @@ pub fn process_key(
     // the auto-space promise is spent: its swap would delete in this field.
     if state.is_password_field {
         state.armed_auto_space = false;
+        state.composing_auto_space = false;
         if state.symbol_picker.take().is_some() {
             present_table(runtime, state, &settings, &bindings, &mut emits);
         }
@@ -161,11 +162,12 @@ pub fn process_key(
         state.is_table_shown = false;
     }
     commit_left_by_mode_change(runtime, token, state, &settings, &bindings, &mut emits);
-    let is_composing = self::is_composing(runtime, token);
+    let composing_state = composing_state(runtime, token);
+    let is_composing = composing_state.is_composing();
     let is_showing_candidates = !state.candidates.is_empty();
     let intent = ComposingKeyIntent::intent(
         snapshot,
-        is_composing,
+        composing_state,
         is_showing_candidates,
         &bindings,
         runtime.platform(),
@@ -174,11 +176,14 @@ pub fn process_key(
         "key.intent {intent:?} composing={is_composing} candidates={is_showing_candidates}"
     );
     let would_consume = match &intent {
-        ComposingKeyIntent::PassThrough => pass_through_may_consume(
-            snapshot,
-            &settings,
-            state.armed_auto_space && state.can_delete_surrounding,
-        ),
+        ComposingKeyIntent::PassThrough => {
+            let armed = match (state.armed_auto_space, state.can_delete_surrounding) {
+                (false, _) => ArmedAutoSpace::None,
+                (true, false) => ArmedAutoSpace::SwallowOnly,
+                (true, true) => ArmedAutoSpace::SwapAndSwallow,
+            };
+            pass_through_may_consume(snapshot, &settings, armed)
+        }
         ComposingKeyIntent::CommitThenPassThrough => is_composing,
         _ => true,
     };
@@ -188,6 +193,7 @@ pub fn process_key(
         // arm is spent with it (#866). A character reaching the document
         // outside a composition also ends the next-word context.
         state.armed_auto_space = false;
+        state.composing_auto_space = false;
         if let Some(typed) = ComposingKeyIntent::document_text(snapshot, bindings.input_mode) {
             if let Some(coordinator) = runtime.coordinator_if_built() {
                 if let Ok(mut coordinator) = coordinator.try_lock() {
@@ -247,6 +253,7 @@ pub fn end_session(
     }
     state.clear_list();
     state.armed_auto_space = false;
+    state.composing_auto_space = false;
     state.symbol_picker = None;
     state.latched_chord = None;
     emits
@@ -319,6 +326,7 @@ fn clear_surface(
 ) {
     state.clear_list();
     state.armed_auto_space = false;
+    state.composing_auto_space = false;
     state.symbol_picker = None;
     present_table(runtime, state, settings, bindings, emits);
 }
@@ -373,15 +381,22 @@ pub fn toggle_language_mode(
 /// Whether `token`'s engine is mid-composition, read without bringing the
 /// runtime up and without waiting on a held lock.
 pub fn is_composing(runtime: &DesktopRuntime, token: ContextToken) -> bool {
+    composing_state(runtime, token).is_composing()
+}
+
+/// The composition state `token`'s engine holds, read without bringing the
+/// runtime up and without waiting on a held lock.
+fn composing_state(runtime: &DesktopRuntime, token: ContextToken) -> ComposingState {
     runtime
         .coordinator_if_built()
         .and_then(|coordinator| {
-            coordinator
-                .try_lock()
-                .ok()
-                .and_then(|guard| guard.manager_ref(token).map(ComposingManager::is_composing))
+            coordinator.try_lock().ok().and_then(|guard| {
+                guard
+                    .manager_ref(token)
+                    .map(ComposingManager::composing_state)
+            })
         })
-        .unwrap_or(false)
+        .unwrap_or(ComposingState::Idle)
 }
 
 /// The commit the picker chord runs before it opens: what is highlighted
@@ -559,9 +574,12 @@ fn run_key(
     settings: &SettingsDocument,
     bindings: &ComposingKeyBindings,
 ) -> KeyReply {
-    // Every key gets exactly one chance at the swap: the arm is consumed
-    // here, and only the auto-space paths re-arm it.
+    // Every key gets exactly one chance at the swap: the idle arm is consumed
+    // here, and only the auto-space paths re-arm it. An idle arm that opens a
+    // composition without writing to the document carries over to
+    // `composing_auto_space` for the duration of that composition (§23).
     let is_swap_armed = std::mem::take(&mut state.armed_auto_space);
+    let was_composing_armed = state.composing_auto_space;
     let mut coordinator = runtime.lock_coordinator();
     // Ownership: a key from this context while another owns the engine
     // takes it over. The other context's composition was already finished
@@ -576,9 +594,13 @@ fn run_key(
         );
     }
     let manager = coordinator.claim(token);
+    let was_composing = manager.is_composing();
     let mut surface = KeySurface {
         recorder: Recorder::new(state.can_delete_surrounding, state.text_before_caret),
         is_swap_armed,
+        is_composing_swallow_armed: was_composing
+            && was_composing_armed
+            && spaces_candidate_commits(settings),
         selection: &mut state.selection,
         is_vertical: is_vertical_layout(settings),
     };
@@ -590,8 +612,16 @@ fn run_key(
         &mut state.candidates,
         &mut surface,
     );
+    let now_composing = manager.is_composing();
     let recorder = surface.recorder;
     state.armed_auto_space = recorder.armed_swap;
+    state.composing_auto_space = if !now_composing {
+        false
+    } else if !was_composing {
+        is_swap_armed && !recorder.has_written()
+    } else {
+        was_composing_armed && !recorder.has_written()
+    };
     if recorder.has_written() {
         state.text_before_caret.outdate();
     }

@@ -195,7 +195,7 @@ struct LayoutEditorView: View {
     /// Always in place, so the tray never moves: empty slots until a character key is selected.
     private var calloutStrip: some View {
         LayoutCalloutStrip(
-            entries: selectedLabel == nil ? nil : selectedCallouts,
+            entries: selectedLabel.flatMap { CustomLayout.takesCallouts($0) ? selectedCallouts : nil },
             selectedSlot: selectedCallout,
             partnerSlot: calloutPartner,
             tailX: selected.flatMap { keyFrames[$0]?.midX },
@@ -354,7 +354,7 @@ struct LayoutEditorView: View {
     /// selected key.
     private func canPlace(_ spare: String) -> Bool {
         if selectedCallout != nil {
-            return selectedLabel.map { draft.holdsCallout(spare, for: $0) } != true
+            return selectedLabel.map { draft.canAddCallout(spare, for: $0) } ?? true
         }
         guard let selected else { return false }
         return draft.canReplace(selected, with: spare)
@@ -550,7 +550,7 @@ struct LayoutEditorView: View {
 /// The name field and where the layout shows, among `uses` (Universal / Tâi-lô / Pe̍h-ōe-jī /
 /// Phonetic Symbols when creating; a romanization layout's three or none for a TPS one when
 /// editing), with Cancel and `confirmTitle`: OK when creating a layout (Layout tab), Save when
-/// saving an edit.
+/// saving an edit. Creating also offers `link`, a shared layout link to import instead.
 struct LayoutDetailsSheet: View {
     @Environment(DisplayLanguageStore.self) private var lang
     @Environment(\.dismiss) private var dismiss
@@ -558,6 +558,8 @@ struct LayoutDetailsSheet: View {
     @Binding var use: LayoutUse
     /// The uses offered; one alone hides the picker.
     var uses: [LayoutUse] = LayoutUse.allCases
+    /// A shared layout link field, shown when creating (`CustomLayoutLink`).
+    var link: Binding<String>?
     let confirmTitle: String
     let onConfirm: () -> Void
 
@@ -572,6 +574,11 @@ struct LayoutDetailsSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                }
+                if let link {
+                    TextField(lang.string(.layoutImportLayout), text: link)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
                 }
             }
             .navigationTitle(lang.string(.layoutNameHeader))

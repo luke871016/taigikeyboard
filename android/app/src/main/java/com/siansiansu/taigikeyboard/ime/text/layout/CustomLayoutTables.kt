@@ -99,9 +99,10 @@ class CustomLayoutTables(
 
     /**
      * Glyphs a TPS layout can put on its board: the TPS table's (its `,` is a symbol-page key), then each
-     * key's long-press variants (ㆴ on ㄅ …) in table order; never a digit (digits stay long-press
-     * entries) or a Latin letter. Kept out of [catalog], so a romanization layout never takes one. iOS
-     * `CustomLayout.tpsGlyphs`.
+     * key's long-press variants (ㆴ on ㄅ …) in table order, then the tone-9 mark U+02C6, which the engine reads
+     * (`engine/phonetics/src/tps.rs` `ZHUYIN_TONES`) but the table has no key for; never a digit (digits
+     * stay long-press entries) or a Latin letter. Kept out of [catalog], so a romanization layout never
+     * takes one. iOS `CustomLayout.tpsGlyphs`.
      */
     private val tpsGlyphs: List<String>
 
@@ -215,7 +216,7 @@ class CustomLayoutTables(
         val tpsBoardGlyphs = tpsTable?.labels.orEmpty().filterNot { it in symbolLabels }
         val tpsPopups = tpsTable?.keyPopups.orEmpty()
         val tpsVariants = tpsBoardGlyphs.flatMap { glyph -> tpsPopups[glyph].orEmpty().filter { it.first().code > 0x7F } }
-        tpsGlyphs = (tpsBoardGlyphs + tpsVariants).distinct()
+        tpsGlyphs = (tpsBoardGlyphs + tpsVariants + "\u02C6").distinct()
         tpsGlyphSet = tpsGlyphs.toSet()
     }
 
@@ -240,16 +241,33 @@ class CustomLayoutTables(
     ): Boolean = place is LayoutPlace.Key && isPlaceable(layout, spare) && spare !in layout.keys
 
     /**
-     * Whether a key labelled [label] can sit on [layout]'s board: a TPS layout takes TPS glyphs and
-     * symbol-page keys, a romanization layout any catalog key. iOS `CustomLayout.isPlaceable`.
+     * Whether a key labelled [label] can sit on [layout]'s board: a TPS layout takes TPS glyphs,
+     * symbol-page keys and [CustomLayout.CYCLE_KEY], a romanization layout any catalog key. iOS
+     * `CustomLayout.isPlaceable`.
      */
     private fun isPlaceable(
         layout: CustomLayout,
         label: String,
-    ): Boolean = if (layout.isTps) label in tpsGlyphSet || label in symbolPageLabels else label in catalog
+    ): Boolean =
+        if (layout.isTps) {
+            label in tpsGlyphSet || label in symbolPageLabels || label == CustomLayout.CYCLE_KEY
+        } else {
+            label in catalog
+        }
 
-    /** Spare letters offered in the tray, multi-letter keys included; on a TPS layout, spare TPS glyphs. */
-    fun trayLetters(layout: CustomLayout): List<String> = layout.spares(if (layout.isTps) tpsGlyphs else trayLetters)
+    /** Spare letters offered in the tray, multi-letter keys included; on a TPS layout, spare TPS glyphs, then ↻. */
+    fun trayLetters(layout: CustomLayout): List<String> = layout.spares(if (layout.isTps) tpsGlyphs + CustomLayout.CYCLE_KEY else trayLetters)
+
+    /**
+     * The rings the ↻ key sends (engine `TpsCycle`): each board key but ↻ in reading order, its label then
+     * the long-press list it shows ([callouts]). The engine picks the TPS glyphs out. iOS
+     * `CustomLayout.cycleRings`.
+     */
+    fun cycleRings(layout: CustomLayout): List<List<String>> =
+        layout.keys
+            .filterNotNull()
+            .filter { it != CustomLayout.CYCLE_KEY }
+            .map { label -> listOf(label) + callouts(layout, label) }
 
     /**
      * A TPS layout's long-press group in the tray: the TPS glyphs on the board and the digits (the spare
@@ -294,6 +312,28 @@ class CustomLayoutTables(
         label: String,
         entries: List<String>,
     ): CustomLayout = layout.withCallouts(label, entries, defaultCallouts(layout, label))
+
+    /**
+     * [layout] read from a shared link ([CustomLayoutLink]), cleaned the way the editor would have
+     * stored it: the name without hidden characters (spaces stay) and at most
+     * [CustomLayout.MAX_IMPORTED_NAME_LENGTH] characters; a TPS layout's unused script TL; long-press
+     * lists only for keys on the board, each entry importable ([CustomLayout.isImportableCallout]),
+     * each list normalised by [withCallouts]. [isValid] still decides whether it can be shown.
+     * Mirrors iOS `CustomLayout.imported()`.
+     */
+    fun imported(layout: CustomLayout): CustomLayout {
+        val onBoard = layout.keys.filterNotNullTo(HashSet())
+        val cleaned =
+            layout.copy(
+                name = CustomLayout.importedName(layout.name),
+                script = if (layout.isTps) LayoutScript.TL else layout.script,
+                callouts = emptyMap(),
+            )
+        return layout.callouts
+            .filterKeys { it in onBoard }
+            .entries
+            .fold(cleaned) { result, (label, entries) -> withCallouts(result, label, entries.filter(CustomLayout::isImportableCallout)) }
+    }
 
     /** The tray's symbol group for [layout]: spare symbols for the board, then [calloutSymbols], each once, half-width first. */
     fun traySymbols(layout: CustomLayout): List<String> = halfWidthFirst((layout.spares(traySymbols) + calloutSymbols).distinct())
@@ -495,8 +535,8 @@ class CustomLayoutTables(
         isFullWidthPunctuation: Boolean,
     ): KeyData? =
         catalog[label]?.let { (half, full) -> (if (isFullWidthPunctuation) full else half).deepCopy() }
-            // A TPS variant (ㆴ) has no key of its own in any table: code 0 types its label, as tps.json's glyphs.
-            ?: label.takeIf { it in tpsGlyphSet }?.let { KeyData(0, it) }
+            // A TPS variant (ㆴ) and ↻ have no key of their own in any table: code 0 types the label, as tps.json's glyphs.
+            ?: label.takeIf { it in tpsGlyphSet || it == CustomLayout.CYCLE_KEY }?.let { KeyData(0, it) }
 
     /** Each row's function keys, order ignored — what a reorder must keep. Null when the count is off. */
     private fun functionKeysByRow(

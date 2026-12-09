@@ -142,6 +142,32 @@ final class ComposingManagerTests: XCTestCase {
         XCTAssertTrue(spy.effects.isEmpty)
     }
 
+    // MARK: - tpsCycle
+
+    // trace: ㄅ after the vowel ㄚ folds to the coda ㆴ (engine auto-correct rule 2);
+    // ↻ with ㄅ's ring [ㄅ, ㆴ] wraps ㆴ back to ㄅ, written as typed.
+    func testTpsCycle_turnsAnAutoCorrectedGlyphBack() {
+        manager.tpsKey("ㄚ")
+        manager.tpsKey("ㄅ")
+        XCTAssertEqual(manager.rawInput, "ㄚㆴ")
+        spy.effects.removeAll()
+
+        manager.tpsCycle([["ㄅ", "ㆴ"]])
+
+        XCTAssertEqual(manager.rawInput, "ㄚㄅ")
+        XCTAssertEqual(spy.effects, [
+            .updatePreedit(manager.composingText),
+            .refreshCandidates,
+        ])
+    }
+
+    func testTpsCycle_whileIdle_doesNothing() {
+        manager.tpsCycle([["ㄅ", "ㆴ"]])
+
+        XCTAssertFalse(manager.isComposing)
+        XCTAssertEqual(spy.effects, [])
+    }
+
     // MARK: - appendHyphen
 
     func testAppendHyphen_behavesAsAppendCharacter() {
@@ -257,6 +283,26 @@ final class ComposingManagerTests: XCTestCase {
         XCTAssertTrue(spy.effects.isEmpty)
     }
 
+    /// A space-bar flick while composing (`ActionHandler.commitCompositionForSpaceFlick`): the
+    /// composition is committed as it stands, with no space, and the reset of the mode switch
+    /// that follows (`syncSettings()`) finds nothing left to drop.
+    func testCommitComposition_thenModeSwitchReset_keepsTheTextWithNoSpace() {
+        manager.startComposing(with: "tai")
+        let derived = manager.composingText
+        spy.effects.removeAll()
+
+        manager.commitComposition()
+        manager.reset()
+
+        XCTAssertFalse(manager.isComposing)
+        XCTAssertEqual(spy.effects, [
+            .commitTextReplacingPreedit(derived),
+            .clearCandidates,
+            .resetCandidateContext,
+        ])
+        XCTAssertFalse(derived.hasSuffix(" "))
+    }
+
     // MARK: - commitPreeditThenInsertExternal (emoji / clipboard path)
 
     // INVARIANT_COMPOSING_EXTERNAL_INSERT_COMMITS_PREEDIT_ATOMICALLY (behavioral-invariants.md §13)
@@ -317,8 +363,9 @@ final class ComposingManagerTests: XCTestCase {
         XCTAssertEqual(manager.rawInput, "")
         XCTAssertEqual(manager.composingText, "")
         // Under Continuous, reset exits to Idle with the composing clear pair
-        // (matches engine/composing/tests/
-        // continuous_phase.rs::reset_under_continuous_emits_nextword_clear_in_addition_to_composing_pair).
+        // (engine `composing/tests/continuous_phase.rs`
+        // `reset_under_continuous_emits_the_abort_trio`; the third effect is the
+        // next-word clear, which does not reach the delegate).
         // The clear-not-commit invariant below is unaffected.
         XCTAssertEqual(spy.effects, [
             .clearPreeditWithoutCommit,
@@ -333,7 +380,7 @@ final class ComposingManagerTests: XCTestCase {
     }
 
     /// INVARIANT_composing_reset_when_idle_is_noop — also pinned at the pure
-    /// engine layer in `ComposingStateTests.testReset_whenIdle_emitsEmptyEffects`.
+    /// engine layer in `engine/composing/tests/invariants.rs` `invariant_reset_idle_is_noop`.
     func testReset_whenIdle_emitsNoEffects() {
         manager.reset()
 

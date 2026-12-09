@@ -1,6 +1,6 @@
 // Pins the pure key rules ActionHandler shares with Android TextInputKeyHandler.kt:
-// the action-field Return, single-shot Shift consumption and which keys keep
-// the auto-space arm.
+// the action-field Return, single-shot Shift consumption, which keys keep
+// the auto-space arm, and first-idle-Space swallowing.
 
 import KeyboardKit
 @testable import TaigiKeyboard
@@ -32,12 +32,13 @@ final class ActionHandlerKeyRulesTests: XCTestCase {
         }
     }
 
-    func testKeepsAutoSpaceArm_shiftAndPageKeysOnly() {
-        // trace: `keepsAutoSpaceArm` — `.shift` and every `.keyboardType`
+    func testKeepsAutoSpaceArm_shiftPageKeysAndCycleKeyOnly() {
+        // trace: `keepsAutoSpaceArm` — `.shift`, every `.keyboardType` and the TPS ↻ key
         // write nothing; a character, space or backspace writes the document.
         let keeps: [KeyboardAction] = [
             .shift(.lowercased), .keyboardType(.numeric),
             .keyboardType(.symbolic), .keyboardType(.alphabetic), .keyboardType(.emojis),
+            .character(CustomLayout.cycleKey),
         ]
         for action in keeps {
             XCTAssertTrue(ActionHandler.keepsAutoSpaceArm(action), "\(action)")
@@ -46,5 +47,19 @@ final class ActionHandlerKeyRulesTests: XCTestCase {
         for action in writes {
             XCTAssertFalse(ActionHandler.keepsAutoSpaceArm(action), "\(action)")
         }
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    func testINVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE_requiresArmNoSelectionAndSpace() {
+        XCTAssertTrue(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: "guá "))
+        XCTAssertTrue(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: " "))
+
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: false, hasSelection: false, textBeforeCaret: "guá "))
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: true, textBeforeCaret: "guá "))
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: nil))
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: ""))
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: "guá"))
+        // Combining mark on a space is one grapheme cluster, not a plain space.
+        XCTAssertFalse(ActionHandler.shouldSwallowIdleSpace(isAutoSpaceSwapArmed: true, hasSelection: false, textBeforeCaret: " \u{0301}"))
     }
 }

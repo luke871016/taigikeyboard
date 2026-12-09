@@ -69,7 +69,11 @@ impl SettingChoice for CandidateLayout {
 /// The Linux candidate window's color theme. Order is the Appearance picker:
 /// the shipped default, the six built-in palettes (the mobile theme names),
 /// then custom. A built-in theme owns the four colors; custom reads the four
-/// color keys.
+/// color keys. macOS reads the same key with its own value set
+/// (`CandidateAppearance.swift` `CandidateColorTheme`): `default` (the native
+/// window rather than this one's four colors) and `custom` share these
+/// spellings; the six palettes are not offered there, and the highlight
+/// takes the system accent — a named divergence (`macos-roadmap.md` D11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CandidateColorTheme {
     Default,
@@ -92,7 +96,8 @@ pub struct CandidateSwatch {
     pub selected_background: &'static str,
 }
 
-/// The four colors the candidate window paints, as `0xRRGGBB`.
+/// The four colors the candidate window paints, as `0xRRGGBB`. macOS keeps a
+/// Swift twin: `CandidateAppearance.swift` `CandidateColors`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CandidateColors {
     pub text: u32,
@@ -229,9 +234,9 @@ impl SettingChoice for KeyboardLayout {
 }
 
 /// Light / dark / follow the system. Stored under the name it had when only
-/// the candidate window read it (`candidateAppearanceMode`), like macOS.
-/// Order = the Appearance pane's thumbnail row: light, dark, auto
-/// (`AppearanceSettingsView.swift`'s appearance picker).
+/// the candidate window read it (`candidateAppearanceMode`). macOS retired
+/// it (2026-12-03): its windows follow the system's appearance, as HIG asks.
+/// Order: light, dark, auto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AppearanceMode {
     Light,
@@ -240,8 +245,7 @@ pub enum AppearanceMode {
 }
 
 impl AppearanceMode {
-    /// The thumbnail caption's i18n key: `Auto` shares the display-language picker's "automatic" word.
-    /// macOS keeps a Swift twin: `AppearanceMode.swift` `labelKey`.
+    /// The option's i18n key: `Auto` shares the display-language picker's "automatic" word.
     pub fn label_key(self) -> crate::strings::StringKey {
         use crate::strings::StringKey;
         match self {
@@ -267,8 +271,9 @@ impl SettingChoice for AppearanceMode {
 /// How big the candidate window renders — one knob for the whole window: the
 /// text, the gaps and the air around them all scale off the candidate font
 /// size (USER 2026-09-23, which merged the separate text-size and window-size
-/// pickers and made the default a step smaller). macOS keeps a Swift twin:
-/// `CandidateMetrics.swift` `CandidateSizeChoice`.
+/// pickers and made the default a step smaller). macOS retired it for
+/// `hanjiFontSize` / `romanFontSize` (2026-11-30); its Swift twin
+/// `CandidateMetrics.swift` `CandidateSizeChoice` only carries a stored step over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CandidateSizeChoice {
     ExtraSmall,
@@ -293,8 +298,8 @@ impl CandidateSizeChoice {
 
     /// Candidate font size in points.
     /// CROSS-PLATFORM INVARIANT — the ladder is 13 / 15 / 17 / 20 / 23 pt on every
-    /// desktop. macOS keeps a Swift twin: `macos/.../Candidates/CandidateMetrics.swift`
-    /// `CandidateSizeChoice.candidateFontSize`.
+    /// desktop that offers it. macOS reads it only to migrate a stored step:
+    /// `macos/.../Candidates/CandidateMetrics.swift` `CandidateSizeChoice.candidateFontSize`.
     pub fn font_size(self) -> f32 {
         match self {
             Self::ExtraSmall => 13.0,
@@ -344,7 +349,7 @@ impl SettingChoice for CandidateSizeChoice {
 /// Which typeface the candidate window draws in. The stored spelling is iOS's
 /// (`fontType`); the DEFAULT is the desktop's own — a fresh install draws in
 /// the system font (USER 2026-08-23) where iOS starts on Open Huninn.
-/// The roster is the one the four platforms share; the files themselves ship
+/// The roster is the one every platform shares; the files themselves ship
 /// from the repo-root `assets/fonts/font/`. macOS keeps a Swift twin:
 /// `macos/.../Candidates/CandidateFontChoice.swift` `CandidateFontChoice`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -408,7 +413,7 @@ pub struct InstalledFontId(pub u32);
 /// Which typeface the candidate window is set in: one of the bundled roster,
 /// one the user added, or a family the OS has installed.
 ///
-/// `CandidateFontChoice` is the roster the four platforms share and stays
+/// `CandidateFontChoice` is the roster every platform shares and stays
 /// exactly that; this is the desktop's extension of it. Two different custom
 /// typefaces have to be two different values, or the second would draw in the
 /// first's cached text format and measured widths. macOS keeps a Swift twin:

@@ -3,6 +3,7 @@ package com.siansiansu.taigikeyboard.ime.text.keyboard
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import com.siansiansu.taigikeyboard.ime.text.key.KeyCode
+import com.siansiansu.taigikeyboard.ime.text.layout.CustomLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -158,7 +159,6 @@ class TextInputKeyHandlerTest {
     // INVARIANT_NEXTWORD_LOOKUP_KEY_LAST_GRAPHEME — the next-word bundled
     // lookup key and the backspace re-predict key. 𣍐 (U+2334D) is a UTF-16
     // surrogate pair; `String.last()` used to return its low half alone.
-    // Mirrors iOS `NextWordRepositoryTests` (Swift `String.last`).
     @Test
     fun `INVARIANT nextword lookup key keeps a supplementary Hanji whole`() {
         assertEquals("𣍐", lastGrapheme("𣍐"))
@@ -268,9 +268,9 @@ class TextInputKeyHandlerTest {
     }
 
     @Test
-    fun `keepsAutoSpaceArm is true for shift and the page keys only`() {
-        // trace: `keepsAutoSpaceArm` — shift, the six VIEW_* page switches and
-        // the emoji-page switches write nothing; VIEW_NUMERIC_ADVANCED can write
+    fun `keepsAutoSpaceArm is true for shift the page keys and the cycle key only`() {
+        // trace: `keepsAutoSpaceArm` — shift, the six VIEW_* page switches, the
+        // emoji-page switches and the TPS ↻ key write nothing; VIEW_NUMERIC_ADVANCED can write
         // `、`, and delete / enter / a character write the document.
         val keeps =
             listOf(
@@ -285,7 +285,25 @@ class TextInputKeyHandlerTest {
                 KeyCode.SWITCH_TO_TEXT_CONTEXT,
             )
         for (code in keeps) assertTrue("$code", keepsAutoSpaceArm(code))
+        // The TPS ↻ key (code 0, as every TPS glyph) edits only the composition.
+        assertTrue(keepsAutoSpaceArm(0, CustomLayout.CYCLE_KEY))
+        assertFalse(keepsAutoSpaceArm(0, "ㄅ"))
         val writes = listOf(KeyCode.VIEW_NUMERIC_ADVANCED, KeyCode.DELETE, KeyCode.ENTER, KeyCode.VIEW_CLIPBOARD, '?'.code)
         for (code in writes) assertFalse("$code", keepsAutoSpaceArm(code))
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE (behavioral-invariants.md §23)
+    @Test
+    fun `INVARIANT_AUTO_SPACE_SWALLOW_FIRST_IDLE_SPACE requires arm, collapsed caret, and space before caret`() {
+        assertTrue(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = "guá "))
+        assertTrue(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = " "))
+
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = false, hasSelection = false, textBeforeCaret = "guá "))
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = true, textBeforeCaret = "guá "))
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = null))
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = ""))
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = "guá"))
+        // getTextBeforeCursor(1, 0) returns one UTF-16 code unit; a trailing combining mark is not a space.
+        assertFalse(shouldSwallowIdleSpace(isAutoSpaceSwapArmed = true, hasSelection = false, textBeforeCaret = "\u0301"))
     }
 }

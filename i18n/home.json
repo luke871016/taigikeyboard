@@ -322,6 +322,25 @@
         "ja": "齒盤について"
       }
     },
+    "contributors": {
+      "comment": "Contributors page title and the mobile Home row (below About the Keyboard) that opens it: a grid of GitHub contributor avatars, each opening that person's GitHub profile.",
+      "scope": {
+        "platforms": [
+          "android",
+          "ios"
+        ],
+        "surfaces": [
+          "host"
+        ]
+      },
+      "values": {
+        "hanji": "貢獻者",
+        "tailo": "Kòng-hiàn-tsiá",
+        "poj": "Kòng-hiàn-chiá",
+        "en": "Contributors",
+        "ja": "コントリビューター"
+      }
+    },
     "aboutIntroProject": {
       "comment": "About page (all platforms), first line: what the project is. Two short paragraphs in all (USER 2026-09-20: \"the description text is too much and too long\"). Hanji authored by the USER 2026-09-20 (revised same day: paid-features + education-groups lines); tailo / poj generated 2026-09-20.",
       "scope": {
@@ -433,7 +452,7 @@
       }
     },
     "discordCommunity": {
-      "comment": "Home: last row of the Other (FAQ) section, beside the Discord logo: opens the Discord server for a question the FAQ does not answer. Matches the issue chooser's Discord entry (問題討論).",
+      "comment": "Home: last row of the Other (FAQ) section, with the external-link icon like Privacy Policy: opens the Discord server (暗光鳥台語社) for a question the FAQ does not answer. The server name stays in Hanji for en / ja; only the verb is translated.",
       "scope": {
         "platforms": [
           "android",
@@ -444,11 +463,11 @@
         ]
       },
       "values": {
-        "hanji": "問題討論",
-        "tailo": "Būn-tê thó-lūn",
-        "poj": "Būn-tê thó-lūn",
-        "en": "Questions & Discussion",
-        "ja": "質問・ディスカッション"
+        "hanji": "加入暗光鳥台語社",
+        "tailo": "Ka-ji̍p Àm-kong-tsiáu Tâi-gí-siā",
+        "poj": "Ka-ji̍p Àm-kong-chiáu Tâi-gí-siā",
+        "en": "Join 暗光鳥台語社",
+        "ja": "暗光鳥台語社に参加"
       }
     },
     "facebookLink": {

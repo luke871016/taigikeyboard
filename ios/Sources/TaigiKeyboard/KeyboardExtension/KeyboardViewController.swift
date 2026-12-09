@@ -54,6 +54,29 @@ class KeyboardViewController: KeyboardInputViewController, ComposingDelegate {
     /// `syncSettings()` (the in-keyboard picker already goes through it).
     var lastCandidateDisplayMode: CandidateDisplayMode?
 
+    /// Space-bar flick (English ↔ the Taigi mode used last): where the space bar is, written by
+    /// the keyboard view, and the touch watcher, which exists only while the setting is on
+    /// (`KeyboardViewController+SpaceFlick.swift`).
+    let spaceFlickSurface = SpaceFlickSurface()
+    var spaceFlick: SpaceFlickController?
+
+    /// Split state the current layout was built with. The split is baked into the layout;
+    /// `refreshSplitKeyboardIfNeeded()` re-renders when it changes
+    /// (`KeyboardViewController+SplitKeyboard.swift`).
+    var lastSplitKeyboardState: SplitKeyboardTrigger.State = .whole
+
+    /// A split forced from the callout on a screen that does not split by itself. Kept in memory
+    /// only, for the screen size it was made on (`SplitKeyboardTrigger.ManualSplit`).
+    var manualSplitKeyboard: SplitKeyboardTrigger.ManualSplit?
+
+    /// Size and orientation the keyboard was last laid out for; `nil` after cleanup, so a
+    /// re-shown controller lays out again (`KeyboardViewController+Geometry.swift`).
+    var lastKeyboardGeometry: KeyboardGeometry?
+
+    /// Set while `relayoutKeyboardIfGeometryChanged()` forces a layout pass, so the
+    /// `viewDidLayoutSubviews()` that pass triggers does not start another one.
+    var isRelayingOutKeyboard = false
+
     /// Identity of the most recent `UITextInput` seen by `textWillChange`.
     /// Pointer-equality detects field switches without touching the iOS 26
     /// SDK's broken `documentIdentifier` UUID bridge.
@@ -116,6 +139,17 @@ class KeyboardViewController: KeyboardInputViewController, ComposingDelegate {
         FontRegistration.registerFontsIfNeeded()
 
         setupServices()
+        setupKeyboardSession()
+        observeKeyboardGeometryTraits()
+    }
+
+    /// The setup `performCleanup()` undoes: ActionHandler + autocomplete service, the settings
+    /// observer and the keyboard-case guard (the emoji service is rebuilt lazily). Runs from
+    /// `viewDidLoad` and again from `viewWillAppear` when a cleaned-up controller is re-shown.
+    /// The space-bar flick watcher, also torn down by cleanup, is not rebuilt here: it comes
+    /// back through `viewDidAppear` → `syncSettings()` → `refreshSpaceFlickIfNeeded()`.
+    func setupKeyboardSession() {
+        setupCoreServices()
 
         // Observe settings changes (live sync from main app)
         setupSettingsObserver()
@@ -125,6 +159,14 @@ class KeyboardViewController: KeyboardInputViewController, ComposingDelegate {
     }
 
     override func viewWillAppear(_ animated: Bool) {
+        // iOS can re-show the SAME controller after `viewWillDisappear` cleaned it up (a
+        // rotation on a foldable's inner screen does). Rebuild the session before super, whose
+        // `viewWillSetupKeyboardView()` would otherwise find no ActionHandler and install an
+        // empty keyboard view until the host app restarts.
+        if isCleanedUp {
+            isCleanedUp = false
+            setupKeyboardSession()
+        }
         // Before KeyboardKit syncs its context, so the first frame already renders in the
         // theme's forced appearance.
         applyForcedInterfaceStyle()
@@ -172,7 +214,14 @@ class KeyboardViewController: KeyboardInputViewController, ComposingDelegate {
         composingManager: ComposingManager,
     ) -> some View {
         let layoutService = CustomLayoutService()
-        let layout = layoutService.keyboardLayout(for: state.keyboardContext)
+        // Read live, not from the last refresh: a one-handed pick re-renders through the context
+        // before its settings sync arrives, and must not dock a split layout.
+        let split = resolveSplitKeyboardState()
+        lastSplitKeyboardState = split
+        let layout = layoutService.keyboardLayout(
+            for: state.keyboardContext,
+            splitGapFraction: split.geometry?.gapFraction,
+        )
 
         return TaigiKeyboardView(
             settings: keyboardSettings,
@@ -198,12 +247,30 @@ class KeyboardViewController: KeyboardInputViewController, ComposingDelegate {
                 // rows (§44), so the open list is fetched again, not repainted.
                 performAutocomplete()
             },
+            spaceFlickSurface: spaceFlickSurface,
+            isSplitEligible: split.isEligible,
+            canOfferSplit: split.canOfferSplit,
+            isSplit: split.geometry != nil,
+            onToggleSplitKeyboard: { [unowned self] in
+                toggleSplitKeyboard()
+            },
         )
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         performCleanup()
+    }
+
+    // MARK: - Size Changes
+
+    /// Fold / unfold and rotation resize the keyboard; the split keyboard follows the new width.
+    /// UIKit's rotation transition callback is skipped on some foldable inner-screen rotations,
+    /// so every layout pass also checks the geometry (`KeyboardViewController+Geometry.swift`).
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        refreshSplitKeyboardIfNeeded()
+        relayoutKeyboardIfGeometryChanged()
     }
 
     // MARK: - Autocomplete

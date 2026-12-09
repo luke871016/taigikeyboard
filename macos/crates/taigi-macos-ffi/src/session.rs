@@ -15,8 +15,8 @@
 //! with each request (`PanelState`) and is read, never kept.
 
 use taigi_desktop_core::composing::{
-    insert_symbol, perform_intent, represent_list_following, CandidateSource,
-    ComposingEffectExecutor, ComposingManager, ContextToken, IntentSurface,
+    insert_symbol, perform_intent, represent_list_following, spaces_candidate_commits,
+    CandidateSource, ComposingEffectExecutor, ComposingManager, ContextToken, IntentSurface,
 };
 use taigi_desktop_core::engine::Effect as EngineEffect;
 use taigi_desktop_core::keys::{
@@ -100,6 +100,7 @@ impl Session {
                 // which `perform_intent` runs first: the `Commit` itself then
                 // finds nothing left). Keyless, as on Windows and Linux.
                 if manager.is_left_by_mode_change(settings.choice(&keys::INPUT_MODE)) {
+                    surface.disarm_all_swaps();
                     let no_key = KeyEventSnapshot::default();
                     perform_intent(
                         &ComposingKeyIntent::Commit,
@@ -110,10 +111,14 @@ impl Session {
                         surface,
                     );
                 }
+                let spacing_on = spaces_candidate_commits(&settings);
+                surface.set_composing_swallow(
+                    manager.is_composing() && panel.swap_available && spacing_on,
+                );
                 let key = key_translation::snapshot(event);
                 let intent = ComposingKeyIntent::intent(
                     &key,
-                    manager.is_composing(),
+                    manager.composing_state(),
                     !candidates.is_empty(),
                     &bindings,
                     DESKTOP_PLATFORM,
@@ -179,6 +184,10 @@ impl Session {
             panel,
             |manager, candidates, surface| {
                 let settings = runtime.settings.current();
+                let spacing_on = spaces_candidate_commits(&settings);
+                surface.set_composing_swallow(
+                    manager.is_composing() && panel.swap_available && spacing_on,
+                );
                 let intent = ComposingKeyIntent::commit_first(
                     has_highlight,
                     settings.choice(&keys::INPUT_MODE),
@@ -235,6 +244,10 @@ impl Session {
                 else {
                     return false;
                 };
+                let spacing_on = spaces_candidate_commits(&settings);
+                surface.set_composing_swallow(
+                    manager.is_composing() && panel.swap_available && spacing_on,
+                );
                 // No key: the click names its glyph, and `perform_intent`
                 // commits a composition a switch across TPS left behind
                 // before it types.
@@ -358,11 +371,13 @@ impl SessionReply {
 }
 
 fn owner_reply(handled: bool, effects: Vec<Effect>, manager: &ComposingManager) -> SessionReply {
+    let is_composing = manager.is_composing();
     SessionReply {
         ignored: false,
         handled,
         effects,
-        is_composing: manager.is_composing(),
+        is_composing,
+        composition_opens_with_hyphen: is_composing && manager.composition_opens_with_hyphen(),
     }
 }
 
@@ -371,6 +386,8 @@ fn owner_reply(handled: bool, effects: Vec<Effect>, manager: &ComposingManager) 
 pub(crate) struct RecordingSurface<'a> {
     panel: &'a PanelState,
     effects: Vec<Effect>,
+    allow_composing_swallow: bool,
+    allow_idle_swap: bool,
 }
 
 impl<'a> RecordingSurface<'a> {
@@ -378,7 +395,18 @@ impl<'a> RecordingSurface<'a> {
         Self {
             panel,
             effects: Vec::new(),
+            allow_composing_swallow: false,
+            allow_idle_swap: true,
         }
+    }
+
+    pub(crate) fn set_composing_swallow(&mut self, allow: bool) {
+        self.allow_composing_swallow = allow;
+    }
+
+    pub(crate) fn disarm_all_swaps(&mut self) {
+        self.allow_composing_swallow = false;
+        self.allow_idle_swap = false;
     }
 
     fn record(&mut self, effect: effect::Effect) {
@@ -453,6 +481,21 @@ impl ComposingEffectExecutor for RecordingSurface<'_> {
             | EngineEffect::NextWordDecided => {}
         }
     }
+
+    fn commit_swallowing_preceding_space(&mut self, text: &str) {
+        if self.allow_composing_swallow {
+            self.record(effect::Effect::ClearMarkedText(proto::ClearMarkedText {}));
+            self.record(effect::Effect::SwapPrecedingSpace(
+                proto::SwapPrecedingSpace {
+                    replacement: text.to_owned(),
+                },
+            ));
+        } else {
+            self.record(effect::Effect::InsertText(proto::InsertText {
+                text: text.to_owned(),
+            }));
+        }
+    }
 }
 
 impl IntentSurface for RecordingSurface<'_> {
@@ -462,10 +505,16 @@ impl IntentSurface for RecordingSurface<'_> {
         }));
     }
 
+    /// Swift verified the arm, caret, and preceding space before the call
+    /// (`swap_available`); swallowing emits no effect and leaves the arm spent.
+    fn swallow_preceding_space(&mut self) -> bool {
+        self.allow_idle_swap && self.panel.swap_available
+    }
+
     /// Swift made the client checks before the call (`swap_available`);
     /// it keeps the replacement range and the re-arm arithmetic.
     fn swap_preceding_space(&mut self, replacement: &str) -> bool {
-        if !self.panel.swap_available {
+        if !self.allow_idle_swap || !self.panel.swap_available {
             return false;
         }
         self.record(effect::Effect::SwapPrecedingSpace(
@@ -478,6 +527,10 @@ impl IntentSurface for RecordingSurface<'_> {
 
     fn arm_swap(&mut self) {
         self.record(effect::Effect::ArmSwap(proto::ArmSwap {}));
+    }
+
+    fn disarm_composing_swallow(&mut self) {
+        self.allow_composing_swallow = false;
     }
 
     /// IMKit's `insertText` reports no failure (roadmap D3).
@@ -577,6 +630,7 @@ mod tests {
     // The rest of NSEvent.SpecialKey (`key_translation.rs`).
     const CARRIAGE_RETURN: u32 = 0xD;
     const LEFT_ARROW: u32 = 0xF702;
+    const RIGHT_ARROW: u32 = 0xF703;
 
     fn typed(characters: &str) -> KeyEvent {
         chord(characters, 0, None)
@@ -815,6 +869,7 @@ mod tests {
             };
             recorded(&panel, |surface| {
                 surface.insert_external("，");
+                assert_eq!(surface.swallow_preceding_space(), available);
                 let swapped = surface.swap_preceding_space("? ");
                 surface.arm_swap();
                 surface.list_closed();
@@ -1097,6 +1152,52 @@ mod tests {
         let plain = typist.key(typed("1"), no_list());
         assert!(!plain.handled && !plain.ignored);
         assert_eq!(effects(&plain), vec![]);
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    #[test]
+    fn leading_hyphen_compositions_advertise_flag_and_swallow_when_panel_arms() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, auto_space());
+
+        // Plain word does not advertise `composition_opens_with_hyphen`.
+        let h = typist.key(typed("h"), no_list());
+        assert!(h.is_composing && !h.composition_opens_with_hyphen);
+        assert!(!typist.cancel().composition_opens_with_hyphen);
+
+        // Leading hyphen composition advertises `composition_opens_with_hyphen`.
+        for ch in ["-", "-", "a", "h"] {
+            let reply = typist.key(typed(ch), no_list());
+            assert!(reply.is_composing);
+            assert!(reply.composition_opens_with_hyphen, "{ch}");
+        }
+        let swappable = PanelState {
+            swap_available: true,
+            ..no_list()
+        };
+        let commit_reply = typist.key(chord("\r", SHIFT, Some(CARRIAGE_RETURN)), swappable.clone());
+        assert!(!commit_reply.is_composing);
+        assert!(!commit_reply.composition_opens_with_hyphen);
+        assert_eq!(
+            effects(&commit_reply),
+            vec![
+                cleared(),
+                effect::Effect::SwapPrecedingSpace(proto::SwapPrecedingSpace {
+                    replacement: "--ah".to_owned(),
+                }),
+                closed(),
+                insert(" "),
+                arm(),
+            ]
+        );
+
+        // Lifecycle `commit_composition` never swallows even if `swap_available` is set.
+        typist.type_text("-a");
+        let lifecycle = typist.serve(Request::CommitComposition(CommitCompositionRequest {
+            token: typist.token,
+            panel: Some(swappable),
+        }));
+        assert_eq!(effects(&lifecycle), vec![insert("-a")]);
     }
 
     /// ⌥← steps the caret; the list is not refetched. AppKit's `.function`
@@ -1522,6 +1623,29 @@ mod tests {
         let shift_enter = typist.key(chord("\r", SHIFT, Some(CARRIAGE_RETURN)), no_list());
         assert!(shift_enter.handled && !shift_enter.is_composing);
         assert_eq!(effects(&shift_enter).first(), Some(&insert("ㄍㄚˋ")));
+    }
+
+    #[test]
+    fn under_tps_hyphen_only_commits_and_passes_arrows_while_non_hyphen_steps_caret() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, vec![text("inputMode", "tps")]);
+        let right = chord("\u{F703}", FUNCTION | NUMERIC_PAD, Some(RIGHT_ARROW));
+        let left = chord("\u{F702}", FUNCTION | NUMERIC_PAD, Some(LEFT_ARROW));
+
+        // `=` (`-`) followed by RightArrow commits `"-"` and hands the arrow to the host.
+        let hyphen = typist.key(typed("="), no_list());
+        assert!(hyphen.handled && hyphen.is_composing);
+        let passed = typist.key(right, no_list());
+        assert!(!passed.handled && !passed.is_composing);
+        assert_eq!(effects(&passed), vec![insert("-"), closed()]);
+
+        // `=` `=` `8` (`--ㄚ`) is no longer hyphen-only, so LeftArrow steps the caret.
+        typist.key(typed("="), no_list());
+        typist.key(typed("="), no_list());
+        typist.key(typed("8"), no_list());
+        let stepped = typist.key(left, no_list());
+        assert!(stepped.handled && stepped.is_composing);
+        assert_eq!(effects(&stepped), vec![marked("--ㄚ", 2)]);
     }
 
     /// INVARIANT_TPS_PREEDIT_HANJI_CONVERSION (§59): a TPS list is the word

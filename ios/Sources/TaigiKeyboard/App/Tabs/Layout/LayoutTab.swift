@@ -7,7 +7,8 @@ import SwiftUI
 /// opens `LayoutEditorView`), Universal (layouts
 /// with one key table for both scripts), Tâi-lô and Pe̍h-ōe-jī (the layouts whose POJ keys
 /// differ, once per script), and Phonetic Symbols. A Tâi-lô / Pe̍h-ōe-jī card applies its layout
-/// and switches the input mode to that script.
+/// and switches the input mode to that script. A custom card's menu shares its link
+/// (`CustomLayoutLink`); a link pasted into the create sheet adds the layout it carries.
 struct LayoutTab: View {
     @Environment(DisplayLanguageStore.self) private var lang
 
@@ -25,10 +26,17 @@ struct LayoutTab: View {
     private var layoutRevision = SharedSettings.layoutRevisionKey.defaultValue
 
     @State private var customLayouts: [CustomLayout] = []
+    /// Each saved layout's share link, built once per store change rather than per render.
+    @State private var shareLinks: [UUID: String] = [:]
     @State private var editorRoute: LayoutEditorRoute?
     @State private var showsCreateSheet = false
     @State private var newName = ""
     @State private var newUse = LayoutUse.universal
+    /// A shared layout link pasted into the create sheet; when set, OK imports it instead of creating.
+    @State private var newLink = ""
+    @State private var showsImportError = false
+    /// A failed import waits for the create sheet to close before its alert shows.
+    @State private var importFailed = false
 
     var body: some View {
         let activeCustomLayoutId = CustomLayout.active(
@@ -41,10 +49,11 @@ struct LayoutTab: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: GalleryCardMetrics.shelfSpacing) {
                     GalleryShelf(title: lang.string(.layoutCustomLayoutsSection)) {
-                        if customLayouts.count < UserLayoutStore.maxLayouts {
+                        if canAddLayout {
                             GalleryCreateCard(title: lang.string(.layoutCreateNewLayout)) {
                                 newName = ""
                                 newUse = LayoutEditorView.newDraft().use
+                                newLink = ""
                                 showsCreateSheet = true
                             }
                         }
@@ -81,13 +90,26 @@ struct LayoutTab: View {
                 case let .edit(layout): LayoutEditorView(editing: layout)
                 }
             }
-            .sheet(isPresented: $showsCreateSheet) {
-                LayoutDetailsSheet(name: $newName, use: $newUse, confirmTitle: lang.string(.commonOk)) {
-                    let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+            .sheet(isPresented: $showsCreateSheet, onDismiss: {
+                showsImportError = importFailed
+                importFailed = false
+            }) {
+                LayoutDetailsSheet(name: $newName, use: $newUse, link: $newLink, confirmTitle: lang.string(.commonOk)) {
                     showsCreateSheet = false
-                    editorRoute = .create(name: trimmed.isEmpty ? lang.string(.layoutEditorTitleNew) : trimmed, use: newUse)
+                    let link = newLink.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if link.isEmpty {
+                        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                        editorRoute = .create(name: trimmed.isEmpty ? lang.string(.layoutEditorTitleNew) : trimmed, use: newUse)
+                    } else {
+                        importFailed = !importLayout(from: link)
+                    }
                 }
                 .environment(lang)
+            }
+            .alert(lang.string(.commonError), isPresented: $showsImportError) {
+                Button(lang.string(.commonOk)) {}
+            } message: {
+                Text(lang.string(.commonImportFailed))
             }
             // Every store write bumps layoutRevision; onAppear covers popping back from the editor.
             .onAppear(perform: reloadCustomLayouts)
@@ -102,8 +124,13 @@ struct LayoutTab: View {
             GalleryCardMenu(title: layout.name) {
                 Button(lang.string(.themeCardMenuApply)) { apply(layout) }
                 Button(lang.string(.commonEdit)) { editorRoute = .edit(layout) }
-                // A new layout, so hidden at the cap like the create card.
-                if customLayouts.count < UserLayoutStore.maxLayouts {
+                if let link = shareLinks[layout.id] {
+                    // Text only, like the menu's other items (ui-style-guide § External links exception).
+                    ShareLink(item: link) {
+                        Text(lang.string(.layoutShare))
+                    }
+                }
+                if canAddLayout {
                     Button(lang.string(.commonDuplicate)) {
                         SharedSettings.shared.duplicateCustomLayout(layout, named: lang.resolver.commonDuplicateName(name: layout.name))
                     }
@@ -113,6 +140,20 @@ struct LayoutTab: View {
                 }
             }
         }
+    }
+
+    /// Saves the layout `link` carries under its own name and use; false when the link holds no
+    /// layout the keyboard can show, or the save fails.
+    private func importLayout(from link: String) -> Bool {
+        guard var layout = CustomLayoutLink.layout(from: link) else { return false }
+        let trimmed = layout.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        layout.name = trimmed.isEmpty ? lang.string(.layoutEditorTitleNew) : trimmed
+        return SharedSettings.shared.importCustomLayout(layout)
+    }
+
+    /// Below the cap, a new layout fits: the create card and Duplicate show.
+    private var canAddLayout: Bool {
+        customLayouts.count < UserLayoutStore.maxLayouts
     }
 
     private func select(_ choice: LayoutChoice) {
@@ -129,6 +170,9 @@ struct LayoutTab: View {
 
     private func reloadCustomLayouts() {
         customLayouts = SharedSettings.shared.loadCustomLayouts()
+        shareLinks = Dictionary(uniqueKeysWithValues: customLayouts.compactMap { layout in
+            CustomLayoutLink.text(for: layout).map { (layout.id, $0) }
+        })
     }
 }
 

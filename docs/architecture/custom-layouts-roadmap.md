@@ -1,8 +1,8 @@
 # Custom Layouts — Roadmap
 
-> **Type**: Design record (phases 1–6 done)
-> **Keywords**: `custom layout`, `layout editor`, `romanization keyboard`, `Layout tab`
-> **Status**: Phases 1–4 and follow-up fixes #511 / #513 / #514 merged; device dogfood passed 2026-10-18. TPS layouts (phases 5–6, maintainer 2026-11-27) merged; device dogfood pending
+> **Type**: Design record (phases 1–6 done) + live roadmap (phases 7–10, sharing)
+> **Keywords**: `custom layout`, `layout editor`, `romanization keyboard`, `Layout tab`, `layout sharing`
+> **Status**: Phases 1–4 and follow-up fixes #511 / #513 / #514 merged; device dogfood passed 2026-10-18. TPS layouts (phases 5–6, maintainer 2026-11-27) merged; device dogfood pending. Sharing (phases 7–8, maintainer 2026-12-01) merged, device check pending; website phases 9–10 dropped (maintainer 2026-12-02)
 
 ---
 
@@ -24,7 +24,8 @@ Decisions (maintainer, 2026-10-14):
 - **Starting point** — chips at the top of the editor pick the base: PhahTaigi / Lohankha / MOE Layout 1 / MOE Layout 2 (existing names). Switching the base restarts the draft from it.
 - **Where it shows** — the Layout tab shelf and the in-keyboard layout picker.
 - **Platforms** — iOS (phase 1), then Android (phase 2).
-- **TPS layouts** (maintainer, 2026-11-27; supersedes "Custom TPS layouts" under Deliberately not adopted) — the Phonetic Symbols table is a base too: its own selection slot, a fourth use (Phonetic Symbols) in the create dialog, a tray of TPS glyphs (the 16 long-press variants included) and symbols with no Latin letters or digits, and row-1 digit long-presses that follow their key. See § TPS layouts.
+- **TPS layouts** (maintainer, 2026-11-27; supersedes "Custom TPS layouts" under Deliberately not adopted) — the Phonetic Symbols table is a base too: its own selection slot, a fourth use (Phonetic Symbols) in the create dialog, a tray of TPS glyphs (the 16 long-press variants included, then the tone-9 mark ˆ) and symbols with no Latin letters or digits, and row-1 digit long-presses that follow their key. See § TPS layouts.
+- **Sharing** (maintainer, 2026-12-01; supersedes "Layout export / sharing" under Deliberately not adopted) — a card's Share hands out a link that carries the layout itself; the app imports a pasted link; no website page or gallery (maintainer, 2026-12-02). See § Sharing.
 
 ## Model (grounded in code)
 
@@ -48,6 +49,7 @@ CustomLayout { id: UUID, name, base: KeyboardLayoutType, script: tl|poj,
 - **Selection** — `tpsCustomLayoutId` beside `selectedCustomLayoutId`; the active layout reads the TPS slot while the layout is TPS. Applying a TPS layout saves the mode to leave to (`inputModeBeforeTps`) and enters TPS as the input mode does, so the romanization selection stays (suspended) and resumes on leaving.
 - **Keyboard** — `CustomLayoutService` returns the TPS layout's rows in the TPS branch (no input-type key, no globe, as the built-in table). Long-press lists and keycap hints are keyed by label and follow the key; a key with its own list shows no built-in hint, as on romanization layouts. TPS always types full-width punctuation, so a symbol key or a list entry types its full-width form (`'` → `、`) while the editor board draws the half-width label.
 - **Android (phase 6)** — `CustomLayoutTables` builds the TPS table from `characters/tps.json` + `mod/tps_halfwidth.json` (no `number_row`, `LayoutAssets.hasDigitRow`), filed under TL and read for any script; its `，` place carries the half label `,` (symbol-page pairs), so the record matches iOS. A table's digit row is found once when it is built (`BaseTable.digits`, empty for TPS). TPS glyphs stay out of the catalog: `isPlaceable` takes TPS glyphs and both symbol pages on a TPS base, catalog keys elsewhere; a placed variant is a plain code-0 glyph key. Selection: `TPS_CUSTOM_LAYOUT_ID`; `CustomLayoutSelection.forBuiltIn` takes the old layout (inside TPS the TPS card clears only the TPS slot), `forApply` writes `INPUT_MODE_BEFORE_TPS` then the input-mode TPS cascade (`inputModeToApply`), `forDelete` clears either slot. `CustomLayout.shown` is the one gate for the keyboard (`LayoutManager`), the hidden hints and the long-press list (`PrefHelper.customCalloutLabels`, full-width forms included, so `，` with its own list hides its `。` hint and gets no base-glyph prepend). TPS draws the punctuation hint only on the table's own `，` (iOS `punctuationActions`). A TPS layout's built-in list of a glyph with variants lists the glyph first, as the keyboard prepends it.
+- **Cycle key ↻ (phases 11–13)** — maintainer, 2026-12-01, from a Discord request (long-press is tiring; a glyph the auto-correct folded cannot be turned back). A TPS layout may place a ↻ key on any character place (label `↻`, TPS layouts only, never in a long-press list; the built-in TPS table keeps no slot for it). Pressing it while composing sends `TpsCycle` with one ring per board key in reading order — the label, then the key's long-press list as the keyboard shows it; idle it does nothing. The engine resolves the ring (one copy of the rules: the `TpsCycle` comment in `engine/protos/proto/composing.proto`): the glyph before the caret becomes the next member of the ring it leads, else of the first ring holding it, written as typed. Tone 8 never cycles; overlapping lists need not lead back to the glyph first typed (no press-state memory). Not adopted: a global user-editable conversion table (the reporter's option A) — the key's own long-press list already says what a key can turn into.
 
 ### Android (phase 2, grounded in code)
 
@@ -84,14 +86,23 @@ The layout is built once per keyboard view (`KeyboardViewController.swift`) and 
 
 ## Storage
 
-`UserLayoutStore`, mirroring `UserThemeStore`: `user_layouts.json` in the App Group, written atomically, excluded from OS backup (`behavioral-invariants.md` §29), cap 5, a revision counter in defaults, a revision-keyed cache in `SharedSettings` (as `SharedSettings.swift`). Add / update / delete return success; the UI applies or closes only on success. Not in `.taigi` backup (themes are not either). No generic store: theme seed / carry-over logic (`UserThemeStore.swift`) has no layout counterpart.
+`UserLayoutStore`, mirroring `UserThemeStore`: `user_layouts.json` in the App Group, written atomically, excluded from OS backup (`behavioral-invariants.md` §29), cap 10, a revision counter in defaults, a revision-keyed cache in `SharedSettings` (as `SharedSettings.swift`). Add / update / delete return success; the UI applies or closes only on success. Not in `.taigi` backup (themes are not either). No generic store: theme seed / carry-over logic (`UserThemeStore.swift`) has no layout counterpart.
 
 ## UI
 
 - **Editor** (`App/Tabs/Layout/`) — base chips · a drawn key grid (selected key filled; removed places dashed; the digit row inert) · spare tray (the removed emoji key, letters, symbols) · action row (swap, undo, delete). A new layout is named and given its use (Universal / Tâi-lô / Pe̍h-ōe-jī / Phonetic Symbols) in a dialog on the Layout tab before the editor opens; it starts from the active custom layout's base, else the stored built-in (the TPS table while the layout is TPS; a romanization use then starts from PhahTaigi), in the script its use names (Universal: the active layout's script, else the current romanization script, TL unless POJ). Base switch and undo clear the selection and keep the use; Back discards the draft. Save stores a new layout directly; an edit's Save asks for the name and use again (a TPS layout: the name only). A universal layout's built-in tone lists hold both scripts' marks (both tone-9 marks). Keys are buttons with selected traits for VoiceOver; function keys are named by their Unicode symbols (⇧ ⌫ ⏎ ␣ 😊), a removed place by `settings.syllableSeparatorNone`.
 - **Grid view** (`Layout/`, compiled into app and extension) — takes rows, selection and a tap callback; drawn small as the card preview on the Layout tab and in the in-keyboard picker. No screenshot asset, no KeyboardKit view.
-- **Cards** — card menu Apply / Edit / Delete (existing keys). At the cap the create card hides, as on the Theme tab.
+- **Cards** — card menu Apply / Edit / Share / Duplicate / Delete (Share since phase 7, § Sharing). At the cap the create card hides, as on the Theme tab.
 - **i18n** — new (iOS scope now, Android joins in phase 2): `layout.editorTitleNew` ("New Layout"; also the blank-name fallback and the name placeholder), `layout.nameHeader` ("Layout Name"). Edit mode titles the editor with the layout's name. `layout.comingSoon` was deleted in phase 2.
+
+## Sharing (phases 7–8)
+
+Decisions (maintainer, 2026-12-01): the link is the layout (no file, no server store); the app imports a pasted link (no Universal Links / App Links); iOS first, Android follows.
+
+- **Link** (grounded in code) — `taigi-layout:v1.<payload>` (maintainer, 2026-12-02: not a web address — the earlier `https://taigikeyboard.tw/layout/#v1.` form, never released, opened a page that does not exist), `payload` = base64url (no padding) of the record JSON both platforms already store (`CustomLayout.swift` `init(from:)`, `CustomLayout.kt` `toJson`), minus `id`. `v1` names the payload format; an unknown version is refused with the generic error, not guessed at. Base names already match across platforms (`phahTaigi qwerty moe1 moe2 tps`); Android function-key names are a subset of iOS's (`shift backspace numeric emoji space translate return`), so a cross-platform fixture (one iOS-made and one Android-made link per base) is a phase 7/8 acceptance test.
+- **Share** — card menu Share (beside Apply / Edit / Delete) opens the system share sheet (iOS `ShareLink`, Android `Intent.ACTION_SEND` + chooser) with the link; copy, mail and chat apps come from the sheet.
+- **Import** — Layout tab: the create card's dialog (name, use) has an optional link field; a pasted link (`taigi-layout:v1.` — it may sit inside other text; a `-` or `_` right after it spoils the payload) makes OK import instead of opening the editor: decode, the same `isValid` as loading, then save under the link's own name and use (no preview, no rename — the editor renames; the name field is ignored); save gives a new UUID, adds the layout at the end without applying it (as Duplicate), and respects the cap of 5 (at the cap, the create card hides). The app never reads the clipboard (maintainer, 2026-12-01: import through the create card, paste only). An invalid link shows one generic error (`common.importFailed`). The keyboard extension never imports. A link is untrusted text: the record is decoded straight from the payload bytes (never re-serialised — a `-1e999` field would raise), then cleaned the way the editor stores it (iOS `CustomLayout.imported()`, Android `CustomLayoutTables.imported`): the name loses hidden characters and keeps at most 40; a TPS record's script is TL; long-press lists stay only for keys on the board, each entry at most 3 Unicode scalars (the editor's longest, `tsh` `iau` or a tone-marked `o͘`, are 3) with no whitespace, control, format, private-use or unassigned scalars, then trimmed / deduplicated / capped at 9 by `setCallouts` (Android `withCallouts`). Both platforms refuse a field of the wrong type (a malformed `isUniversal` reads as the base's default). Known parser drift: Android's built-in `org.json` refuses a record holding any number past the double range (`-1e999`), even in a field the record does not read, which iOS ignores; it also accepts JSON leniencies (single quotes, unquoted strings) iOS refuses — either way the record still passes `isValid`.
+- **No website** (maintainer, 2026-12-02) — the `/layout/` preview page and the `/layouts/` gallery (phases 9–10) are dropped; a link is shared and pasted as text.
 
 ## Phases
 
@@ -104,6 +115,13 @@ The layout is built once per keyboard view (`KeyboardViewController.swift`) and 
 | 4 | iOS + Android — tray `ee` after `o͘` | Merged (#510) |
 | 5 | iOS — TPS layouts (record, places without a digit row, TPS slot, Phonetic Symbols use, TPS tray) | Merged #1174 `430e9f685` |
 | 6 | Android — TPS layouts on the same record | Merged #1176 `f0b4438ed` |
+| 7 | iOS — Share link + import from pasted link + cross-platform fixture | Merged #1203 `01614c016` |
+| 8 | Android — Share link + import, same fixture | Merged #1204 `7c71326b8` |
+| 9 | Website — `/layout/` preview page | Dropped (maintainer, 2026-12-02) |
+| 10 | Website + workflow — issue form, validation, bot PR, `/layouts/` gallery | Dropped (maintainer, 2026-12-02) |
+| 11 | Engine — `TpsCycle` (↻ key ring resolution, literal replace) | Merged #1209 `82f6034d7` |
+| 12 | iOS — ↻ tray item + keyboard dispatch | Merged #1210 `7cfc25e14` |
+| 13 | Android — ↻ tray item + keyboard dispatch | Merged #1211 `e6fc93101` |
 
 The Theme-tab keyboard preview (`KeyboardPreviewPanel.swift`) also calls `CustomLayoutService`.
 
@@ -123,4 +141,7 @@ Rules: `code-review-rules.md` §2 (reuse theme shelf / card / store pattern), §
 - Tone-marked vowels (`á à â ā a̍ …`) in the tray — tones are typed as digits or chosen by long-press; a precomposed vowel as composing input is unverified in the engine.
 - An engine-owned layout model — the engine knows only whether the TPS layout is on (`AppConfig::is_tps_layout`); built-in tables stay per platform (Swift tables / Android JSON).
 - A generic user-item store shared with themes (see Storage).
-- Layout export / sharing (CustardKit format) and `.taigi` backup.
+- CustardKit format and `.taigi` backup (sharing itself: § Sharing, maintainer 2026-12-01).
+- A share file (`.json` attachment) — the link already carries the record and pastes anywhere.
+- Universal Links / App Links — the share text is not a web address (maintainer, 2026-12-02), so there is no link for the OS to hand to the app.
+- A website preview page and gallery (Cloudflare Worker + Turnstile submissions were already out) — the link pasted into the app is the whole flow (maintainer, 2026-12-02).

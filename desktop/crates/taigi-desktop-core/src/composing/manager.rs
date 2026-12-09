@@ -19,7 +19,7 @@ use super::presentation::{leads_with_literal_roman, presentation, PresentedCandi
 use crate::engine::{
     self, CommitContinuousArgs, ComposingTransition, ContinuousCandidate, Effect, RequestStamp,
 };
-use crate::keys::CaretDirection;
+use crate::keys::{CaretDirection, ComposingState};
 use crate::settings::{EngineSettings, InputMode, SettingsProvider};
 
 /// Writes the engine's document effects into the client that is currently
@@ -27,6 +27,14 @@ use crate::settings::{EngineSettings, InputMode, SettingsProvider};
 /// composing call, and the desktop has no prediction UI for their decisions.
 pub trait ComposingEffectExecutor {
     fn execute(&mut self, effect: &Effect);
+
+    /// Executes `Effect::CommitTextReplacingPreedit(text)` while swallowing a
+    /// preceding auto-inserted space (§23 leading-hyphen commit). Surfaces that
+    /// support pre-commit space deletion implement this directly; the default
+    /// delegates to `execute(CommitTextReplacingPreedit)`.
+    fn commit_swallowing_preceding_space(&mut self, text: &str) {
+        self.execute(&Effect::CommitTextReplacingPreedit(text.to_owned()));
+    }
 }
 
 /// What became of one TPS key (`ComposingManager::tps_key`).
@@ -46,7 +54,7 @@ pub enum TpsKeyOutcome {
 pub struct ComposingManager {
     is_composing: bool,
     /// What the user typed, with numeric tones. Once a candidate has been
-    /// nailed this is only the pending tail (`transition.rs:585`).
+    /// nailed this is only the pending tail (`engine/composing/src/transition.rs::nail_segment`).
     raw_input: String,
     /// The composition as the preedit renders it — the whole thing, nailed
     /// prefix included. Mirrored because only the engine knows how segments
@@ -67,6 +75,9 @@ pub struct ComposingManager {
     /// under them (`composition_settings`): the Hanji the preedit shows is
     /// the conversion those settings asked for.
     preedit_settings: Option<EngineSettings>,
+    /// Whether the composition in flight opened with a raw ASCII hyphen
+    /// (`Preedit.opens_with_hyphen`), mirrored from the engine.
+    composition_opens_with_hyphen: bool,
     settings: Arc<dyn SettingsProvider>,
     /// Where the reports no composition carries go (a character typed outside
     /// one, a forgotten context), stamped with `clock` — as is every engine
@@ -95,6 +106,7 @@ impl ComposingManager {
             display_caret_utf16: 0,
             composition_input_mode: None,
             preedit_settings: None,
+            composition_opens_with_hyphen: false,
             settings,
             next_word,
             clock,
@@ -116,6 +128,30 @@ impl ComposingManager {
 
     pub fn display_caret_utf16(&self) -> u32 {
         self.display_caret_utf16
+    }
+
+    pub fn composition_opens_with_hyphen(&self) -> bool {
+        self.is_composing && self.composition_opens_with_hyphen
+    }
+
+    /// Whether the active composition consists exclusively of typed ASCII
+    /// hyphens (`"-"`, `"--"`, …) with nothing nailed before them (§21).
+    pub fn is_hyphen_only(&self) -> bool {
+        self.is_composing
+            && !self.raw_input.is_empty()
+            && self.raw_input == self.display_text
+            && self.raw_input.bytes().all(|b| b == b'-')
+    }
+
+    /// The composition state the key classifier reads.
+    pub fn composing_state(&self) -> ComposingState {
+        if !self.is_composing {
+            ComposingState::Idle
+        } else if self.is_hyphen_only() {
+            ComposingState::HyphenOnly
+        } else {
+            ComposingState::Composing
+        }
     }
 
     pub fn generation(&self) -> u64 {
@@ -146,7 +182,7 @@ impl ComposingManager {
             .is_some_and(|typed_in| typed_in.crosses_tps(mode))
     }
 
-    // MARK: - Session lifecycle
+    // Session lifecycle
 
     /// Abandons any composition without touching a document, so the next
     /// session starts from an idle engine. Sends no `Reset`: the engine drops
@@ -265,7 +301,14 @@ impl ComposingManager {
         };
         let committed = commit(&settings, self.stamp())?;
         let teaches_nothing = Self::finalized_teaching_nothing(&committed.commit);
-        self.finish_commit(committed.transition, teaches_nothing, &settings, executor);
+        let swallows = committed.commit.swallows_preceding_auto_space;
+        self.finish_commit(
+            committed.transition,
+            teaches_nothing,
+            swallows,
+            &settings,
+            executor,
+        );
         (committed.commit.outcome() == CommitOutcome::Finalized).then_some(committed.commit)
     }
 
@@ -281,7 +324,7 @@ impl ComposingManager {
         let committed = Self::committed_text(&transition);
         // As typed never teaches: whatever it wrote leaves the context behind.
         let teaches_nothing = committed.is_some();
-        self.finish_commit(transition, teaches_nothing, &settings, executor);
+        self.finish_commit(transition, teaches_nothing, false, &settings, executor);
         committed
     }
 
@@ -312,7 +355,14 @@ impl ComposingManager {
         let finalized = committed.commit.outcome() == CommitOutcome::Finalized;
         let leaves_trailing_auto_space = committed.commit.leaves_trailing_auto_space;
         let teaches_nothing = Self::finalized_teaching_nothing(&committed.commit);
-        self.finish_commit(committed.transition, teaches_nothing, &settings, executor);
+        let swallows = committed.commit.swallows_preceding_auto_space;
+        self.finish_commit(
+            committed.transition,
+            teaches_nothing,
+            swallows,
+            &settings,
+            executor,
+        );
         if finalized {
             self.note_character_typed_outside_composition(text);
             ConfirmCompositionThenInsertOutcome::Finalized {
@@ -339,10 +389,16 @@ impl ComposingManager {
         &mut self,
         transition: ComposingTransition,
         teaches_nothing: bool,
+        swallow_preceding_space: bool,
         settings: &EngineSettings,
         executor: &mut dyn ComposingEffectExecutor,
     ) {
-        self.apply(Some(transition), settings, executor);
+        self.apply_with_swallow(
+            Some(transition),
+            swallow_preceding_space,
+            settings,
+            executor,
+        );
         if teaches_nothing {
             self.next_word.forget_context(settings, self.stamp());
         }
@@ -378,7 +434,7 @@ impl ComposingManager {
         self.apply(transition, &self.current_settings(), executor);
     }
 
-    // MARK: - Candidates
+    // Candidates
 
     /// Reads the candidates for the composition as it stands, ranked against
     /// what the user has committed before. One fetch: the engine reads the
@@ -420,7 +476,7 @@ impl ComposingManager {
     /// the text under the same settings snapshot (a one-script candidate
     /// writes its one script whichever is asked for), and —
     /// with the user data open — counts the pick under its `(display text,
-    /// canonical TL)` identity (Core Principle #7), never the rendering.
+    /// canonical TL)` identity (Core Principle #6), never the rendering.
     pub fn commit_candidate(
         &mut self,
         candidate: &ContinuousCandidate,
@@ -444,7 +500,8 @@ impl ComposingManager {
             .effects
             .contains(&Effect::RefreshCandidates);
         let outcome = CandidateCommitOutcome::from_resolution(&committed.commit, asks_refetch);
-        self.apply(Some(committed.transition), &settings, executor);
+        let swallows = committed.commit.swallows_preceding_auto_space;
+        self.apply_with_swallow(Some(committed.transition), swallows, &settings, executor);
         outcome
     }
 
@@ -491,6 +548,16 @@ impl ComposingManager {
         settings: &EngineSettings,
         executor: &mut dyn ComposingEffectExecutor,
     ) {
+        self.apply_with_swallow(transition, false, settings, executor);
+    }
+
+    fn apply_with_swallow(
+        &mut self,
+        transition: Option<ComposingTransition>,
+        swallow_preceding_space: bool,
+        settings: &EngineSettings,
+        executor: &mut dyn ComposingEffectExecutor,
+    ) {
         let Some(transition) = transition else { return };
         self.mirror(&transition, settings.input_mode);
         let writes_preedit = transition
@@ -506,6 +573,9 @@ impl ComposingManager {
                 // its decision is about predictions, which the desktop does not
                 // show.
                 Effect::NextWordDecided => {}
+                Effect::CommitTextReplacingPreedit(text) if swallow_preceding_space => {
+                    executor.commit_swallowing_preceding_space(text);
+                }
                 Effect::UpdatePreedit { .. }
                 | Effect::ClearPreeditWithoutCommit
                 | Effect::CommitTextReplacingPreedit(_)
@@ -528,9 +598,11 @@ impl ComposingManager {
         self.display_caret_utf16 = transition.caret_utf16;
         if transition.is_composing {
             self.composition_input_mode = self.composition_input_mode.or(Some(input_mode));
+            self.composition_opens_with_hyphen = transition.opens_with_hyphen;
         } else {
             self.composition_input_mode = None;
             self.preedit_settings = None;
+            self.composition_opens_with_hyphen = false;
         }
     }
 
@@ -541,6 +613,7 @@ impl ComposingManager {
         self.display_caret_utf16 = 0;
         self.composition_input_mode = None;
         self.preedit_settings = None;
+        self.composition_opens_with_hyphen = false;
     }
 }
 

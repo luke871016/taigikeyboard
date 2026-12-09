@@ -36,7 +36,6 @@ import com.siansiansu.taigikeyboard.content.FeatureContentLoader
 import com.siansiansu.taigikeyboard.i18n.LocalDisplayLanguage
 import com.siansiansu.taigikeyboard.i18n.generated.L10n
 import com.siansiansu.taigikeyboard.ui.components.NavigationRow
-import com.siansiansu.taigikeyboard.ui.components.OpenInNew
 import com.siansiansu.taigikeyboard.ui.components.SettingsCard
 import com.siansiansu.taigikeyboard.ui.components.SettingsDivider
 import com.siansiansu.taigikeyboard.ui.components.resolveDrawableResId
@@ -55,6 +54,7 @@ fun HomeScreen(
     onUrlClick: (String) -> Unit,
     onCopyright: () -> Unit,
     onAboutDeveloper: () -> Unit,
+    onContributors: () -> Unit,
     onFaqClick: (titleKey: String, contentKeys: Array<String>) -> Unit,
 ) {
     val featureIconTint = AppStyle.warningOrange()
@@ -172,6 +172,13 @@ fun HomeScreen(
                     onClick = onAboutDeveloper,
                 )
                 SettingsDivider(Modifier.padding(horizontal = 16.dp))
+                NavigationRow(
+                    icon = painterResource(R.drawable.ic_favorite),
+                    label = L10n.homeContributors,
+                    trailingIcon = chevronRight,
+                    onClick = onContributors,
+                )
+                SettingsDivider(Modifier.padding(horizontal = 16.dp))
 
                 Row(
                     modifier =
@@ -224,9 +231,9 @@ fun HomeScreen(
                 // Last, for a question the FAQ does not answer; About lists
                 // it too, among six other links.
                 NavigationRow(
-                    icon = painterResource(R.drawable.ic_discord),
+                    icon = painterResource(R.drawable.ic_open_in_new),
                     label = L10n.homeDiscordCommunity,
-                    trailingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+                    labelColor = linkBlue,
                     onClick = { onUrlClick("https://discord.gg/UFn9RdynPu") },
                 )
             }

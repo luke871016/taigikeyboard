@@ -74,7 +74,7 @@ public extension RustEngineBridge {
         /// POJ-rendered display form in POJ mode), this stays the
         /// canonical TL the `(hanji, canonical-TL)` word identity is keyed
         /// on. The tap path round-trips it into
-        /// `commitContinuous(associationTl:)` so the NextWord association
+        /// `ContinuousPick.associationTl` so the NextWord association
         /// learns the same TL a normal candidate commit records. Empty
         /// only for TPS-OOV hanji-absent candidates with no dict TL.
         public let canonicalTl: String
@@ -145,7 +145,8 @@ public extension RustEngineBridge {
         }
     }
 
-    /// What a continuous pick did, as the engine answered it
+    /// What a continuous pick or an Enter commit (`CommitRaw`, which never
+    /// nails) did, as the engine answered it
     /// (`ComposingResponse.commit`) — never read off the composing mirror: a
     /// generation mismatch resets the engine to Idle before the intent runs
     /// (`engine/composing/src/handle.rs`), so a mirror read would report a
@@ -159,15 +160,21 @@ public extension RustEngineBridge {
         case nailed
         /// The whole composition was written and the engine is Idle.
         /// `earnsAutoSpace` is the engine's §23 verdict on what the pick wrote;
+        /// `swallowsPrecedingAutoSpace` reports whether committing a
+        /// leading-hyphen composition should swallow an armed preceding auto-space;
         /// the live spacing gate is the caller's.
-        case finalized(earnsAutoSpace: Bool)
+        case finalized(earnsAutoSpace: Bool, swallowsPrecedingAutoSpace: Bool)
 
         // CROSS-PLATFORM INVARIANT — mirrors desktop-core `CandidateCommitOutcome::from_resolution`
         // and android `RustEngineBridge.ContinuousCommitOutcome.from`.
         init(_ resolution: Taigi_Engine_CommitResolution) {
             switch resolution.outcome {
             case .nailed: self = .nailed
-            case .finalized: self = .finalized(earnsAutoSpace: resolution.earnsAutoSpace)
+            case .finalized:
+                self = .finalized(
+                    earnsAutoSpace: resolution.earnsAutoSpace,
+                    swallowsPrecedingAutoSpace: resolution.swallowsPrecedingAutoSpace,
+                )
             // UNSPECIFIED: an answer without a resolution changed nothing this
             // side can tell.
             case .ignored, .unspecified, .UNRECOGNIZED: self = .ignored
@@ -175,8 +182,8 @@ public extension RustEngineBridge {
         }
     }
 
-    /// Result of `composingCommitContinuous`: the transition to replay and what
-    /// the pick did.
+    /// Result of `composingCommitContinuous` / `composingCommitRaw`: the
+    /// transition to replay and what the commit did.
     struct ContinuousCommitResult: Equatable {
         public let transition: ComposingTransition
         public let outcome: ContinuousCommitOutcome
@@ -255,7 +262,7 @@ public extension RustEngineBridge {
         )
     }
 
-    // MARK: Composing slice (10 ops)
+    // MARK: Composing slice (9 ops)
 
     internal static func composingStart(
         _ text: String,
@@ -325,6 +332,30 @@ public extension RustEngineBridge {
         )
     }
 
+    /// The ↻ key: one ring per board key (label, then its long-press list); the engine turns the
+    /// glyph before the caret into the next member of its ring, as typed — a no-op (no effects)
+    /// when no ring holds it.
+    internal static func composingTpsCycle(
+        _ rings: [[String]],
+        settings: EngineSettings,
+        generation: UInt64,
+        nextWordContext: Taigi_Engine_NextWordContext? = nil,
+    ) -> ComposingTransition {
+        var payload = Taigi_Engine_TpsCycle()
+        payload.rings = rings.map { members in
+            var ring = Taigi_Engine_TpsCycleRing()
+            ring.members = members
+            return ring
+        }
+        return composingDispatch(
+            method: .tpsCycle(payload),
+            op: "composingTpsCycle",
+            generation: generation,
+            nextWordContext: nextWordContext,
+            config: continuousAppConfig(settings),
+        )
+    }
+
     internal static func composingDeleteBackward(
         settings: EngineSettings,
         generation: UInt64,
@@ -340,18 +371,26 @@ public extension RustEngineBridge {
     }
 
     // The engine commits the whole composition
-    // (`combined_display(nailed, pending, config)`), not the literal keystrokes.
+    // (`combined_display(nailed, pending, config)`), not the literal keystrokes,
+    // and answers its auto-space verdict (`finalized_composition_resolution`).
     internal static func composingCommitRaw(
         settings: EngineSettings,
         generation: UInt64,
         nextWordContext: Taigi_Engine_NextWordContext? = nil,
-    ) -> ComposingTransition {
-        composingDispatch(
+    ) -> ContinuousCommitResult {
+        guard let payload = composingProtoRoundtrip(
             method: .commitRaw(Taigi_Engine_CommitRaw()),
             op: "composingCommitRaw",
             generation: generation,
             nextWordContext: nextWordContext,
             config: continuousAppConfig(settings),
+        ) else {
+            return .failed
+        }
+        // Idle → no `commit` → UNSPECIFIED → ignored.
+        return ContinuousCommitResult(
+            transition: synthComposing(payload),
+            outcome: ContinuousCommitOutcome(payload.commit),
         )
     }
 
@@ -387,7 +426,7 @@ public extension RustEngineBridge {
         )
     }
 
-    // MARK: Continuous-input (2 ops) — v3.5.8 Phase 6
+    // MARK: Continuous-input + next-word prediction tap (3 ops)
 
     /// Read-only candidate query for the current `Phase::Continuous { raw }`.
     /// Caller MUST share the active composing-session generation — FetchAtPos
@@ -468,7 +507,7 @@ public extension RustEngineBridge {
             op: "composingCommitPrediction",
             generation: generation,
             config: continuousAppConfig(settings),
-        ), case let .finalized(earnsAutoSpace) = ContinuousCommitOutcome(payload.commit) else {
+        ), case let .finalized(earnsAutoSpace, _) = ContinuousCommitOutcome(payload.commit) else {
             return nil
         }
         return PredictionCommit(text: payload.commit.documentText, earnsAutoSpace: earnsAutoSpace)

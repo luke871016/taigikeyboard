@@ -252,7 +252,7 @@ fun GalleryCreateCard(
     }
 }
 
-/** One action in a user-made card's trailing menu (apply / edit / delete). */
+/** One action in a user-made card's trailing menu (apply / edit / share / delete). */
 data class GalleryCardAction(
     val title: String,
     val isDestructive: Boolean = false,

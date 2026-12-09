@@ -57,23 +57,42 @@ final class SettingsRowLabelTests: XCTestCase {
     }
 
     func testSettingsPanes_fitDetailWidthAcrossAllProductionLanguages() {
-        let states: [(inputMode: InputMode, toneScheme: ToneInputScheme)] = [
-            (.tl, .telex),
-            (.tps, .standard),
+        // The color theme varies with the state; Custom's colors are a sheet
+        // laid out at its own width.
+        // Manage Fonts is laid out on both sides of its switch: Romanization
+        // adds Same as Hanji.
+        let states: [(inputMode: InputMode, toneScheme: ToneInputScheme, theme: CandidateColorTheme)] = [
+            (.tl, .telex, .default),
+            (.tps, .standard, .custom),
         ]
         for lang in DisplayLanguage.productionLanguages {
             let store = makeStore(lang)
             for state in states {
                 userDefaults.set(state.inputMode.rawValue, forKey: SettingsStore.Keys.inputMode.name)
                 userDefaults.set(state.toneScheme.rawValue, forKey: SettingsStore.Keys.toneInputScheme.name)
+                userDefaults.set(state.theme.rawValue, forKey: SettingsStore.Keys.candidateColorTheme.name)
+                let context = "\(lang.tag)-\(state.inputMode.rawValue)"
 
-                assertFitsDetailWidth(GeneralSettingsView(), store: store, context: "general-\(lang.tag)-\(state.inputMode.rawValue)")
-                assertFitsDetailWidth(AppearanceSettingsView(), store: store, context: "appearance-\(lang.tag)-\(state.inputMode.rawValue)")
+                assertFitsDetailWidth(GeneralSettingsView(), store: store, context: "general-\(context)")
+                assertFitsDetailWidth(AppearanceSettingsView(), store: store, context: "appearance-\(context)")
+                assertFitsDetailWidth(
+                    CandidateColorsSheet(),
+                    store: store,
+                    width: CandidateColorsSheet.width,
+                    context: "colorsSheet-\(context)",
+                )
                 assertFitsDetailWidth(
                     CustomDictionaryPage(client: FakeUserDataClient()),
                     store: store,
-                    context: "customDict-\(lang.tag)-\(state.inputMode.rawValue)",
+                    context: "customDict-\(context)",
                 )
+                for target in FontTarget.allCases {
+                    assertFitsDetailWidth(
+                        FontManagementPage(target: target),
+                        store: store,
+                        context: "fonts-\(target)-\(context)",
+                    )
+                }
             }
         }
     }
@@ -131,13 +150,18 @@ final class SettingsRowLabelTests: XCTestCase {
     }
 
     @discardableResult
-    private func assertFitsDetailWidth(_ view: some View, store: DisplayLanguageStore, context: String) -> NSSize {
+    private func assertFitsDetailWidth(
+        _ view: some View,
+        store: DisplayLanguageStore,
+        width: CGFloat = SettingsPaneLayout.detailWidth,
+        context: String,
+    ) -> NSSize {
         let root = view
             .environment(store)
             .defaultAppStorage(userDefaults)
         let hosting = NSHostingView(rootView: root)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: SettingsPaneLayout.detailWidth, height: 1000),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 1000),
             styleMask: [.titled],
             backing: .buffered,
             defer: false,
@@ -148,16 +172,16 @@ final class SettingsRowLabelTests: XCTestCase {
         let size = hosting.fittingSize
         XCTAssertLessThanOrEqual(
             size.width,
-            SettingsPaneLayout.detailWidth + 1,
-            "\(context) overflowed detailWidth",
+            width + 1,
+            "\(context) overflowed \(width)",
         )
         XCTAssertGreaterThan(size.height, 0, "\(context) collapsed")
         for scrollView in TestFixtures.descendants(of: hosting, as: NSScrollView.self) {
             if let documentView = scrollView.documentView {
                 XCTAssertLessThanOrEqual(
                     documentView.frame.width,
-                    SettingsPaneLayout.detailWidth + 1,
-                    "\(context) scroll document overflowed detailWidth",
+                    width + 1,
+                    "\(context) scroll document overflowed \(width)",
                 )
             }
         }

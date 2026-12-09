@@ -6,14 +6,14 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use taigi_desktop_core::composing::{ContextToken, SystemClock};
-use taigi_desktop_core::keys::{KeyEventSnapshot, KeyModifiers};
+use taigi_desktop_core::keys::{KeyEventSnapshot, KeyModifiers, NavigationKey};
 use taigi_desktop_core::platform::DesktopPlatform;
 use taigi_desktop_core::runtime::{DesktopRuntime, RuntimeParts};
 use taigi_desktop_core::session::{
     commit_composition, end_session, is_composing, process_key, toggle_language_mode, Emit,
     EngineState,
 };
-use taigi_desktop_core::settings::{SettingsDocument, StaticSettingsProvider};
+use taigi_desktop_core::settings::{keys, InputMode, SettingsDocument, StaticSettingsProvider};
 
 const TOKEN: ContextToken = ContextToken(1);
 
@@ -27,11 +27,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_settings(SettingsDocument::default())
+    }
+
+    fn with_settings(settings: SettingsDocument) -> Self {
         let turn = ENGINE
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let runtime = DesktopRuntime::new(RuntimeParts {
-            settings: Arc::new(StaticSettingsProvider::new(SettingsDocument::default())),
+            settings: Arc::new(StaticSettingsProvider::new(settings)),
             settings_store: None,
             data_directory: None,
             dictionaries: Box::new(|| None),
@@ -130,4 +134,114 @@ fn english_keeps_the_host_chords_and_gives_up_the_bare_one() {
         KeyModifiers::CONTROL.with(KeyModifiers::ALT),
     ));
     assert!(fixture.state.symbol_picker.is_some());
+}
+
+// INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+#[test]
+fn composing_auto_space_promotes_survives_edits_and_swallows_on_leading_hyphen_commit() {
+    let mut settings = SettingsDocument::default();
+    settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+    let mut fixture = Fixture::with_settings(settings);
+    fixture.state.can_delete_surrounding = true;
+
+    let shift_enter = KeyEventSnapshot::text("\r", KeyModifiers::SHIFT);
+    let esc = KeyEventSnapshot::text("\u{1B}", KeyModifiers::NONE);
+    let bs = KeyEventSnapshot::text("\u{7F}", KeyModifiers::NONE);
+
+    // First commit leaves an auto space and arms `armed_auto_space`.
+    assert!(fixture.letter("h"));
+    assert!(fixture.letter("o"));
+    assert!(fixture.press(&shift_enter));
+    assert!(fixture.state.armed_auto_space);
+    assert!(!fixture.state.composing_auto_space);
+
+    // Typing `-` moves the idle arm into `composing_auto_space`.
+    assert!(fixture.letter("-"));
+    assert!(!fixture.state.armed_auto_space);
+    assert!(fixture.state.composing_auto_space);
+
+    // Mid-composition typing & backspace preserve `composing_auto_space`.
+    assert!(fixture.letter("-"));
+    assert!(fixture.letter("a"));
+    assert!(fixture.press(&bs));
+    assert!(fixture.state.composing_auto_space);
+    assert!(fixture.letter("a"));
+    assert!(fixture.letter("h"));
+    assert!(fixture.state.composing_auto_space);
+
+    // Committing `--ah` swallows the preceding space and re-arms trailing space.
+    let reply = process_key(&fixture.runtime, TOKEN, &mut fixture.state, &shift_enter);
+    assert!(reply.handled);
+    assert_eq!(
+        reply.emits,
+        vec![
+            Emit::ClearPreedit,
+            Emit::DeleteSurrounding {
+                offset: -1,
+                count: 1
+            },
+            Emit::Commit("--ah".into()),
+            Emit::Commit(" ".into()),
+        ]
+    );
+    assert!(!fixture.state.composing_auto_space);
+    assert!(fixture.state.armed_auto_space);
+
+    // Cancel (`Esc`) leaves the space intact and clears `composing_auto_space`.
+    assert!(fixture.letter("-"));
+    assert!(fixture.state.composing_auto_space);
+    let cancel_reply = process_key(&fixture.runtime, TOKEN, &mut fixture.state, &esc);
+    assert_eq!(cancel_reply.emits, vec![Emit::ClearPreedit]);
+    assert!(!fixture.state.composing_auto_space);
+    assert!(!fixture.state.armed_auto_space);
+
+    // Lifecycle `commit_composition` (focus-out) never swallows even if composing arm is set.
+    fixture.state.armed_auto_space = true;
+    assert!(fixture.letter("-"));
+    assert!(fixture.state.composing_auto_space);
+    let emits = commit_composition(&fixture.runtime, TOKEN, &mut fixture.state);
+    assert_eq!(emits, vec![Emit::ClearPreedit, Emit::Commit("-".into())]);
+    assert!(!fixture.state.composing_auto_space);
+    assert!(!fixture.state.armed_auto_space);
+}
+
+#[test]
+fn hyphen_only_tps_commits_and_passes_arrows_like_tl() {
+    let right = KeyEventSnapshot::navigation(NavigationKey::RightArrow, KeyModifiers::NONE);
+    let left = KeyEventSnapshot::navigation(NavigationKey::LeftArrow, KeyModifiers::NONE);
+
+    // Control: TL `-` + RightArrow commits `"-"` and returns handled=false.
+    let mut tl = Fixture::new();
+    assert!(tl.letter("-"));
+    assert!(tl.is_composing());
+    let tl_reply = process_key(&tl.runtime, TOKEN, &mut tl.state, &right);
+    assert!(!tl_reply.handled);
+    assert_eq!(
+        tl_reply.emits,
+        vec![Emit::ClearPreedit, Emit::Commit("-".into())]
+    );
+    assert!(!tl.is_composing());
+    drop(tl);
+
+    // TPS `=` (`-`) + RightArrow matches TL: commits `"-"` and returns handled=false.
+    let mut tps_settings = SettingsDocument::default();
+    tps_settings.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+    let mut tps = Fixture::with_settings(tps_settings);
+    assert!(tps.letter("="));
+    assert!(tps.is_composing());
+    let tps_reply = process_key(&tps.runtime, TOKEN, &mut tps.state, &right);
+    assert!(!tps_reply.handled);
+    assert_eq!(
+        tps_reply.emits,
+        vec![Emit::ClearPreedit, Emit::Commit("-".into())]
+    );
+    assert!(!tps.is_composing());
+
+    // Once a non-hyphen TPS glyph is added (`--ㄚ`), LeftArrow moves the composing caret.
+    assert!(tps.letter("="));
+    assert!(tps.letter("="));
+    assert!(tps.letter("8"));
+    let caret_reply = process_key(&tps.runtime, TOKEN, &mut tps.state, &left);
+    assert!(caret_reply.handled);
+    assert!(tps.is_composing());
 }

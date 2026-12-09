@@ -188,10 +188,10 @@ public interface AppConfigOrBuilder extends
   /**
    * <pre>
    * The desktop "Type - with f" setting (opt-in, 2026-11-10): an `Append` of
-   * `f` / `F` writes the syllable hyphen `-`, as the `-` key does — idle, the
-   * neutral-tone (khinsiann) marker, a document literal — under either tone
-   * scheme (`engine/composing/src/f_hyphen.rs`). TPS never reads it. Unset,
-   * `f` is an ordinary letter.
+   * `f` / `F` writes `-` into the composing buffer, as the `-` key does
+   * (including idle leading `-` / `--`, §21, §62), under either tone scheme
+   * (`engine/composing/src/f_hyphen.rs`). TPS never reads it. Unset, `f` is
+   * an ordinary letter.
    * </pre>
    *
    * <code>bool f_types_hyphen = 18;</code>
@@ -226,4 +226,18 @@ public interface AppConfigOrBuilder extends
    * @return The hanLoMixed.
    */
   boolean getHanLoMixed();
+
+  /**
+   * <pre>
+   * TPS keystroke auto-correct OFF: skips the consonant and vowel
+   * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
+   * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
+   * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
+   * un-wired sender keeps auto-correct on.
+   * </pre>
+   *
+   * <code>bool tps_auto_correct_disabled = 21;</code>
+   * @return The tpsAutoCorrectDisabled.
+   */
+  boolean getTpsAutoCorrectDisabled();
 }

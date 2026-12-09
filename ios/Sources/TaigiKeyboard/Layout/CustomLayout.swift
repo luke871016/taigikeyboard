@@ -161,13 +161,23 @@ struct CustomLayout: Codable, Identifiable, Hashable {
     /// The TPS table's glyphs in reading order (its `,` is a symbol-page key).
     private static let tpsBoardGlyphs = labels(of: baseTable(.tps, .tl)).filter { !symbolPageLabelSet.contains($0) }
 
-    /// Glyphs a TPS layout can put on its board: the table's, then each key's long-press variants
-    /// (ㆴ on ㄅ …) in table order; never a digit (digits stay long-press entries) or a Latin letter.
-    private static let tpsGlyphs: [String] = unique(tpsBoardGlyphs + tpsBoardGlyphs.flatMap { glyph in
+    /// Each TPS table key's long-press variants (ㆴ on ㄅ …) in table order, digits left out.
+    private static let tpsVariants = tpsBoardGlyphs.flatMap { glyph in
         (TaigiCallouts.TPSCallouts.glyphActions[glyph] ?? []).filter { $0.first?.isASCII != true }
-    })
+    }
+
+    /// Glyphs a TPS layout can put on its board: the table's, then its long-press variants, then
+    /// the tone-9 mark ˆ, which the engine reads (`engine/phonetics/src/tps.rs` `ZHUYIN_TONES`)
+    /// but the table has no key for; never a digit (digits stay long-press entries) or a Latin
+    /// letter.
+    private static let tpsGlyphs: [String] = unique(tpsBoardGlyphs + tpsVariants + ["\u{02C6}"])
 
     private static let tpsGlyphSet = Set(tpsGlyphs)
+
+    /// The ↻ key a TPS layout can place: it turns the glyph before the caret into the next of its
+    /// key's ring (`cycleRings`, engine `TpsCycle`). Never in a long-press list, kept out of
+    /// `tpsGlyphs` so the tray's long-press group never offers it. Android `CustomLayout.CYCLE_KEY`.
+    static let cycleKey = "↻"
 
     /// Characters a TPS key's long-press list can take beyond the symbols: every TPS glyph, then
     /// the digits the built-in row-1 lists hold (ㆠ → 1 …).
@@ -200,7 +210,12 @@ struct CustomLayout: Codable, Identifiable, Hashable {
     /// saved before its use could be chosen shows where its base's table does.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
+        // A shared link's record has no id: the decoder supplies a new one (`CustomLayoutLink`).
+        if let newId = decoder.userInfo[Self.newIdUserInfoKey] as? UUID {
+            id = newId
+        } else {
+            id = try container.decode(UUID.self, forKey: .id)
+        }
         name = try container.decode(String.self, forKey: .name)
         base = try container.decode(KeyboardLayoutType.self, forKey: .base)
         script = try container.decode(LayoutScript.self, forKey: .script)
@@ -300,6 +315,50 @@ struct CustomLayout: Codable, Identifiable, Hashable {
         return copy
     }
 
+    /// Decoder `userInfo` key whose UUID replaces a missing record id (a shared link's record).
+    static let newIdUserInfoKey = CodingUserInfoKey(rawValue: "CustomLayout.newId")!
+
+    /// Longest long-press entry a shared link may carry, in Unicode scalars: the editor's longest
+    /// (`tsh`, `iau`, a tone-marked `o͘`) are three.
+    static let maxImportedCalloutScalars = 3
+
+    /// Longest name a shared link's layout keeps, in characters.
+    static let maxImportedNameLength = 40
+
+    /// Whether a shared link's long-press entry could have come from the editor: short, and with no
+    /// whitespace, control, format (bidi overrides, zero-width), private-use or unassigned scalars
+    /// (a link is untrusted text).
+    static func isImportableCallout(_ entry: String) -> Bool {
+        entry.unicodeScalars.count <= maxImportedCalloutScalars && !entry.unicodeScalars.contains(where: isHiddenOrUnassigned)
+    }
+
+    private static func isHiddenOrUnassigned(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .format, .privateUse, .unassigned: true
+        default: scalar.properties.isWhitespace
+        }
+    }
+
+    /// A layout read from a shared link (`CustomLayoutLink`), cleaned the way the editor would have
+    /// stored it: the name without hidden characters (spaces stay) and at most
+    /// `maxImportedNameLength` long; a TPS layout's unused script TL; long-press lists only for keys
+    /// on the board, each entry importable (`isImportableCallout`), each list normalised by
+    /// `setCallouts`. `isValid` still decides whether it can be shown.
+    func imported() -> CustomLayout {
+        var copy = self
+        let visible = name.unicodeScalars.filter { $0 == " " || !Self.isHiddenOrUnassigned($0) }
+        copy.name = String(String(String.UnicodeScalarView(visible)).prefix(Self.maxImportedNameLength))
+        if base == .tps {
+            copy.script = .tl
+        }
+        copy.callouts = [:]
+        let onBoard = Set(keys.compactMap(\.self))
+        for (label, entries) in callouts where onBoard.contains(label) {
+            copy.setCallouts(entries.filter(Self.isImportableCallout), for: label)
+        }
+        return copy
+    }
+
     /// The key table the keyboard shows: removed keys leave their row (the rest keep their width),
     /// and a row left empty goes too.
     func rows(withGlobe: Bool) -> [[KeyDef]] {
@@ -343,9 +402,15 @@ struct CustomLayout: Codable, Identifiable, Hashable {
         functionKeys.firstIndex(of: .emoji).map(Place.function)
     }
 
-    /// Spare letters, multi-letter keys included; on a TPS layout, spare TPS glyphs.
+    /// Spare letters, multi-letter keys included; on a TPS layout, spare TPS glyphs, then ↻.
     var spareLetters: [String] {
-        spares(from: base == .tps ? Self.tpsGlyphs : Self.trayLetters)
+        spares(from: base == .tps ? Self.tpsGlyphs + [Self.cycleKey] : Self.trayLetters)
+    }
+
+    /// The rings the ↻ key sends (engine `TpsCycle`): each board key but ↻ in reading order, its
+    /// label then the long-press list it shows. The engine picks the TPS glyphs out.
+    var cycleRings: [[String]] {
+        keys.compactMap(\.self).filter { $0 != Self.cycleKey }.map { [$0] + callouts(for: $0) }
     }
 
     /// A TPS layout's long-press group in the tray: the TPS glyphs on the board and the digits (the
@@ -410,11 +475,11 @@ struct CustomLayout: Codable, Identifiable, Hashable {
         return isPlaceable(spare) && !keys.contains(spare)
     }
 
-    /// Whether a key labelled `label` can sit on this layout's board: a TPS layout takes TPS glyphs
-    /// and symbol-page keys, a romanization layout any catalog key.
+    /// Whether a key labelled `label` can sit on this layout's board: a TPS layout takes TPS glyphs,
+    /// symbol-page keys and ↻, a romanization layout any catalog key.
     private func isPlaceable(_ label: String) -> Bool {
         base == .tps
-            ? Self.tpsGlyphSet.contains(label) || Self.symbolPageLabels.contains(label)
+            ? Self.tpsGlyphSet.contains(label) || Self.symbolPageLabels.contains(label) || label == Self.cycleKey
             : Self.catalog[label] != nil
     }
 
@@ -502,6 +567,17 @@ struct CustomLayout: Codable, Identifiable, Hashable {
         callouts(for: label).contains { $0.precomposedStringWithCanonicalMapping == char }
     }
 
+    /// Whether the key labelled `label` has a long-press list to edit: every key but ↻.
+    static func takesCallouts(_ label: String) -> Bool {
+        label != cycleKey
+    }
+
+    /// Whether `char` can join the long-press list of the key labelled `label`: never ↻, and not
+    /// already there.
+    func canAddCallout(_ char: String, for label: String) -> Bool {
+        char != Self.cycleKey && Self.takesCallouts(label) && !holdsCallout(char, for: label)
+    }
+
     /// The built-in long-press list of the key labelled `label` on this base and script; a universal
     /// layout's tone marks are both scripts', both tone-9 marks.
     func defaultCallouts(for label: String) -> [String] {
@@ -516,8 +592,14 @@ struct CustomLayout: Codable, Identifiable, Hashable {
     /// Sets the long-press list of the key labelled `label`: entries are trimmed, blanks and repeats
     /// dropped, the rest capped at `maxCallouts`. A list equal to the built-in one is not stored, so
     /// the key follows the built-in list again. An empty list leaves the key without a long-press.
+    /// The ↻ key never holds a list, nor is it an entry.
     mutating func setCallouts(_ entries: [String], for label: String) {
-        let trimmed = entries.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard Self.takesCallouts(label) else {
+            callouts[label] = nil
+            return
+        }
+        let trimmed = entries.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0 != Self.cycleKey }
         let list = Array(Self.unique(trimmed).prefix(Self.maxCallouts))
         callouts[label] = list == defaultCallouts(for: label) ? nil : list
     }

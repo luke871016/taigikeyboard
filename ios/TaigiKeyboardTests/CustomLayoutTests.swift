@@ -34,8 +34,9 @@ final class CustomLayoutTests: XCTestCase {
     ]
 
     // trace: `TPSCallouts.glyphActions` of each tpsKeys glyph in table order, digits left out:
-    // ㆪ ㆳ · ㄅ ㆴ · ㄉ ㆵ · ㄍ ㆻ · ㄏ ㆷ · ㄗ ㄐ · ㆮ ㆯ · ㄇ ㆬ · ㄋ ㄣ · ㄫ ㆭ ㄥ · ㄘ ㄑ · ㆰ ㆱ · ㆡ ㆢ · ㄙ ㄒ · ㆤ ㄝ.
-    private static let tpsVariants = ["ㆳ", "ㆴ", "ㆵ", "ㆻ", "ㆷ", "ㄐ", "ㆯ", "ㆬ", "ㄣ", "ㆭ", "ㄥ", "ㄑ", "ㆱ", "ㆢ", "ㄒ", "ㄝ"]
+    // ㆪ ㆳ · ㄅ ㆴ · ㄉ ㆵ · ㄍ ㆻ · ㄏ ㆷ · ㄗ ㄐ · ㆮ ㆯ · ㄇ ㆬ · ㄋ ㄣ · ㄫ ㆭ ㄥ · ㄘ ㄑ · ㆰ ㆱ · ㆡ ㆢ · ㄙ ㄒ · ㆤ ㄝ,
+    // then the tone-9 mark ˆ U+02C6 the table has no key for (`engine/phonetics/src/tps.rs` `ZHUYIN_TONES`).
+    private static let tpsVariants = ["ㆳ", "ㆴ", "ㆵ", "ㆻ", "ㆷ", "ㄐ", "ㆯ", "ㆬ", "ㄣ", "ㆭ", "ㄥ", "ㄑ", "ㆱ", "ㆢ", "ㄒ", "ㄝ", "\u{02C6}"]
 
     private var suiteName: String!
     private var defaults: UserDefaults!
@@ -473,15 +474,43 @@ final class CustomLayoutTests: XCTestCase {
 
     func testTps_trayOffersVariantsAsLettersAndBoardGlyphsWithDigitsForLongPress() {
         let layout = CustomLayout(base: .tps, script: .tl)
-        XCTAssertEqual(layout.spareLetters, Self.tpsVariants)
+        XCTAssertEqual(layout.spareLetters, Self.tpsVariants + [CustomLayout.cycleKey])
         // trace: every board glyph (tpsKeys minus the symbol-page `,`), then 1…9, 0.
         XCTAssertEqual(layout.trayTpsCallouts, Self.tpsKeys.filter { $0 != "," } + "1234567890".map(String.init))
         XCTAssertEqual(CustomLayout(base: .phahTaigi, script: .tl).trayTpsCallouts, [])
     }
 
+    func testTps_cycleKeyIsPlaceableButNeverALongPressEntry() {
+        var tps = CustomLayout(base: .tps, script: .tl)
+        XCTAssertTrue(tps.canReplace(.key(0), with: CustomLayout.cycleKey))
+        XCTAssertFalse(CustomLayout(base: .phahTaigi, script: .tl).canReplace(.key(0), with: CustomLayout.cycleKey))
+
+        tps.replace(.key(0), with: CustomLayout.cycleKey)
+        XCTAssertTrue(tps.isValid)
+        XCTAssertFalse(tps.trayTpsCallouts.contains(CustomLayout.cycleKey), "never offered for long-press lists")
+        tps.setCallouts(["ㆴ"], for: CustomLayout.cycleKey)
+        XCTAssertEqual(tps.callouts(for: CustomLayout.cycleKey), [], "↻ holds no list")
+        tps.setCallouts(["ㆠ", CustomLayout.cycleKey, "ㆴ"], for: "ㄅ")
+        XCTAssertEqual(tps.callouts(for: "ㄅ"), ["ㆠ", "ㆴ"])
+    }
+
+    func testTps_cycleRingsAreEachBoardKeyWithItsLongPressList() {
+        var tps = CustomLayout(base: .tps, script: .tl)
+        tps.replace(.key(0), with: CustomLayout.cycleKey)
+        tps.setCallouts(["ㆠ", "ㆴ"], for: "ㄅ")
+        let rings = tps.cycleRings
+        // trace: 44 places, ㆠ (key 0) now ↻ → 43 rings, the board keys in reading order.
+        XCTAssertEqual(rings.count, 43)
+        XCTAssertEqual(rings.first?.first, "ˋ")
+        XCTAssertTrue(rings.contains(["ㄅ", "ㆠ", "ㆴ"]))
+        // trace: ㄉ keeps the built-in list, which lists the glyph first (`TPSCallouts.calloutChars`).
+        XCTAssertEqual(rings.first { $0.first == "ㄉ" }, ["ㄉ", "ㄉ", "ㆵ"])
+    }
+
     func testTps_placementKeepsGlyphsAndLettersApart() {
         var tps = CustomLayout(base: .tps, script: .tl)
         XCTAssertTrue(tps.canReplace(.key(0), with: "ㆴ"), "variant")
+        XCTAssertTrue(tps.canReplace(.key(0), with: "\u{02C6}"), "tone-9 mark the table has no key for")
         XCTAssertTrue(tps.canReplace(.key(0), with: "~"), "symbol page")
         XCTAssertTrue(tps.canReplace(.key(0), with: "{"), "second symbol page")
         XCTAssertFalse(tps.canReplace(.key(0), with: "a"), "Latin letter")

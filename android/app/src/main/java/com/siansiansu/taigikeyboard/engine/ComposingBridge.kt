@@ -163,7 +163,8 @@ data class ContinuousPick(
 }
 
 /**
- * What a continuous pick did, as the engine answered it
+ * What a continuous pick or an Enter commit (`CommitRaw`, which never nails)
+ * did, as the engine answered it
  * (`ComposingResponse.commit`) — never read off the composing mirror: a
  * generation mismatch resets the engine to Idle before the intent runs
  * (`engine/composing/src/handle.rs`), so a mirror read would report a
@@ -179,10 +180,13 @@ sealed interface ContinuousCommitOutcome {
     /**
      * The whole composition was written and the engine is Idle.
      * [earnsAutoSpace] is the engine's §23 verdict on what the pick wrote;
-     * the live spacing gate is the caller's.
+     * [swallowsPrecedingAutoSpace] reports whether a leading-hyphen finalize
+     * should swallow an armed preceding auto space; the live spacing gate is
+     * the caller's.
      */
     data class Finalized(
         val earnsAutoSpace: Boolean,
+        val swallowsPrecedingAutoSpace: Boolean = false,
     ) : ContinuousCommitOutcome
 
     companion object {
@@ -190,7 +194,11 @@ sealed interface ContinuousCommitOutcome {
         fun from(resolution: CommitResolution): ContinuousCommitOutcome =
             when (resolution.outcome) {
                 CommitOutcome.COMMIT_OUTCOME_NAILED -> Nailed
-                CommitOutcome.COMMIT_OUTCOME_FINALIZED -> Finalized(resolution.earnsAutoSpace)
+                CommitOutcome.COMMIT_OUTCOME_FINALIZED ->
+                    Finalized(
+                        earnsAutoSpace = resolution.earnsAutoSpace,
+                        swallowsPrecedingAutoSpace = resolution.swallowsPrecedingAutoSpace,
+                    )
                 // UNSPECIFIED: an answer without a resolution changed
                 // nothing this side can tell.
                 else -> Ignored
@@ -198,7 +206,7 @@ sealed interface ContinuousCommitOutcome {
     }
 }
 
-/** Result of [composingCommitContinuous]: the transition to replay and what the pick did. */
+/** Result of [composingCommitContinuous] / [composingCommitRaw]: the transition to replay and what the commit did. */
 data class ContinuousCommitResult(
     val transition: ComposingTransition,
     val outcome: ContinuousCommitOutcome,
@@ -255,7 +263,7 @@ data class PredictionCommit(
 
 // endregion
 
-// region Composing slice (10 ops)
+// region Composing slice (9 ops)
 
 fun RustEngineBridge.composingStart(
     text: String,
@@ -335,6 +343,35 @@ fun RustEngineBridge.composingTpsKey(
     )
 }
 
+// The ↻ key: one ring per board key (label, then its long-press list); the engine turns the glyph
+// before the caret into the next member of its ring, as typed — a no-op (no effects) when no ring
+// holds it.
+fun RustEngineBridge.composingTpsCycle(
+    rings: List<List<String>>,
+    settings: EngineSettings,
+    generation: Long,
+    nextWordContext: NextWordContext? = null,
+): ComposingTransition {
+    val payload =
+        com.siansiansu.taigikeyboard.engine.proto.TpsCycle
+            .newBuilder()
+            .addAllRings(
+                rings.map { members ->
+                    com.siansiansu.taigikeyboard.engine.proto.TpsCycleRing
+                        .newBuilder()
+                        .addAllMembers(members)
+                        .build()
+                },
+            ).build()
+    return composingDispatch(
+        methodSetter = { it.tpsCycle = payload },
+        op = "composingTpsCycle",
+        generation = generation,
+        nextWordContext = nextWordContext,
+        config = continuousAppConfig(settings),
+    )
+}
+
 // Engine owns the delete-to-empty → Idle transition and the 1-char delete path that must not eat document text.
 fun RustEngineBridge.composingDeleteBackward(
     settings: EngineSettings,
@@ -354,21 +391,28 @@ fun RustEngineBridge.composingDeleteBackward(
 }
 
 // The engine commits the whole composition
-// (`combined_display(nailed, pending, config)`), not the literal keystrokes.
+// (`combined_display(nailed, pending, config)`), not the literal keystrokes,
+// and answers its auto-space verdict (`finalized_composition_resolution`).
+// Mirrors iOS `RustEngineBridge.composingCommitRaw`.
 fun RustEngineBridge.composingCommitRaw(
     settings: EngineSettings,
     generation: Long,
     nextWordContext: NextWordContext? = null,
-): ComposingTransition {
-    val payload = com.siansiansu.taigikeyboard.engine.proto.CommitRaw
+): ContinuousCommitResult {
+    val request = com.siansiansu.taigikeyboard.engine.proto.CommitRaw
         .newBuilder()
         .build()
-    return composingDispatch(
-        methodSetter = { it.commitRaw = payload },
+    val payload = composingProtoRoundtrip(
+        methodSetter = { it.commitRaw = request },
         op = "composingCommitRaw",
         generation = generation,
         nextWordContext = nextWordContext,
         config = continuousAppConfig(settings),
+    ) ?: return ContinuousCommitResult.FAILED
+    // Idle → no `commit` → UNSPECIFIED → ignored.
+    return ContinuousCommitResult(
+        transition = synthComposing(payload),
+        outcome = ContinuousCommitOutcome.from(payload.commit),
     )
 }
 
@@ -412,7 +456,7 @@ fun RustEngineBridge.composingReset(
 }
 
 // endregion
-// region Continuous-input (2 ops) — v3.5.8
+// region Continuous-input (2 ops)
 
 /**
  * Read-only candidate query for the current `Phase::Continuous { raw }`.

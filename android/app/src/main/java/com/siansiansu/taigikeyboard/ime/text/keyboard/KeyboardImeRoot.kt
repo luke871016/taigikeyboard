@@ -1,5 +1,5 @@
 // IME root Composable — applies KeyboardMaterialTheme, resolves navbar insets (via declarative
-// WindowInsets, avoiding the project_ime_window_arch.md dismiss-bug path), solves per-key
+// WindowInsets, avoiding the imperative-listener dismiss-bug path), solves per-key
 // geometry, pushes keyHeightFactor to the smartbar, and mounts KeyboardLayout for the current mode
 // (narrowed + docked with a side panel in one-handed mode).
 
@@ -19,12 +19,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -32,6 +37,7 @@ import androidx.compose.ui.unit.Dp
 import com.siansiansu.taigikeyboard.R
 import com.siansiansu.taigikeyboard.i18n.DisplayLanguage
 import com.siansiansu.taigikeyboard.i18n.ProvideDisplayLanguage
+import com.siansiansu.taigikeyboard.ime.core.KeyboardBottomInset
 import com.siansiansu.taigikeyboard.ime.popup.PopupHost
 import com.siansiansu.taigikeyboard.ime.settings.OneHandedMode
 import com.siansiansu.taigikeyboard.ime.settings.PrefHelper
@@ -49,10 +55,10 @@ import kotlin.math.roundToInt
  *    Compose subtrees in this codebase (Phase A/B/C convention).
  * 2. Resolve the bottom inset padding that used to live in
  *    `TaigiKeyboard.onCreateInputView`'s `setOnApplyWindowInsetsListener`
- *    block. Pins `INVARIANT_keyboard_navbar_inset_padding_factor` and
+ *    block. Pins `INVARIANT_keyboard_navbar_inset_padding` and
  *    `INVARIANT_keyboard_navbar_dismiss_bug_stays_resolved` (the imperative
  *    inset-listener path was the root cause behind the
- *    `project_ime_window_arch.md` dismiss bug; routing insets declaratively
+ *    keyboard dismiss bug; routing insets declaratively
  *    through Compose `WindowInsets` retires that hazard class).
  * 3. Solve per-key [KeyDimensions] via [BoxWithConstraints] + report the
  *    derived `keyHeightFactor` back to the smartbar through
@@ -71,10 +77,14 @@ fun KeyboardImeRoot(
     onHeightFactorChanged: (Float) -> Unit,
     prefs: PrefHelper,
     onOneHandedModeSelected: (OneHandedMode) -> Unit,
+    verticalFoldFlow: StateFlow<VerticalFoldBounds?>,
 ) {
     val uiState by uiStateFlow.collectAsState()
     val oneHandedModeFlow = remember(prefs) { prefs.observeOneHandedMode() }
     val oneHandedMode by oneHandedModeFlow.collectAsState(initial = prefs.oneHandedMode)
+    val splitEnabledFlow = remember(prefs) { prefs.observeSplitKeyboardEnabled() }
+    val isSplitKeyboardEnabled by splitEnabledFlow.collectAsState(initial = prefs.isSplitKeyboardEnabled)
+    val verticalFold by verticalFoldFlow.collectAsState()
     val activeLayout = uiState.layouts[uiState.activeMode]
     val appearance = uiState.appearance
 
@@ -99,6 +109,9 @@ fun KeyboardImeRoot(
                         coordinator = coordinator,
                         popupHost = popupHost,
                         onHeightFactorChanged = onHeightFactorChanged,
+                        oneHandedMode = oneHandedMode,
+                        isSplitKeyboardEnabled = isSplitKeyboardEnabled,
+                        verticalFold = verticalFold,
                         modifier = keyAreaModifier,
                     )
                 }
@@ -115,32 +128,77 @@ private fun KeyboardSurface(
     coordinator: KeyTouchCoordinator,
     popupHost: PopupHost,
     onHeightFactorChanged: (Float) -> Unit,
+    oneHandedMode: OneHandedMode,
+    isSplitKeyboardEnabled: Boolean,
+    verticalFold: VerticalFoldBounds?,
     modifier: Modifier = Modifier,
 ) {
     val resources = LocalResources.current
+    val configuration = LocalConfiguration.current
+    val density = LocalDensity.current.density
     val isLandscape = isLandscape()
     val baseKeyHeight = remember(resources) { resources.getDimension(R.dimen.key_height) }
     val keyMarginH = remember(resources) { resources.getDimensionPixelSize(R.dimen.key_marginH) }
     val keyMarginV = remember(resources) { resources.getDimensionPixelSize(R.dimen.key_marginV) }
 
-    BoxWithConstraints(modifier = modifier) {
+    var containerWindowLeftPx by remember { mutableIntStateOf(0) }
+
+    BoxWithConstraints(
+        modifier =
+            modifier.onGloballyPositioned { coords ->
+                val leftPx = coords.positionInWindow().x.roundToInt()
+                if (leftPx != containerWindowLeftPx) containerWindowLeftPx = leftPx
+            },
+    ) {
         val containerWidth = constraints.maxWidth
-        val keyDimensions = remember(
+        val splitSpec = remember(
             containerWidth,
+            containerWindowLeftPx,
+            density,
+            configuration.smallestScreenWidthDp,
+            verticalFold,
+            isSplitKeyboardEnabled,
+            oneHandedMode,
+            layout.mode,
+        ) {
+            SplitKeyboardPolicy.resolveSplitSpec(
+                containerWidthPx = containerWidth,
+                density = density,
+                smallestScreenWidthDp = configuration.smallestScreenWidthDp,
+                verticalFold = verticalFold,
+                isSplitEnabled = isSplitKeyboardEnabled,
+                oneHandedMode = oneHandedMode,
+                mode = layout.mode,
+                containerWindowLeftPx = containerWindowLeftPx,
+            )
+        }
+        val isSplit = splitSpec != null
+        val solverWidth = splitSpec?.effectiveKeyAreaWidth ?: containerWidth
+        val compactLandscapeHeight = SplitKeyboardPolicy.useCompactLandscapeHeight(
+            isLandscape = isLandscape,
+            isSplit = isSplit,
+            screenHeightDp = configuration.screenHeightDp,
+        )
+        val keyDimensions = remember(
+            solverWidth,
             keyMarginH,
             keyMarginV,
             baseKeyHeight,
             isLandscape,
+            compactLandscapeHeight,
+            isSplit,
             appearance.keyHeightScale,
         ) {
             KeyboardLayoutSolver.solveKeyDimensions(
                 KeyDimensionsInput(
-                    containerWidth = containerWidth,
+                    containerWidth = solverWidth,
                     keyMarginH = keyMarginH,
                     keyMarginV = keyMarginV,
                     baseKeyHeight = baseKeyHeight,
                     isLandscape = isLandscape,
                     keyHeightScale = appearance.keyHeightScale,
+                    isSplit = isSplit,
+                    compactLandscapeHeight = compactLandscapeHeight,
                 ),
             )
         }
@@ -154,28 +212,34 @@ private fun KeyboardSurface(
             keyVariation = keyVariation,
             coordinator = coordinator,
             popupHost = popupHost,
+            splitSpec = splitSpec,
         )
     }
 }
 
 /**
- * Replicates the legacy inset math that ran inside the imperative
- * `setOnApplyWindowInsetsListener` block:
- * `bottom = max(navigationBars, mandatorySystemGestures, systemGestures) × 0.9f`.
- * The 0.9× factor is kept from that legacy math and
- * pins `INVARIANT_keyboard_navbar_inset_padding_factor`. The overlays that cover the
- * keyboard (expanded candidates, symbols, layouts, settings) keep their content above the
- * same inset.
+ * The keyboard's bottom gap ([KeyboardBottomInset], `INVARIANT_keyboard_navbar_inset_padding`),
+ * read from Compose `WindowInsets`. The overlays that cover the keyboard (expanded candidates,
+ * symbols, layouts, settings) keep their content above the same gap.
  */
 @Composable
-internal fun computeBottomInsetPadding(): Dp =
-    with(LocalDensity.current) {
-        val navBars = WindowInsets.navigationBars.getBottom(this)
-        val mandatory = WindowInsets.mandatorySystemGestures.getBottom(this)
-        val gestures = WindowInsets.systemGestures.getBottom(this)
-        val maxPx = maxOf(navBars, mandatory, gestures)
-        (maxPx * 0.9f).toDp()
+internal fun computeBottomInsetPadding(): Dp {
+    val context = LocalContext.current
+    val resources = LocalResources.current
+    return with(LocalDensity.current) {
+        val insetPx =
+            maxOf(
+                WindowInsets.navigationBars.getBottom(this),
+                WindowInsets.mandatorySystemGestures.getBottom(this),
+                WindowInsets.systemGestures.getBottom(this),
+            )
+        // Switching between three-button and gesture navigation changes the inset (> 0 vs 0 on
+        // a device that reports none for gestures), so the inset keys the settings read.
+        val isGestureNavigation = remember(insetPx) { KeyboardBottomInset.isGestureNavigation(context) }
+        val frameHeightPx = remember(resources) { KeyboardBottomInset.frameHeightPx(resources) }
+        KeyboardBottomInset.paddingPx(insetPx, frameHeightPx, isGestureNavigation).toDp()
     }
+}
 
 /**
  * Lays the key area out full width, or — one-handed — at [OneHandedMode.KEY_AREA_FRACTION]

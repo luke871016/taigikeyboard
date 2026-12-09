@@ -73,6 +73,9 @@ pub fn render_typed_separators(
         return None;
     }
     let mut out = String::with_capacity(roman.len());
+    if let Some(first) = tokens.first() {
+        out.push_str(&roman[..first.start]);
+    }
     for k in 0..tokens.len() {
         out.push_str(&roman[tokens[k].clone()]);
         match typed_run(k) {
@@ -81,6 +84,72 @@ pub fn render_typed_separators(
         }
     }
     Some(out)
+}
+
+/// Prepend a typed leading hyphen run (`-`, `--`, `---`) to a candidate's
+/// romanization without doubling any leading hyphen marker the dictionary row
+/// already carries (`--ah` under `--` stays `--ah`; `--tńg-khì` under `---`
+/// becomes `---tńg-khì`). Runs before [`syllable_joiner_display`] so Space/None
+/// Syllable Separator settings still render `--` as `·`. Borrows when nothing
+/// changes or when `roman` is empty / all hyphens.
+pub fn apply_leading_typed_separator<'a>(
+    roman: &'a str,
+    leading_run: &str,
+) -> std::borrow::Cow<'a, str> {
+    if leading_run.is_empty() || roman.is_empty() {
+        return std::borrow::Cow::Borrowed(roman);
+    }
+    let rest = roman.trim_start_matches('-');
+    let existing_len = roman.len() - rest.len();
+    if rest.is_empty() || (existing_len == leading_run.len() && roman.starts_with(leading_run)) {
+        return std::borrow::Cow::Borrowed(roman);
+    }
+    let mut out = String::with_capacity(leading_run.len() + rest.len());
+    out.push_str(leading_run);
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
+}
+
+/// Replace internal ASCII word spaces between romanization syllables with `-`
+/// when entering an explicit neutral-tone span (`kuí kang` → `kuí-kang`,
+/// `pàng tāng-lāi` → `pàng-tāng-lāi`, `káu--ge̍h tiông-iông` →
+/// `káu--ge̍h-tiông-iông`), so prepending `--` joins the whole word rather than
+/// resetting at dictionary word boundaries. A space beside an existing `-`
+/// (`khì --ah` → `khì--ah`) drops instead of stacking hyphens; leading/trailing
+/// spaces and spaces beside punctuation (`hó, hó`) stay as-is, and unchanged
+/// inputs borrow without allocating.
+pub fn hyphenate_roman_spaces<'a>(roman: &'a str) -> std::borrow::Cow<'a, str> {
+    if !roman.contains(' ') {
+        return std::borrow::Cow::Borrowed(roman);
+    }
+    let mut out = String::with_capacity(roman.len());
+    let mut chars = roman.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != ' ' {
+            out.push(c);
+            continue;
+        }
+        let mut space_count = 1usize;
+        while chars.next_if_eq(&' ').is_some() {
+            space_count += 1;
+        }
+        let prev = out.chars().next_back();
+        let next = chars.peek().copied();
+        if prev == Some('-') || next == Some('-') {
+            // Drop space adjacent to `-` (`khì --ah` → `khì--ah`).
+        } else if prev.is_some_and(crate::khinsiann::is_roman_syllable_char)
+            && next.is_some_and(crate::khinsiann::is_roman_syllable_char)
+        {
+            out.push('-');
+        } else {
+            out.extend(std::iter::repeat_n(' ', space_count));
+        }
+    }
+    if out == roman {
+        std::borrow::Cow::Borrowed(roman)
+    } else {
+        std::borrow::Cow::Owned(out)
+    }
 }
 
 /// Syllable Separator (`AppConfig.syllable_separator`, `behavioral-invariants.md`
@@ -249,6 +318,74 @@ mod tests {
         assert_eq!(run(3, " "), " \u{00b7}");
         assert_eq!(run(4, " "), " \u{00b7}\u{00b7}");
     }
+
+    #[test]
+    fn apply_leading_typed_separator_prefixes_without_doubling() {
+        use std::borrow::Cow;
+        assert_eq!(apply_leading_typed_separator("ah", "--"), "--ah");
+        assert!(matches!(
+            apply_leading_typed_separator("--ah", "--"),
+            Cow::Borrowed("--ah")
+        ));
+        assert_eq!(apply_leading_typed_separator("tńg-khì", "--"), "--tńg-khì");
+        assert_eq!(
+            apply_leading_typed_separator("tńg--khì", "--"),
+            "--tńg--khì"
+        );
+        assert_eq!(
+            apply_leading_typed_separator("--tńg-khì", "---"),
+            "---tńg-khì"
+        );
+        assert_eq!(apply_leading_typed_separator("tâi", "-"), "-tâi");
+        assert_eq!(apply_leading_typed_separator("Tńg-khì", "--"), "--Tńg-khì");
+        assert!(matches!(
+            apply_leading_typed_separator("", "--"),
+            Cow::Borrowed("")
+        ));
+        assert!(matches!(
+            apply_leading_typed_separator("--", "--"),
+            Cow::Borrowed("--")
+        ));
+        assert!(matches!(
+            apply_leading_typed_separator("ah", ""),
+            Cow::Borrowed("ah")
+        ));
+    }
+
+    #[test]
+    fn hyphenate_roman_spaces_replaces_internal_word_spaces_only() {
+        use std::borrow::Cow;
+        assert!(matches!(
+            hyphenate_roman_spaces("tshut-lâi"),
+            Cow::Borrowed("tshut-lâi")
+        ));
+        assert!(matches!(hyphenate_roman_spaces(""), Cow::Borrowed("")));
+        assert!(matches!(
+            hyphenate_roman_spaces(" kuí "),
+            Cow::Borrowed(" kuí ")
+        ));
+        assert_eq!(hyphenate_roman_spaces("kuí kang"), "kuí-kang");
+        assert_eq!(hyphenate_roman_spaces("pàng tāng-lāi"), "pàng-tāng-lāi");
+        assert_eq!(hyphenate_roman_spaces("tâi-pak lâng"), "tâi-pak-lâng");
+        assert_eq!(
+            hyphenate_roman_spaces("káu--ge̍h tiông-iông"),
+            "káu--ge̍h-tiông-iông"
+        );
+        assert_eq!(hyphenate_roman_spaces("iōng sai--ê"), "iōng-sai--ê");
+        assert_eq!(hyphenate_roman_spaces("--kuí kang"), "--kuí-kang");
+        assert_eq!(hyphenate_roman_spaces("khì --ah"), "khì--ah");
+        assert_eq!(hyphenate_roman_spaces("a  b"), "a-b");
+        assert_eq!(hyphenate_roman_spaces(" kuí kang "), " kuí-kang ");
+        assert!(matches!(
+            hyphenate_roman_spaces("hó, hó"),
+            Cow::Borrowed("hó, hó")
+        ));
+        assert_eq!(
+            hyphenate_roman_spaces("siâ\u{207f} lâng"),
+            "siâ\u{207f}-lâng"
+        );
+        assert_eq!(hyphenate_roman_spaces("tsáu hō\u{0358}"), "tsáu-hō\u{0358}");
+    }
 }
 
 #[cfg(test)]
@@ -350,5 +487,13 @@ mod render_typed_separators_tests {
                 "{typed} {runs:?} {roman}"
             );
         }
+    }
+
+    #[test]
+    fn preserves_leading_khinsiann_prefix_when_rewriting_interior_separator() {
+        assert_eq!(
+            render(Tl, "pangtanglai", &[(4, 1)], "--pàng tāng-lāi").as_deref(),
+            Some("--pàng-tāng-lāi")
+        );
     }
 }

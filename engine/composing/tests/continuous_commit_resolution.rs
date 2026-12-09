@@ -1,7 +1,7 @@
 //! R5 — a `CommitContinuous` has the engine resolve the document text
 //! (`composing::commit_text`) from the script it names, report what the
 //! commit did (`ComposingResponse.commit`) and hand back the pick's usage
-//! (`Applied.usage`); one naming no script is ignored.
+//! (`Applied.learning.usage`); one naming no script is ignored.
 //! Through `EngineHandle`, so a stale generation is exercised as the
 //! platforms meet it.
 
@@ -51,7 +51,7 @@ fn a_nail_then_a_final_pick_report_their_outcomes() {
     );
     let expected = resolution(CommitOutcome::Nailed, "tâi", true, false);
     assert_eq!(nailed.response.commit, Some(expected));
-    assert_eq!(nailed.usage, usage("台", "tâi", Some("台")));
+    assert_eq!(nailed.learning.usage, usage("台", "tâi", Some("台")));
     assert!(nailed.response.is_composing);
     assert_eq!(commit_text(&nailed.response), None);
 
@@ -63,7 +63,7 @@ fn a_nail_then_a_final_pick_report_their_outcomes() {
     );
     let expected = resolution(CommitOutcome::Finalized, "gí", true, true);
     assert_eq!(finalized.response.commit, Some(expected));
-    assert_eq!(finalized.usage, usage("語", "gí", Some("語")));
+    assert_eq!(finalized.learning.usage, usage("語", "gí", Some("語")));
     assert!(!finalized.response.is_composing);
     assert_eq!(commit_text(&finalized.response).as_deref(), Some("tâi gí"));
 }
@@ -147,7 +147,7 @@ fn a_hyphen_tail_earns_no_space() {
     );
     let expected = resolution(CommitOutcome::Finalized, "tâi-", true, false);
     assert_eq!(applied.response.commit, Some(expected));
-    assert_eq!(applied.usage, usage("tâi-", "tâi-", None));
+    assert_eq!(applied.learning.usage, usage("tâi-", "tâi-", None));
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn a_stale_generation_is_ignored_and_counts_nothing() {
         &config,
     );
     assert_eq!(applied.response.commit, Some(ignored()));
-    assert_eq!(applied.usage, None);
+    assert_eq!(applied.learning.usage, None);
     assert!(applied.response.effect.is_empty());
 }
 
@@ -179,7 +179,7 @@ fn a_rejected_pick_is_ignored_and_changes_nothing() {
     }
     let applied = send(&handle, 1, no_identity, &config);
     assert_eq!(applied.response.commit, Some(ignored()));
-    assert_eq!(applied.usage, None);
+    assert_eq!(applied.learning.usage, None);
     assert!(applied.response.effect.is_empty());
     assert!(
         applied.response.is_composing,
@@ -202,7 +202,7 @@ fn the_other_script_of_a_one_script_pick_is_its_romanization() {
     );
     let expected = resolution(CommitOutcome::Finalized, "tâi", true, true);
     assert_eq!(applied.response.commit, Some(expected));
-    assert_eq!(applied.usage, usage("tâi", "tâi", None));
+    assert_eq!(applied.learning.usage, usage("tâi", "tâi", None));
     assert_eq!(commit_text(&applied.response).as_deref(), Some("tâi"));
 }
 
@@ -220,7 +220,7 @@ fn the_other_script_of_a_hanji_pick_is_counted_under_its_identity() {
     assert_eq!(applied.response.commit, Some(expected));
     // The other script counts under the same `(hanji ?? roman, TL)` pair as
     // the lead: identity never follows the rendering (Core Principle #6).
-    assert_eq!(applied.usage, usage("台", "tâi", Some("台")));
+    assert_eq!(applied.learning.usage, usage("台", "tâi", Some("台")));
 }
 
 #[test]
@@ -242,7 +242,7 @@ fn a_tps_pick_without_hanji_writes_its_bopomofo_and_earns_no_space() {
     let expected = resolution(CommitOutcome::Finalized, "ㄉㄞˊ", false, false);
     assert_eq!(applied.response.commit, Some(expected));
     assert_eq!(commit_text(&applied.response).as_deref(), Some("ㄉㄞˊ"));
-    assert_eq!(applied.usage, usage("tâi", "tâi", None));
+    assert_eq!(applied.learning.usage, usage("tâi", "tâi", None));
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn a_commit_naming_no_script_is_ignored() {
         &config,
     );
     assert_eq!(applied.response.commit, Some(ignored()));
-    assert_eq!(applied.usage, None);
+    assert_eq!(applied.learning.usage, None);
     assert!(applied.response.effect.is_empty());
     assert!(
         applied.response.is_composing,
@@ -547,5 +547,217 @@ fn a_one_syllable_reading_of_the_same_buffer_is_no_abbreviation_pick() {
         pick(CommitScript::Lead, "sī", Some("是"), "sī", 2),
         &config,
     );
-    assert_eq!(applied.usage.map(|usage| usage.abbreviation), Some(false));
+    assert_eq!(
+        applied.learning.usage.map(|usage| usage.abbreviation),
+        Some(false)
+    );
+}
+
+// INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+#[test]
+fn leading_hyphen_final_commit_swallows_once_and_respects_separator() {
+    use composing::Intent;
+    use protos::engine::SyllableSeparator::{Hyphen, None, Space};
+
+    // Candidate pick of `--ah` under default Hyphen separator swallows preceding space
+    // and still earns a trailing auto-space.
+    let config = config_tl();
+    let handle = continuous("--ah", 1, &config);
+    let applied = send(
+        &handle,
+        1,
+        pick(CommitScript::Lead, "--ah", Option::None, "--ah", 4),
+        &config,
+    );
+    let commit = applied.response.commit.as_ref().unwrap();
+    assert!(commit.swallows_preceding_auto_space);
+    assert!(commit.earns_auto_space);
+    assert_eq!(commit_text(&applied.response).as_deref(), Some("--ah"));
+
+    // Partial nail of `--tng` before `khi`: preedit advertises `opens_with_hyphen = true`,
+    // the intermediate nail does NOT swallow, and finalizing the last segment DOES swallow once.
+    let handle = continuous("--tngkhi", 2, &config);
+    let nailed = send(
+        &handle,
+        2,
+        pick(CommitScript::Lead, "--tńg", Some("--轉"), "tńg", 5),
+        &config,
+    );
+    let nailed_commit = nailed.response.commit.unwrap();
+    assert_eq!(nailed_commit.outcome(), CommitOutcome::Nailed);
+    assert!(!nailed_commit.swallows_preceding_auto_space);
+    assert!(nailed.response.preedit.unwrap().opens_with_hyphen);
+
+    let finalized = send(
+        &handle,
+        2,
+        pick(CommitScript::Lead, "-khì", Some("-去"), "khì", 3),
+        &config,
+    );
+    let finalized_commit = finalized.response.commit.unwrap();
+    assert_eq!(finalized_commit.outcome(), CommitOutcome::Finalized);
+    assert!(finalized_commit.swallows_preceding_auto_space);
+    assert!(finalized_commit.earns_auto_space);
+
+    // Romanization-led pick vs Hanji pick (with or without `khinsiann_in_hanji`), and brackets.
+    for hanji_first in [false, true] {
+        let cfg = AppConfig {
+            is_hanji_first: hanji_first,
+            ..config_tl()
+        };
+        let handle = continuous("--tngkhi", 3, &cfg);
+        let applied = send(
+            &handle,
+            3,
+            pick(
+                CommitScript::Lead,
+                "--tńg-khì",
+                Some("--轉-去"),
+                "tńg-khì",
+                8,
+            ),
+            &cfg,
+        );
+        let commit = applied.response.commit.unwrap();
+        assert!(
+            commit.swallows_preceding_auto_space,
+            "hanji_first={hanji_first}"
+        );
+        assert_eq!(commit.earns_auto_space, !hanji_first);
+    }
+
+    // Deleting the leading hyphen before committing keeps the preceding space.
+    let mut engine = composing::Engine::new();
+    engine.apply(Intent::Start { text: "-ah".into() }, &config);
+    assert!(
+        engine
+            .apply(
+                Intent::MoveCaret {
+                    direction: Some(composing::api::CaretDirection::Start)
+                },
+                &config
+            )
+            .preedit
+            .unwrap()
+            .opens_with_hyphen
+    );
+    // Advance past '-' and delete it.
+    engine.apply(
+        Intent::MoveCaret {
+            direction: Some(composing::api::CaretDirection::Right),
+        },
+        &config,
+    );
+    let after_delete = engine.apply(Intent::DeleteBackward, &config);
+    assert!(!after_delete.preedit.unwrap().opens_with_hyphen);
+    let raw_commit = engine.apply(Intent::CommitRaw, &config);
+    assert!(!raw_commit.commit.unwrap().swallows_preceding_auto_space);
+
+    // Standalone hyphen-only buffer (`-`, `--`) via CommitRaw swallows without earning trailing space.
+    for raw in ["-", "--"] {
+        let mut engine = composing::Engine::new();
+        engine.apply(Intent::Start { text: raw.into() }, &config);
+        let commit = engine.apply(Intent::CommitRaw, &config).commit.unwrap();
+        assert!(commit.swallows_preceding_auto_space, "{raw}");
+        assert!(!commit.earns_auto_space, "{raw}");
+    }
+
+    // SyllableSeparator interaction for rendered candidate picks vs CommitRaw.
+    for (sep, picked_roman, expected_swallow) in [
+        (Hyphen, "--ah", true),
+        (None, "·ah", true),
+        (Space, "·ah", false),
+        (None, "siánn", true),
+        (Space, "siánn", false),
+    ] {
+        let cfg = AppConfig {
+            syllable_separator: sep as i32,
+            ..config_tl()
+        };
+        let raw = if picked_roman == "siánn" {
+            "-siann"
+        } else {
+            "--ah"
+        };
+        let handle = continuous(raw, 4, &cfg);
+        let commit = send(
+            &handle,
+            4,
+            pick(
+                CommitScript::Lead,
+                picked_roman,
+                Option::None,
+                raw,
+                raw.len() as u32,
+            ),
+            &cfg,
+        )
+        .response
+        .commit
+        .unwrap();
+        assert_eq!(
+            commit.swallows_preceding_auto_space, expected_swallow,
+            "{sep:?} {picked_roman}"
+        );
+
+        // Raw Enter keeps the typed `--ah` / `-siann`, so it always starts with `-` and swallows.
+        let mut engine = composing::Engine::new();
+        engine.apply(Intent::Start { text: raw.into() }, &cfg);
+        assert!(
+            engine
+                .apply(Intent::CommitRaw, &cfg)
+                .commit
+                .unwrap()
+                .swallows_preceding_auto_space
+        );
+    }
+
+    // TPS: CommitContinuous on Hanji `--轉-去` swallows, while Hanji-less `˙ㄚㆷ` keeps space;
+    // CommitAsShown / CommitRaw on literal `--` / `--轉-去` swallows.
+    let tps = AppConfig {
+        input_mode: "tps".into(),
+        ..config_tl()
+    };
+    let handle = continuous("--ㄚㆷ", 5, &tps);
+    let bopomofo_commit = send(
+        &handle,
+        5,
+        pick(CommitScript::Lead, "--ah", Option::None, "--ah", 8),
+        &tps,
+    )
+    .response
+    .commit
+    .unwrap();
+    assert_eq!(bopomofo_commit.document_text, "\u{02d9}ㄚㆷ");
+    assert!(!bopomofo_commit.swallows_preceding_auto_space);
+
+    let tps_raw = "--ㄉㆭˋㄎㄧ˪";
+    let handle = continuous(tps_raw, 6, &tps);
+    let hanji_commit = send(
+        &handle,
+        6,
+        pick(
+            CommitScript::Lead,
+            "--tńg-khì",
+            Some("--轉-去"),
+            "--tńg-khì",
+            tps_raw.len() as u32,
+        ),
+        &tps,
+    )
+    .response
+    .commit
+    .unwrap();
+    assert_eq!(hanji_commit.outcome(), CommitOutcome::Finalized);
+    assert!(hanji_commit.swallows_preceding_auto_space);
+
+    let mut engine = composing::Engine::new();
+    engine.apply(Intent::Start { text: "--".into() }, &tps);
+    assert!(
+        engine
+            .apply(Intent::CommitAsShown, &tps)
+            .commit
+            .unwrap()
+            .swallows_preceding_auto_space
+    );
 }

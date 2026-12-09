@@ -42,7 +42,7 @@ android {
         // Android at once by `make version-mobile x.y.z` (the mobile train;
         // macOS + Windows are the separately numbered desktop train).
         versionCode = (System.currentTimeMillis() / 60_000L).toInt()
-        versionName = "3.10.0"
+        versionName = "3.10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -207,6 +207,10 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.material:material-icons-core")
+
+    // Observe FoldingFeature in InputMethodService for foldable split keyboard
+    // (minCompileSdk=34 <= compileSdk 36).
+    implementation("androidx.window:window:1.5.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     // PreviewAssetGeneratorTest renders KeyboardPreviewPanel with a Compose test rule.

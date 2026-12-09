@@ -137,6 +137,18 @@ public class ComposingManager: ComposingStateProvider, ContinuousCandidateFetche
         return !transition.effects.isEmpty
     }
 
+    /// The ↻ key while composing: the engine turns the glyph before the caret into the next member
+    /// of its ring, as typed (`TpsCycle`); a glyph in no ring changes nothing.
+    public func tpsCycle(_ rings: [[String]]) {
+        logger.debug("[COMPOSE] fn=tpsCycle rings=\(rings.count)")
+        apply(RustEngineBridge.composingTpsCycle(
+            rings,
+            settings: settingsProvider.current,
+            generation: currentGeneration,
+            nextWordContext: nextWordContext?(),
+        ))
+    }
+
     // MARK: - v3.5.8 Phase 7B — Continuous-input adapters
 
     /// Synchronous span-local candidate query. Read-only; engine returns the
@@ -228,7 +240,10 @@ public class ComposingManager: ComposingStateProvider, ContinuousCandidateFetche
         ))
     }
 
-    public func commitComposition() {
+    /// Returns what the commit did (`.finalized` carries the engine's
+    /// auto-space verdict for the Return key).
+    @discardableResult
+    public func commitComposition() -> RustEngineBridge.ContinuousCommitOutcome {
         logger.debug("[COMPOSE] fn=commitComposition")
         // Model B (§10.3 + v3.5.8 Phase 9 Finding 2): finalize the WHOLE
         // current composition. Route through `CommitRaw` — under Continuous
@@ -236,12 +251,13 @@ public class ComposingManager: ComposingStateProvider, ContinuousCandidateFetche
         // whole composition) and applies its terminal next-word handshake; it builds the
         // string from engine state, so there is no prefix duplication.
         // Idle → `CommitRaw` is a no-op.
-        let settings = settingsProvider.current
-        applyAsSelfCommit(RustEngineBridge.composingCommitRaw(
-            settings: settings,
+        let result = RustEngineBridge.composingCommitRaw(
+            settings: settingsProvider.current,
             generation: currentGeneration,
             nextWordContext: nextWordContext?(),
-        ))
+        )
+        applyAsSelfCommit(result.transition)
+        return result.outcome
     }
 
     public func commitPreeditThenInsertExternal(_ text: String) {

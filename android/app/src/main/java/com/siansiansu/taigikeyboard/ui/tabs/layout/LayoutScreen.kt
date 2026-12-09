@@ -1,5 +1,8 @@
 package com.siansiansu.taigikeyboard.ui.tabs.layout
 
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -7,10 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -25,6 +30,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.siansiansu.taigikeyboard.i18n.LocalStringResolver
 import com.siansiansu.taigikeyboard.i18n.generated.L10n
@@ -33,6 +39,7 @@ import com.siansiansu.taigikeyboard.i18n.generated.commonDuplicateName
 import com.siansiansu.taigikeyboard.i18n.stringRes
 import com.siansiansu.taigikeyboard.ime.settings.PrefHelper
 import com.siansiansu.taigikeyboard.ime.text.layout.CustomLayout
+import com.siansiansu.taigikeyboard.ime.text.layout.CustomLayoutLink
 import com.siansiansu.taigikeyboard.ime.text.layout.CustomLayoutTables
 import com.siansiansu.taigikeyboard.ime.text.layout.KeyboardLayoutOption
 import com.siansiansu.taigikeyboard.ime.text.layout.KeyboardLayoutOptions
@@ -52,7 +59,8 @@ import com.siansiansu.taigikeyboard.ui.theme.AppStyle
 // Layout tab main screen: shelves of layout cards (shared gallery chrome with the Theme tab) —
 // Custom Layouts (a create card whose dialog names the layout and picks where it shows, then opens
 // LayoutEditorActivity; then the user's layouts with an
-// apply / edit / duplicate / delete menu), Universal (one key table for both scripts),
+// apply / edit / share / duplicate / delete menu; a link pasted into the create dialog adds the layout
+// it carries instead), Universal (one key table for both scripts),
 // Tâi-lô and Pe̍h-ōe-jī (the layouts whose POJ keys differ, once per script), Phonetic Symbols.
 // A Tâi-lô / Pe̍h-ōe-jī card applies its layout and switches the input mode to that script.
 // Mirrors iOS LayoutTab.
@@ -112,6 +120,9 @@ fun LayoutScreen(
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     // Where the new layout shows, picked in the create dialog; starts from the new draft's each time it opens.
     var createUse by rememberSaveable { mutableStateOf(LayoutUse.UNIVERSAL) }
+    // A shared layout link pasted into the create dialog; when set, OK imports it instead of creating.
+    var createLink by rememberSaveable { mutableStateOf("") }
+    val canCreateLayout = customLayouts.size < CustomLayout.MAX_CUSTOM_LAYOUTS
     // A built-in card is selected only while no custom layout is (iOS LayoutTab), so tapping the
     // base of the active custom layout selects the built-in one.
     val isChoiceSelected: (LayoutChoice) -> Boolean = { choice ->
@@ -161,7 +172,6 @@ fun LayoutScreen(
                     .padding(bottom = AppStyle.scrollContentBottomPadding),
             verticalArrangement = Arrangement.spacedBy(AppStyle.sectionSpacing),
         ) {
-            val canCreateLayout = customLayouts.size < CustomLayout.MAX_CUSTOM_LAYOUTS
             GalleryShelf(L10n.layoutCustomLayoutsSection) {
                 // Create-new card leads the shelf, hidden once the cap is reached (mirrors iOS).
                 if (canCreateLayout) {
@@ -169,6 +179,7 @@ fun LayoutScreen(
                         title = L10n.layoutCreateNewLayout,
                         onClick = {
                             createUse = LayoutEditorActivity.newDraft(prefs, tables).use
+                            createLink = ""
                             showCreateDialog = true
                         },
                     )
@@ -195,6 +206,12 @@ fun LayoutScreen(
                                         add(
                                             GalleryCardAction(L10n.commonEdit) {
                                                 context.startActivity(LayoutEditorActivity.editIntent(context, layout.id))
+                                            },
+                                        )
+                                        // Text only, like the menu's other items (ui-style-guide § External links exception).
+                                        add(
+                                            GalleryCardAction(L10n.layoutShare) {
+                                                shareLayoutLink(context, CustomLayoutLink.text(layout))
                                             },
                                         )
                                         // A new layout, so hidden at the cap like the create card (mirrors iOS).
@@ -233,12 +250,42 @@ fun LayoutScreen(
             confirmLabel = L10n.commonOk,
             onConfirm = { entered ->
                 showCreateDialog = false
-                val name = entered.trim().ifEmpty { stringResolver.resolve(StringKey.LAYOUT_EDITOR_TITLE_NEW) }
-                context.startActivity(LayoutEditorActivity.createIntent(context, name, createUse))
+                val defaultName = stringResolver.resolve(StringKey.LAYOUT_EDITOR_TITLE_NEW)
+                val link = createLink.trim()
+                if (link.isEmpty()) {
+                    context.startActivity(LayoutEditorActivity.createIntent(context, entered.trim().ifEmpty { defaultName }, createUse))
+                } else {
+                    // The link's own name and use; the name field is for a new layout only.
+                    val layout = CustomLayoutLink.layout(link, tables)?.let { it.copy(name = it.name.trim().ifEmpty { defaultName }) }
+                    if (layout == null || !prefs.importCustomLayout(layout)) {
+                        Toast.makeText(context, stringResolver.resolve(StringKey.COMMON_IMPORT_FAILED), Toast.LENGTH_SHORT).show()
+                    }
+                }
             },
             onDismiss = { showCreateDialog = false },
         ) {
             UseMenu(uses = LayoutUse.entries, selected = createUse, onSelect = { createUse = it })
+            OutlinedTextField(
+                value = createLink,
+                // Longer text never holds a link the reader accepts; the cap keeps saved state small.
+                onValueChange = { if (it.length <= CustomLayoutLink.MAX_LENGTH) createLink = it },
+                singleLine = true,
+                placeholder = { Text(L10n.layoutImportLayout) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, autoCorrectEnabled = false),
+            )
         }
     }
+}
+
+/** Opens the system chooser with [link] as plain text; copy, mail and chat apps come from it. */
+private fun shareLayoutLink(
+    context: Context,
+    link: String,
+) {
+    val send =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, link)
+        }
+    context.startActivity(Intent.createChooser(send, null))
 }

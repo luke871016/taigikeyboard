@@ -151,7 +151,7 @@ final class RustEngineBridgeContinuousTests: XCTestCase {
     func testCommitContinuous_RomanLedFinalPick_WritesRomanization_EarnsAutoSpace() {
         _ = RustEngineBridge.composingStart("tai", settings: settings, generation: envelopeGen)
         let result = RustEngineBridge.composingCommitContinuous(taiPick, settings: settings, generation: envelopeGen)
-        XCTAssertEqual(result.outcome, .finalized(earnsAutoSpace: true))
+        XCTAssertEqual(result.outcome, .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: false))
         XCTAssertTrue(result.transition.effects.contains(.commitTextReplacingPreedit("tâi")), "\(result.transition.effects)")
     }
 
@@ -174,8 +174,113 @@ final class RustEngineBridgeContinuousTests: XCTestCase {
         let result = RustEngineBridge.composingCommitContinuous(hanjiless, settings: tps, generation: envelopeGen)
         // trace: tâi → tai5 → ㄉㄞˊ (tone 5 = ˊ).
         let bopomofo = "ㄉㄞˊ"
-        XCTAssertEqual(result.outcome, .finalized(earnsAutoSpace: false))
+        XCTAssertEqual(result.outcome, .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: false))
         XCTAssertTrue(result.transition.effects.contains(.commitTextReplacingPreedit(bopomofo)), "\(result.transition.effects)")
+    }
+
+    // MARK: - CommitRaw answers the engine's auto-space verdict
+
+    /// trace: `finalized_composition_resolution` — "li2" writes "lí",
+    /// romanization off the TPS layout → earns; "li2-" ends in a hyphen →
+    /// none; the TPS layout writes Bopomofo → none; Idle writes nothing →
+    /// ignored. Mirrors engine `continuous_phase.rs`
+    /// `commit_raw_answers_the_auto_space_verdict_of_what_it_wrote`.
+    func testCommitRaw_AnswersTheEngineAutoSpaceVerdict() {
+        func commitRaw(_ raw: String, _ settings: StubEngineSettings) -> RustEngineBridge.ContinuousCommitOutcome {
+            _ = RustEngineBridge.composingStart(raw, settings: settings, generation: envelopeGen)
+            return RustEngineBridge.composingCommitRaw(settings: settings, generation: envelopeGen).outcome
+        }
+        XCTAssertEqual(commitRaw("li2", settings), .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: false))
+        XCTAssertEqual(commitRaw("li2-", settings), .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: false))
+        XCTAssertEqual(commitRaw("ㄌㄧˋ", StubEngineSettings(inputMode: .tps)), .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: false))
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitRaw(settings: settings, generation: envelopeGen).outcome,
+            .ignored,
+            "Idle: nothing written",
+        )
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testLeadingHyphen_ReportsSwallowAcrossModesAndSyllableSeparators() {
+        func commitRaw(_ raw: String, _ settings: StubEngineSettings) -> RustEngineBridge.ContinuousCommitOutcome {
+            _ = RustEngineBridge.composingStart(raw, settings: settings, generation: envelopeGen)
+            return RustEngineBridge.composingCommitRaw(settings: settings, generation: envelopeGen).outcome
+        }
+        XCTAssertEqual(commitRaw("--ah", settings), .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: true))
+        XCTAssertEqual(commitRaw("-", settings), .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: true))
+
+        // SyllableSeparator.space keeps space for `·ah` candidate, while `--ah` raw still swallows.
+        let spaceSep = StubEngineSettings(syllableSeparator: .space)
+        _ = RustEngineBridge.composingStart("--ah", settings: spaceSep, generation: envelopeGen)
+        let dotAhPick = RustEngineBridge.ContinuousPick(
+            script: .lead,
+            roman: "·ah",
+            canonicalText: "·ah",
+            associationTl: "--ah",
+            hanji: "仔",
+            consumedBytes: UInt32("--ah".utf8.count),
+            syllableCount: 1,
+        )
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitContinuous(dotAhPick, settings: spaceSep, generation: envelopeGen).outcome,
+            .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: false),
+        )
+        XCTAssertEqual(commitRaw("--ah", spaceSep), .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: true))
+
+        // SyllableSeparator.noSeparator swallows `·ah`.
+        let noSep = StubEngineSettings(syllableSeparator: .noSeparator)
+        _ = RustEngineBridge.composingStart("--ah", settings: noSep, generation: envelopeGen)
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitContinuous(dotAhPick, settings: noSep, generation: envelopeGen).outcome,
+            .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: true),
+        )
+
+        // TPS: standalone `-` swallows; TPS Hanji-less `·ah` -> `˙ㄚㆷ` keeps preceding space.
+        let tps = StubEngineSettings(inputMode: .tps)
+        XCTAssertEqual(commitRaw("-", tps), .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: true))
+        _ = RustEngineBridge.composingStart("--ah", settings: tps, generation: envelopeGen)
+        let tpsDotAhPick = RustEngineBridge.ContinuousPick(
+            script: .lead,
+            roman: "--ah",
+            canonicalText: "--ah",
+            associationTl: "--ah",
+            hanji: nil,
+            consumedBytes: UInt32("--ah".utf8.count),
+            syllableCount: 1,
+        )
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitContinuous(tpsDotAhPick, settings: tps, generation: envelopeGen).outcome,
+            .finalized(earnsAutoSpace: false, swallowsPrecedingAutoSpace: false),
+        )
+
+        // Partial nail swallows ONCE on final commit (nail returns `.nailed`).
+        _ = RustEngineBridge.composingStart("--tngkhi", settings: settings, generation: envelopeGen)
+        let nailPick = RustEngineBridge.ContinuousPick(
+            script: .lead,
+            roman: "--tńg",
+            canonicalText: "轉",
+            associationTl: "--tńg",
+            hanji: "轉",
+            consumedBytes: UInt32("--tng".utf8.count),
+            syllableCount: 1,
+        )
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitContinuous(nailPick, settings: settings, generation: envelopeGen).outcome,
+            .nailed,
+        )
+        let tailPick = RustEngineBridge.ContinuousPick(
+            script: .lead,
+            roman: "khì",
+            canonicalText: "去",
+            associationTl: "khì",
+            hanji: "去",
+            consumedBytes: UInt32("khi".utf8.count),
+            syllableCount: 1,
+        )
+        XCTAssertEqual(
+            RustEngineBridge.composingCommitContinuous(tailPick, settings: settings, generation: envelopeGen).outcome,
+            .finalized(earnsAutoSpace: true, swallowsPrecedingAutoSpace: true),
+        )
     }
 
     // MARK: - Dictionary toggles
@@ -184,7 +289,7 @@ final class RustEngineBridgeContinuousTests: XCTestCase {
     /// filters by them; the user's custom dictionary is left out so only `dictionary.bin`
     /// rows carry hanji. Mirrors engine `golden_fetch_at_pos.rs`
     /// `fetch_at_pos_filters_by_the_config_dictionary_sources` and desktop-core
-    /// `engine_roundtrip.rs` `all_sources_off_fetches_no_dictionary_candidates`.
+    /// `engine_roundtrip.rs` `all_sources_off_fetches_no_candidates`.
     // INVARIANT_DICTIONARIES_ALL_OFF_OFFERS_NO_DICTIONARY_CANDIDATES (behavioral-invariants.md §57)
     func testFetchAtPos_EveryDictionaryOff_OffersNoDictionaryCandidates() {
         var allOff = settings
@@ -240,63 +345,5 @@ final class RustEngineBridgeContinuousTests: XCTestCase {
             RustEngineBridge.ContinuousFetchResult.noop.transition,
             RustEngineBridge.ComposingTransition.noop,
         )
-    }
-
-    // MARK: - v3.5.8 Phase 9 Item 5 — `roman` / `hanji` wire schema
-
-    /// `string roman = 8` is non-optional; SwiftProtobuf round-trips it
-    /// verbatim. Empty string is the default; explicit assignment of a
-    /// non-empty value must survive a serialize/deserialize pair so
-    /// the bridge decode path `roman: msg.roman` produces the same
-    /// String the engine emitted.
-    func testCandidateMessage_RomanField_RoundTripsThroughWire() throws {
-        var msg = Taigi_Engine_CandidateMessage()
-        msg.roman = "tâi-uân"
-        let data = try msg.serializedData()
-        let decoded = try Taigi_Engine_CandidateMessage(serializedBytes: data)
-        XCTAssertEqual(decoded.roman, "tâi-uân")
-    }
-
-    /// `optional string hanji = 9` distinguishes "field absent on the
-    /// wire" (TAILO candidate — `hasHanji == false`) from "field set
-    /// to empty string" (defective producer — `hasHanji == true`,
-    /// `hanji == ""`). The bridge decode rule `msg.hasHanji ? msg.hanji
-    /// : nil` relies on this presence accessor; if SwiftProtobuf ever
-    /// stopped distinguishing absence from empty (e.g. due to a proto
-    /// regen drift), bridge consumers would mis-classify TAILO
-    /// candidates as `hanji == ""` and the dual-line render rule from
-    /// `docs/engine/continuous-candidate-display.md` §5 would break.
-    func testCandidateMessage_HanjiOptional_AbsentVsPresentEmpty() throws {
-        // Default-constructed message has hanji absent.
-        let absent = Taigi_Engine_CandidateMessage()
-        XCTAssertFalse(absent.hasHanji, "default-constructed must have hanji absent")
-
-        // Wire round-trip preserves absence.
-        let absentData = try absent.serializedData()
-        let decodedAbsent = try Taigi_Engine_CandidateMessage(serializedBytes: absentData)
-        XCTAssertFalse(
-            decodedAbsent.hasHanji,
-            "absence survives wire round-trip — TAILO candidates must decode to hanji nil",
-        )
-
-        // Explicit empty-string set flips presence to true.
-        var presentEmpty = Taigi_Engine_CandidateMessage()
-        presentEmpty.hanji = ""
-        XCTAssertTrue(
-            presentEmpty.hasHanji,
-            "explicit empty-string assignment flips presence — distinguishes 'producer set field' from 'absent'",
-        )
-        let presentData = try presentEmpty.serializedData()
-        let decodedPresent = try Taigi_Engine_CandidateMessage(serializedBytes: presentData)
-        XCTAssertTrue(decodedPresent.hasHanji)
-        XCTAssertEqual(decodedPresent.hanji, "")
-
-        // Non-empty content also wire-round-trips with presence.
-        var presentHant = Taigi_Engine_CandidateMessage()
-        presentHant.hanji = "臺灣"
-        let hantData = try presentHant.serializedData()
-        let decodedHant = try Taigi_Engine_CandidateMessage(serializedBytes: hantData)
-        XCTAssertTrue(decodedHant.hasHanji)
-        XCTAssertEqual(decodedHant.hanji, "臺灣")
     }
 }

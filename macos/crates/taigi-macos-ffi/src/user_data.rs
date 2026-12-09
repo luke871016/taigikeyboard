@@ -127,7 +127,6 @@ fn serve_user_data(request: &UserDataRequest) -> Result<UserDataReply, Refusal> 
                         custom_dictionary: imported.custom_dictionary,
                         frequency: imported.frequency,
                         association: imported.association,
-                        learned_phrases: imported.learned_phrases,
                     })
                 },
             ))
@@ -314,7 +313,6 @@ fn from_proto_learning_record(
 pub(crate) fn rules() -> UserDataRulesReply {
     UserDataRulesReply {
         page_size: u32::try_from(PAGE_SIZE).unwrap_or(u32::MAX),
-        custom_csv_max_file_bytes: dispatch::CUSTOM_CSV_MAX_FILE_BYTES,
         learning_record_max_count: MAX_COUNT,
         learning_record_kinds: KINDS
             .into_iter()
@@ -485,7 +483,6 @@ mod tests {
     fn rules_match_desktop_core_constants() {
         let reply = rules();
         assert_eq!(reply.page_size, 10);
-        assert_eq!(reply.custom_csv_max_file_bytes, 5 * 1024 * 1024);
         assert_eq!(reply.learning_record_max_count, 1_000_000);
         assert_eq!(reply.backup_open_extensions, vec!["taigi", "json"]);
 

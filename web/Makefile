@@ -6,6 +6,10 @@
 export PATH := $(HOME)/.cargo/bin:$(PATH)
 SHELL := /bin/bash
 
+# Quiet test output by default (`VERBOSE=1` restores full per-test output).
+VERBOSE ?=
+CARGO_TEST_FLAGS := $(if $(filter-out 0 false no,$(VERBOSE)),,-q)
+
 TARGET := wasm32-unknown-unknown
 # SQLite's C (`sqlite-wasm-rs`) is compiled and archived for this target with
 # zig (mise.toml). Apple's clang has no WebAssembly backend; Apple's `ar` cannot
@@ -31,7 +35,7 @@ help:
 	@echo "Web version — dev loop"
 	@echo ""
 	@echo "  make check   - The gate: native tests + build + Node smoke test + clippy + typecheck + biome + fmt --check"
-	@echo "  make test    - Native tests of the session and the key translation"
+	@echo "  make test    - Native tests of the session and the key translation (VERBOSE=1 for full per-test output)"
 	@echo "  make build   - Release wasm, bindings and wasm-opt into $(PKG)/"
 	@echo "  make smoke   - Build, then install the real dictionaries and assert top candidates"
 	@echo "  make site    - Stage the page, bindings, dictionaries, fonts and manifest into $(SITE)/"
@@ -51,7 +55,7 @@ bindgen-version:
 	@crate=$$(grep -A1 '^name = "wasm-bindgen"$$' Cargo.lock | sed -n 's/^version = "\(.*\)"$$/\1/p'); \
 	cli=$$(wasm-bindgen --version | cut -d' ' -f2); \
 	if [ "$$crate" != "$$cli" ]; then \
-		echo "wasm-bindgen crate $$crate (web/Cargo.toml) != CLI $$cli (mise.toml)" >&2; \
+		echo "wasm-bindgen crate $$crate (web/Cargo.toml) != CLI $$cli (mise.toml): move both in one change" >&2; \
 		exit 1; \
 	fi
 
@@ -170,7 +174,7 @@ serve: site
 	node scripts/serve.mjs $(SITE) 8000
 
 test: i18n-check
-	cargo test --locked
+	cargo test $(CARGO_TEST_FLAGS) --locked
 
 smoke: build node_modules/.package-lock.json
 	node --test 'tests/*.test.mjs'

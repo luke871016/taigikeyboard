@@ -132,6 +132,24 @@ impl Recorder {
         self.armed_swap = true;
     }
 
+    /// Absorbs the first idle Space while an auto-inserted space is armed.
+    /// Unlike `swap_preceding_space`, this emits no `DeleteSurrounding`, so
+    /// clients without surrounding-text support (such as terminals) still
+    /// swallow based on the provenance arm alone. When the client DOES support
+    /// surrounding text (`can_delete_surrounding`), verify that a collapsed
+    /// caret still sits right after a space (on Web, `TextBeforeCaret::Unreported`
+    /// passes because `ime.js` disarms on every foreign change).
+    pub fn swallow_preceding_space(&self) -> bool {
+        if self.can_delete_surrounding && !self.text_before_caret.may_be_the_auto_space() {
+            log::debug!(
+                "auto_space.swallow_refused before_caret={:?}",
+                self.text_before_caret
+            );
+            return false;
+        }
+        true
+    }
+
     /// The §23 swap: the space the last commit left, replaced by
     /// `replacement` (`text + " "`). Possible only where the client hands
     /// the shell its surrounding text; elsewhere the mark is written after
@@ -156,6 +174,31 @@ impl Recorder {
         });
         self.emits.push(Emit::Commit(replacement.to_owned()));
         true
+    }
+
+    /// Commits `text` over the cleared preedit, swallowing the auto-inserted
+    /// space immediately before the composition when the client supports
+    /// surrounding text and still reports a collapsed space there (§23).
+    /// Clients without surrounding-text support or with changed text before
+    /// the caret keep the existing space and still commit `text`.
+    pub fn commit_swallowing_preceding_space(&mut self, text: &str) {
+        self.emits.push(Emit::ClearPreedit);
+        if !self.can_delete_surrounding {
+            log::debug!(
+                "auto_space.composing_swallow_unavailable — client has no surrounding text"
+            );
+        } else if !self.text_before_caret.may_be_the_auto_space() {
+            log::debug!(
+                "auto_space.composing_swallow_refused before_caret={:?}",
+                self.text_before_caret
+            );
+        } else {
+            self.emits.push(Emit::DeleteSurrounding {
+                offset: -1,
+                count: 1,
+            });
+        }
+        self.emits.push(Emit::Commit(text.to_owned()));
     }
 }
 
@@ -189,6 +232,9 @@ pub(crate) struct KeySurface<'a> {
     /// The arm this key took over (every key gets exactly one chance at the
     /// swap); the recorder's own `armed_swap` is the arm it leaves.
     pub is_swap_armed: bool,
+    /// Whether a leading-hyphen commit finalizing during this key may swallow
+    /// the auto-inserted space that preceded the composition (§23).
+    pub is_composing_swallow_armed: bool,
     pub selection: &'a mut ListSelection,
     pub is_vertical: bool,
 }
@@ -197,11 +243,24 @@ impl ComposingEffectExecutor for KeySurface<'_> {
     fn execute(&mut self, effect: &Effect) {
         self.recorder.execute(effect);
     }
+
+    fn commit_swallowing_preceding_space(&mut self, text: &str) {
+        if self.is_composing_swallow_armed {
+            self.recorder.commit_swallowing_preceding_space(text);
+        } else {
+            self.recorder
+                .execute(&Effect::CommitTextReplacingPreedit(text.to_owned()));
+        }
+    }
 }
 
 impl IntentSurface for KeySurface<'_> {
     fn insert_external(&mut self, text: &str) {
         self.recorder.insert_external(text);
+    }
+
+    fn swallow_preceding_space(&mut self) -> bool {
+        self.is_swap_armed && self.recorder.swallow_preceding_space()
     }
 
     fn swap_preceding_space(&mut self, replacement: &str) -> bool {
@@ -210,6 +269,10 @@ impl IntentSurface for KeySurface<'_> {
 
     fn arm_swap(&mut self) {
         self.recorder.arm_swap();
+    }
+
+    fn disarm_composing_swallow(&mut self) {
+        self.is_composing_swallow_armed = false;
     }
 
     /// A recorded emit cannot fail: the shell replays it after the lock.
@@ -372,5 +435,36 @@ mod tests {
         assert_eq!(reported("guá ", 3, 3), TextBeforeCaret::Reported(Some('á')));
         assert_eq!(reported("guá ", 0, 0), TextBeforeCaret::Reported(None));
         assert_eq!(reported("guá ", 4, 0), TextBeforeCaret::Reported(None));
+    }
+
+    #[test]
+    fn swallow_preceding_space_needs_surrounding_check_only_when_client_reports_it() {
+        for text_before in [TextBeforeCaret::Unreported, TextBeforeCaret::Reported(None)] {
+            let without = Recorder::new(false, text_before);
+            assert!(
+                without.swallow_preceding_space(),
+                "terminal without surrounding capability: {text_before:?}"
+            );
+            assert!(without.emits.is_empty());
+        }
+        for text_before in [
+            TextBeforeCaret::Unreported,
+            TextBeforeCaret::Reported(Some(' ')),
+        ] {
+            let with = Recorder::new(true, text_before);
+            assert!(
+                with.swallow_preceding_space(),
+                "surrounding capability with {text_before:?}"
+            );
+            assert!(with.emits.is_empty());
+        }
+        for before in [Some('2'), Some('\n'), None] {
+            let with = Recorder::new(true, TextBeforeCaret::Reported(before));
+            assert!(
+                !with.swallow_preceding_space(),
+                "surrounding capability must refuse {before:?}"
+            );
+            assert!(with.emits.is_empty());
+        }
     }
 }

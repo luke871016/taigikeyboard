@@ -16,7 +16,7 @@
       stays on-device; cross-device portability is the manual `.taigi` export only.
       backup_rules.xml / data_extraction_rules.xml below exclude-everything as
       defense-in-depth if backup is ever re-enabled.
-      Mirrors iOS SQLiteConnectionManager.excludeFromOSBackup.
+      Mirrors iOS UserDataOpening.excludeFromBackup(in:).
     -->
     <application
         android:name=".TaigiKeyboardApplication"
@@ -74,6 +74,16 @@
             android:name="com.siansiansu.taigikeyboard.settings.CopyrightActivity"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/copyright__title"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:theme="@style/SettingsTheme"
+            android:parentActivityName="com.siansiansu.taigikeyboard.settings.SettingsMainActivity"
+            android:exported="false"/>
+
+        <!-- Contributors Activity -->
+        <activity
+            android:name="com.siansiansu.taigikeyboard.settings.ContributorsActivity"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/i18n_home_contributors"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:theme="@style/SettingsTheme"
             android:parentActivityName="com.siansiansu.taigikeyboard.settings.SettingsMainActivity"

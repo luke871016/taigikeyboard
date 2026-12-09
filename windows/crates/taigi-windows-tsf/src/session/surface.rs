@@ -11,8 +11,8 @@ use crate::ui::presenter::CandidatePresenter;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use taigi_desktop_core::composing::{
-    insert_symbol, perform_intent, CandidateSource, ComposingEffectExecutor, ComposingManager,
-    ContextToken, IntentSurface,
+    insert_symbol, perform_intent, spaces_candidate_commits, CandidateSource,
+    ComposingEffectExecutor, ComposingManager, ContextToken, IntentSurface,
 };
 use taigi_desktop_core::engine::Effect;
 use taigi_desktop_core::keys::{CandidateNavigation, KeyEventSnapshot, TpsKeyCapIndex};
@@ -177,11 +177,14 @@ pub(super) fn perform_work(
     list: &mut CandidateSource,
     surface: &Surface,
     armed_swap: Option<&ITfRange>,
+    composing_swallow: Option<&ITfRange>,
 ) -> KeyOutcome {
     let mut intent_surface = TsfIntentSurface {
         editor,
         surface,
         armed_swap,
+        composing_swallow,
+        allow_composing_swallow: spaces_candidate_commits(settings),
     };
     match work {
         KeyWork::InsertSymbol(symbol) => {
@@ -214,17 +217,40 @@ struct TsfIntentSurface<'k, 'e> {
     /// The auto space this key may swap: the caret the last commit armed.
     /// The swap re-verifies it against the document (`?!` chains).
     armed_swap: Option<&'k ITfRange>,
+    /// The armed caret captured before a composition opened, to swallow its
+    /// preceding auto space when committing a leading-hyphen buffer.
+    composing_swallow: Option<&'k ITfRange>,
+    /// Live `spaces_candidate_commits` setting for this key.
+    allow_composing_swallow: bool,
 }
 
 impl ComposingEffectExecutor for TsfIntentSurface<'_, '_> {
     fn execute(&mut self, effect: &Effect) {
         self.editor.execute(effect);
     }
+
+    fn commit_swallowing_preceding_space(&mut self, text: &str) {
+        if self.allow_composing_swallow {
+            if let Some(anchor) = self.composing_swallow.take() {
+                self.editor.commit_swallowing_preceding_space(text, anchor);
+                return;
+            }
+        }
+        self.editor
+            .execute(&Effect::CommitTextReplacingPreedit(text.to_owned()));
+    }
 }
 
 impl IntentSurface for TsfIntentSurface<'_, '_> {
     fn insert_external(&mut self, text: &str) {
         self.editor.insert_external(text);
+    }
+
+    fn swallow_preceding_space(&mut self) -> bool {
+        let Some(anchor) = self.armed_swap else {
+            return false;
+        };
+        self.editor.has_preceding_auto_space(anchor)
     }
 
     fn swap_preceding_space(&mut self, replacement: &str) -> bool {
@@ -236,6 +262,10 @@ impl IntentSurface for TsfIntentSurface<'_, '_> {
 
     fn arm_swap(&mut self) {
         self.editor.arm_swap();
+    }
+
+    fn disarm_composing_swallow(&mut self) {
+        self.composing_swallow = None;
     }
 
     /// The editor keeps its first failure; `run_key` abandons the

@@ -10,10 +10,10 @@ current-at-release values when cutting a dictionary refresh.
 - **Publisher**: 中華民國教育部 (MoE Taiwan)
 - **Origin URL**: <https://sutian.moe.edu.tw/>
 - **Format**: ODS (OpenDocument Spreadsheet, 19 sheets in the committed capture)
-- **Captured**: `data/raw/kautian.ods` on 2026-11-26 from
+- **Captured**: `data/raw/kautian.ods` on 2026-12-07 from
   <https://sutian.moe.edu.tw/media/senn/ods/kautian.ods>.
-  Upstream Last-Modified: 2026-11-25 18:04:16 UTC; SHA-256:
-  `ba1cb5d503deb97c6fe6eab802a9147c1bfac091836d6faf7f6bdfb4e4bc2bb0`.
+  Upstream Last-Modified: 2026-12-06 18:04:18 UTC; SHA-256:
+  `5988468f40c8c569ec80a96698519343e3733596765953339956c1510c09b2ab`.
 - **Licence**: **CC BY-ND 3.0 TW** (創用CC 姓名標示-禁止改作 3.0 臺灣) — verified 2026-09-05 against the publisher's copyright notice, <https://sutian.moe.edu.tw/zh-hant/piantsip/pankhuan-singbing/>. Covers text and audio content (文字、音檔內容). **Commercial use permitted; no NonCommercial term.** This file previously recorded CC BY-NC 4.0, which was wrong. Only Hanji + romanization are taken — see `dictionary/LICENSE` for why CC BY-ND permits that.
 - **Notes**: Multi-sheet; pipeline `select`/`expand`/`merge` stages
   handle the pivoting. Largest single source (~49k rows).
@@ -47,12 +47,13 @@ current-at-release values when cutting a dictionary refresh.
   provenance, source CSV, derived variants, merged dictionary, walker statistics,
   word keys and four shipped artifacts to an `automation/kautian-*` branch,
   then opens the data PR as a dedicated GitHub App (repository variable
-  `KAUTIAN_APP_CLIENT_ID`, secret `KAUTIAN_APP_PRIVATE_KEY`; installed on this
+  `KAUTIAN_APP_CLIENT_ID`, secret `KAUTIAN_APP_PRIVATE_KEY` in environment
+  `kautian-app`, deployable from `main` only; installed on this
   repository only, with contents, pull-request and issue access): the
   repository's workflow permissions do not let `GITHUB_TOKEN` create PRs. The
   token is minted only for the final PR step, after the rebuild. Rotate the key
-  in the App settings, then update the secret. The PR body closes the issue, so
-  merging it closes the issue and preserves its report. Callable Python and
+  in the App settings, then update the environment secret. The PR body closes
+  the issue, so merging it closes the issue and preserves its report. Callable Python and
   Engine workflows validate the branch's exact commit in the same run; the
   App-opened PR then runs the regular PR checks.
   Rebuild failures stop the push. Verification failures remain visible for

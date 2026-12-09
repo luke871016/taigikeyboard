@@ -179,13 +179,12 @@ fn tps_key_composes_glyphs_and_space_is_taken_once() {
 fn every_layout_glyph_begins_a_composition_the_engine_takes() {
     // D2's hand check, automated against engine-table drift: each glyph the
     // layout types, sent alone from idle, is taken and lands in the buffer.
-    // The hyphen alone is §21's document literal, not a composition.
     use taigi_desktop_core::keys::{tps_glyph_for_event, KeyEventSnapshot, KeyModifiers};
     let _engine = engine();
     let settings = tps_settings();
     let keys = ('a'..='z')
         .chain('0'..='9')
-        .chain(",;/.-".chars())
+        .chain(",;/.-=".chars())
         .map(|key| (key.to_string(), KeyModifiers::NONE))
         .chain(
             "!#EDRY*)OPUJ(L^>?_"
@@ -432,7 +431,7 @@ fn confirm_composition_then_insert_is_one_effect() {
 
 // INVARIANT_DICTIONARIES_ALL_OFF_OFFERS_NO_DICTIONARY_CANDIDATES (behavioral-invariants.md §57)
 #[test]
-fn all_sources_off_fetches_no_dictionary_candidates() {
+fn all_sources_off_fetches_no_candidates() {
     let _engine = engine();
     let mut settings = EngineSettings::default();
     let sources = &mut settings.dictionary_sources;
@@ -455,14 +454,12 @@ fn all_sources_off_fetches_no_dictionary_candidates() {
         .expect("fetch round trip")
         .candidates
         .expect("continuous phase answers with a list");
-    let hanji: Vec<_> = candidates
-        .iter()
-        .filter_map(|c| c.hanji.as_deref())
-        .collect();
-    assert!(hanji.is_empty(), "no dictionary hanji: {hanji:?}");
+    // Show Typed Text First is off by default, and the all-OOV romanization
+    // follows the Supplementary Word List switch: nothing is listed.
+    let shown: Vec<_> = candidates.iter().map(|c| &c.display_text).collect();
     assert!(
-        !candidates.is_empty(),
-        "the typed-text literal is not a dictionary row"
+        shown.is_empty(),
+        "every dictionary off lists nothing: {shown:?}"
     );
     engine::reset(stamp);
 }

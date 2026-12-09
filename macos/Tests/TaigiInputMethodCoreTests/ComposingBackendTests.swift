@@ -130,25 +130,28 @@ final class ComposingBackendTests: XCTestCase {
 
     // MARK: - What travels in
 
-    /// The client check behind a swap is two client queries, asked only
-    /// where a swap can happen: an arm, an attaching character, Auto-Space
-    /// on.
+    /// The client check behind a swap or idle-space swallow is two client
+    /// queries, asked only where the arm can act: an arm, an attaching
+    /// character or bare Space, Auto-Space on.
     func testTheSwapCheck_isAskedOnlyWhereASwapCanHappen() throws {
         let backend = try activatedBackend(composing: false)
         let store = try makeScratchSettingsStore()
-        let cases: [(key: String, autoSpace: Bool, asked: Bool)] = [
-            ("?", true, true),
-            ("a", true, false),
-            ("?", false, false),
+        let cases: [(key: KeyEventSnapshot, autoSpace: Bool, asked: Bool, label: String)] = [
+            (Self.key("?"), true, true, "?"),
+            (Self.key(" "), true, true, "Space"),
+            (KeyEventSnapshot(characters: " ", modifiers: .shift, isNamedSpecialKey: false), true, false, "Shift+Space"),
+            (Self.key("a"), true, false, "a"),
+            (Self.key("?"), false, false, "?"),
+            (Self.key(" "), false, false, "Space"),
         ]
-        for (key, autoSpace, asked) in cases {
+        for (key, autoSpace, asked, label) in cases {
             store.isAutoSpaceEnabled = autoSpace
             isSwapCheckAsked = false
 
-            _ = backend.key(Self.key(key), in: request(settings: store, armed: true))
+            _ = backend.key(key, in: request(settings: store, armed: true))
 
-            XCTAssertEqual(isSwapCheckAsked, asked, "\(key) with Auto-Space \(autoSpace)")
-            XCTAssertEqual(try lastPanel().swapAvailable, asked, "\(key) with Auto-Space \(autoSpace)")
+            XCTAssertEqual(isSwapCheckAsked, asked, "\(label) with Auto-Space \(autoSpace)")
+            XCTAssertEqual(try lastPanel().swapAvailable, asked, "\(label) with Auto-Space \(autoSpace)")
         }
     }
 
@@ -168,6 +171,36 @@ final class ComposingBackendTests: XCTestCase {
         _ = try activatedBackend(composing: true)
             .key(Self.key("?"), in: request(settings: store, armed: true))
         XCTAssertFalse(isSwapCheckAsked, "composing: the ? commits with the composition")
+    }
+
+    // INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+    func testComposingSwallowCheck_asksClientOnlyForLeadingHyphenComposingOnCommittingKeys() throws {
+        let store = try makeScratchSettingsStore()
+        store.isAutoSpaceEnabled = true
+        let backend = try activatedBackend(composing: true, opensWithHyphen: true)
+
+        let cases: [(key: KeyEventSnapshot, listOnScreen: Bool, expected: Bool, label: String)] = try [
+            (Self.key("\r"), false, true, "Return"),
+            (Self.key(" "), true, true, "Space with list"),
+            (Self.key(" "), false, true, "Space without list (hyphen-only)"),
+            (Self.key("?"), false, true, "punctuation ?"),
+            (Self.key("a"), true, false, "letter a"),
+            (Self.key("\u{7F}"), true, false, "backspace"),
+            (Self.key("\u{1B}"), true, false, "escape"),
+            (KeyEventSnapshot(TestFixtures.arrowKeyDownEvent(.downArrow)), true, false, "down arrow"),
+        ]
+        for (key, listOnScreen, expected, label) in cases {
+            isSwapCheckAsked = false
+            _ = backend.key(key, in: request(settings: store, isListOnScreen: listOnScreen, armed: true))
+            XCTAssertEqual(isSwapCheckAsked, expected, label)
+            XCTAssertEqual(try lastPanel().swapAvailable, expected, label)
+        }
+
+        // Disabled when spacing switches are off.
+        store.isAutoSpaceEnabled = false
+        isSwapCheckAsked = false
+        _ = backend.key(Self.key("\r"), in: request(settings: store, armed: true))
+        XCTAssertFalse(isSwapCheckAsked)
     }
 
     /// TPS writes only full width, so a bare key attaches the glyph it maps
@@ -264,7 +297,7 @@ final class ComposingBackendTests: XCTestCase {
     /// `answer`, activated for `session` with a composition running or not.
     /// The swap gate is the core's verdict, so that request goes to the real
     /// core, under the settings of the request's store.
-    private func activatedBackend(composing: Bool) throws -> ComposingBackend {
+    private func activatedBackend(composing: Bool, opensWithHyphen: Bool = false) throws -> ComposingBackend {
         let runtime = try XCTUnwrap(TestDesktopCore.runtime, "the process's one Configure")
         let backend = ComposingBackend(
             coordinator: TestFixtures.makeCoordinator(),
@@ -284,6 +317,7 @@ final class ComposingBackendTests: XCTestCase {
         )
         var reply = Taigi_DesktopShell_SessionReply()
         reply.isComposing = composing
+        reply.compositionOpensWithHyphen = opensWithHyphen
         answer = { _ in Self.ok(reply) }
         backend.activate(session, settings: SettingsStore())
         XCTAssertEqual(backend.isComposing(session), composing)

@@ -62,7 +62,7 @@ pub(crate) fn presentation(
 /// (`CandidateIndexLabel::candidate_index_for_key_slot`).
 ///
 /// Read off the setting plus the shape of the leading candidate rather than
-/// re-derived: the literal is roman-only by construction (`requests.rs::literal_roman_candidate`
+/// re-derived: the literal is roman-only by construction (`continuous/listing.rs::literal_roman_candidate`
 /// `hanji: None`). Under TPS the setting reads off
 /// (`SettingsDocument::engine_settings`), so a hanji-less TPS lead keeps its
 /// key. A hanji-bearing lead means the prepend did not happen, whatever the
@@ -111,10 +111,9 @@ impl CandidateSource {
         self.leads_with_literal_roman = false;
     }
 
-    /// Whether the first cell is the §34 literal, which takes no slot key
-    /// (`ComposingManager::leads_with_literal_roman_candidate`). A fact about
-    /// THIS fetch under the settings snapshot that presented it — a stale copy
-    /// would shift the keys off by one.
+    /// Whether the first cell is the §34 literal, which takes no slot key.
+    /// A fact about THIS fetch under the settings snapshot that presented
+    /// it — a stale copy would shift the keys off by one.
     pub fn leads_with_literal_roman(&self) -> bool {
         self.leads_with_literal_roman
     }

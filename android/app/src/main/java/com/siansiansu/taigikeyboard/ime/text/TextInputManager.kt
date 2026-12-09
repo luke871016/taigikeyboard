@@ -7,6 +7,7 @@ import com.siansiansu.taigikeyboard.R
 import com.siansiansu.taigikeyboard.ime.core.InputView
 import com.siansiansu.taigikeyboard.ime.core.TaigiKeyboard
 import com.siansiansu.taigikeyboard.ime.popup.KeyPopupManager
+import com.siansiansu.taigikeyboard.ime.settings.OneHandedMode
 import com.siansiansu.taigikeyboard.ime.text.composing.ComposingManager
 import com.siansiansu.taigikeyboard.ime.text.key.KeyData
 import com.siansiansu.taigikeyboard.ime.text.key.KeyVariation
@@ -16,6 +17,7 @@ import com.siansiansu.taigikeyboard.ime.text.keyboard.KeyboardMode
 import com.siansiansu.taigikeyboard.ime.text.keyboard.KeyboardThemeSurfaceController
 import com.siansiansu.taigikeyboard.ime.text.keyboard.KeyboardUiCoordinator
 import com.siansiansu.taigikeyboard.ime.text.keyboard.KeyboardUiState
+import com.siansiansu.taigikeyboard.ime.text.keyboard.SplitKeyboardPolicy
 import com.siansiansu.taigikeyboard.ime.text.keyboard.TextInputKeyHandler
 import com.siansiansu.taigikeyboard.ime.text.layout.LayoutManager
 import com.siansiansu.taigikeyboard.ime.text.smartbar.SmartbarManager
@@ -132,6 +134,7 @@ class TextInputManager(
                     smartbarManager.clearCandidates()
                 },
                 onDispatchKeyPress = { data -> sendKeyPress(data) },
+                isSplitProvider = { coordinator.isSplit },
             ),
         )
 
@@ -193,7 +196,8 @@ class TextInputManager(
         logger.i(TAG, "onRegisterInputView(inputView)")
 
         // All Main-thread setup runs synchronously so `TaigiKeyboard.onWindowShown`
-        // (which fires after this returns) sees `textViewGroup` already populated.
+        // (which usually fires after this returns; a fresh service can run it before
+        // the InputView attaches) sees `textViewGroup` already populated.
         // Without this, `setActiveInput(R.id.text_input)` would race the
         // background coroutine, find `textViewGroup == null`, and
         // `mainViewFlipper.indexOfChild(null) == -1` would wrap to the last
@@ -228,9 +232,13 @@ class TextInputManager(
             },
             prefs = prefs,
             onOneHandedModeSelected = { mode -> smartbarManager.selectOneHandedMode(mode) },
+            verticalFoldFlow = taigikeyboard.verticalFold,
         )
 
-        themeSurface = KeyboardThemeSurfaceController(inputView, scope = this)
+        // Paint the theme surface now: the InputView attaches inside the host ComposeView, so
+        // `onWindowShown` can fire before this registration (observed on a fresh service after
+        // an IME switch) and its `refreshTheme` then finds no controller to apply.
+        themeSurface = KeyboardThemeSurfaceController(inputView, scope = this).also { it.apply(appearanceResolver.resolvedColors()) }
 
         val overlayView =
             inputView.findViewById<com.siansiansu.taigikeyboard.ime.text.overlays.CandidateOverlayView>(
@@ -266,6 +274,25 @@ class TextInputManager(
         // lands after the first layout.
         val contentView: android.view.View? = inputView.findViewById(R.id.text_input_content)
         smartbarManager.keyboardHeightProvider = { contentView?.height ?: 0 }
+        val windowLocation = IntArray(2)
+
+        fun canSplitForMode(mode: KeyboardMode): Boolean {
+            val view = contentView ?: return false
+            view.getLocationInWindow(windowLocation)
+            val res = taigikeyboard.resources
+            return SplitKeyboardPolicy.resolveSplitSpec(
+                containerWidthPx = view.width,
+                density = res.displayMetrics.density,
+                smallestScreenWidthDp = res.configuration.smallestScreenWidthDp,
+                verticalFold = taigikeyboard.verticalFold.value,
+                isSplitEnabled = true,
+                oneHandedMode = OneHandedMode.OFF,
+                mode = mode,
+                containerWindowLeftPx = windowLocation[0],
+            ) != null
+        }
+        smartbarManager.canSplitWindowProvider = { canSplitForMode(KeyboardMode.CHARACTERS) }
+        smartbarManager.canSplitCurrentModeProvider = { canSplitForMode(keyboardUi.value.activeMode) }
     }
 
     override fun onDestroy() {
@@ -359,6 +386,8 @@ class TextInputManager(
             // NextWordController, under its envelope.
             nextWordRouter = { decision -> smartbarManager.dispatchComposingNextWordDecision(decision) },
             nextWordContext = { smartbarManager.nextWordRequestContext() },
+            shouldSwallowPrecedingSpace = { taigikeyboard.isCompositionAutoSpaceSwallowArmed },
+            onCompositionEnded = { taigikeyboard.clearCompositionAutoSpaceArm() },
             logger = taigikeyboard.compositionRoot.logger,
         )
 
@@ -376,8 +405,8 @@ class TextInputManager(
      * Re-pushes the key appearance AND re-applies the View-layer theme (background
      * gradient on the common parent + smartbar chrome transparency). Called when the
      * keyboard becomes visible so a theme change made while it was hidden takes
-     * effect. The smartbar child views are reliably registered by this point
-     * (onWindowShown fires after the full attach dispatch).
+     * effect. The input view may register after this runs; `onRegisterInputView`
+     * applies the surface itself for that order.
      */
     fun refreshTheme() {
         pushAppearance()

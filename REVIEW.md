@@ -24,13 +24,13 @@ What a reviewer — human or coding agent, whatever the tool — checks in a Tai
 
 The last four are the gates themselves: a diff that edits the check judging it is High.
 
-A diff with numeric / geometry fidelity risk (unit conversion, wide caller surface) is High whatever its paths (`docs/contributing/known-pitfalls.md` § Review and device gates).
+A diff with numeric / geometry fidelity risk (unit conversion, wide caller surface) is High whatever its paths (`docs/architecture/incident-log.md`, PR #227).
 
 ## Skip
 
-Generated files — regenerated, never hand-edited (`.gitattributes` lists them as `linguist-generated`): `*/Engine/Generated/**`, `*/Strings/Generated/**`, `*/DesktopCore/Generated/**`, Android `engine/proto/**` and `i18n/generated/**`, `strings_i18n.xml`, `ios/Localizable.xcstrings`, `InfoPlist.strings`, `desktop/crates/taigi-desktop-core/src/strings/generated.rs`, `windows/build-support/product_name_strings.rs`, `windows/installer/Messages.iss`, `web/src/generated/**`. Binary artifacts: `assets/dictionaries/*.bin`, `*.fst` (they differ every build). `changelog/` outside a release. `references/` (cloned external repos). Dated snapshots under `docs/reports/` and `docs/releases/`.
+Generated files — regenerated, never hand-edited (`.gitattributes` lists them as `linguist-generated`): `*/Engine/Generated/**`, `*/Strings/Generated/**`, `*/DesktopCore/Generated/**`, Android `engine/proto/**` and `i18n/generated/**`, `strings_i18n.xml`, `ios/Localizable.xcstrings`, `InfoPlist.strings`, `desktop/crates/taigi-desktop-core/src/strings/generated.rs`, `windows/build-support/product_name_strings.rs`, `windows/installer/Messages.iss`, `web/src/generated/**`, the Contributors page data (`Contributors.kt`, `Contributors.generated.swift`, `contributor_*` avatars). Binary artifacts: `assets/dictionaries/*.bin`, `*.fst` (they differ every build). `changelog/` outside a release. `references/` (cloned external repos). Dated snapshots under `docs/reports/` and `docs/releases/`.
 
-Check instead that a generated file changed together with its source (`make protos`, `make i18n`, `make dict`).
+Check instead that a generated file changed together with its source (`make protos`, `make i18n`, `make dict`, `make contributors`).
 
 ## Not a finding
 
@@ -44,6 +44,7 @@ Check instead that a generated file changed together with its source (`make prot
 - One finding per item: `path:line` — the defect — the concrete input or state that triggers it. Name only files you opened; never guess a filename.
 - Group by severity: Blocking, then Trade-offs to confirm, then Nit, then Pre-existing.
 - Trade-offs to confirm: a user-visible cost the PR body accepts on purpose — a capability the diff removes, a case the new code does not handle — not the behaviour the PR exists to add. Judge it as if the PR body were silent: what you would report as Blocking then stays Blocking; anything else is a finding here, in the format above, with the consequence in place of the defect, traced in the code and given as what the user sees — "slot 9 unkeyed" is reported as "a page still holds nine candidates, so the ninth cannot be picked by key".
+- Where a tool has a fixed set of severity labels and none for a trade-off, a trade-off to confirm takes the label a Blocking finding takes — the author answers both before merge — and each prose field that states the finding opens with `Trade-off:`; a path or category field stays as it is.
 - Bug fix PRs: check the PR states the root cause at `file:line` and the fix addresses it, not a symptom.
 
 ## Convergence

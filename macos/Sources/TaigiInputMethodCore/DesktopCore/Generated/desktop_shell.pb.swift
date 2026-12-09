@@ -1511,6 +1511,11 @@ public nonisolated struct Taigi_DesktopShell_SessionReply: Sendable {
   /// The session owns the engine and a composition is running.
   public var isComposing: Bool = false
 
+  /// True when `is_composing` and the open composition's first raw segment
+  /// starts with ASCII `-` (`Preedit.opens_with_hyphen`), so Swift only checks
+  /// the client before a committing key mid-composition.
+  public var compositionOpensWithHyphen: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2272,10 +2277,13 @@ public nonisolated struct Taigi_DesktopShell_SymbolPickerReply: Sendable {
   public init() {}
 }
 
-/// Whether a key passed through outside a composition would take the place
-/// of an armed auto space, read under the settings snapshot this request must
-/// carry (`pass_through_may_swap`): what Swift asks before it makes the
-/// swap's client checks for a Key request's `PanelState.swap_available`.
+/// Whether a key would consume an armed auto space, read under the settings
+/// snapshot this request must carry:
+/// - When `is_composing` is false (`pass_through_may_swap`): an idle Space
+///   swallow or attaching-punctuation swap before `KeyRequest.PanelState`.
+/// - When `is_composing` is true (`composing_key_may_swallow`): a committing
+///   key that would finalize a leading-hyphen composition and swallow its
+///   preceding auto-inserted space.
 /// Refused without an event or a snapshot.
 public nonisolated struct Taigi_DesktopShell_PassThroughSwapRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
@@ -2290,6 +2298,10 @@ public nonisolated struct Taigi_DesktopShell_PassThroughSwapRequest: Sendable {
   public var hasEvent: Bool {self._event != nil}
   /// Clears the value of `event`. Subsequent reads from it will return its default value.
   public mutating func clearEvent() {self._event = nil}
+
+  public var isComposing: Bool = false
+
+  public var isListOnScreen: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3130,8 +3142,6 @@ public nonisolated struct Taigi_DesktopShell_BackupImported: Sendable {
 
   public var association: UInt32 = 0
 
-  public var learnedPhrases: UInt32 = 0
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -3207,8 +3217,6 @@ public nonisolated struct Taigi_DesktopShell_UserDataRulesReply: Sendable {
   // methods supported on all messages.
 
   public var pageSize: UInt32 = 0
-
-  public var customCsvMaxFileBytes: UInt64 = 0
 
   public var learningRecordMaxCount: Int64 = 0
 
@@ -5010,7 +5018,7 @@ nonisolated extension Taigi_DesktopShell_PanelState: SwiftProtobuf.Message, Swif
 
 nonisolated extension Taigi_DesktopShell_SessionReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ignored\0\u{1}handled\0\u{1}effects\0\u{3}is_composing\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ignored\0\u{1}handled\0\u{1}effects\0\u{3}is_composing\0\u{3}composition_opens_with_hyphen\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5022,6 +5030,7 @@ nonisolated extension Taigi_DesktopShell_SessionReply: SwiftProtobuf.Message, Sw
       case 2: try { try decoder.decodeSingularBoolField(value: &self.handled) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.effects) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.isComposing) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.compositionOpensWithHyphen) }()
       default: break
       }
     }
@@ -5040,6 +5049,9 @@ nonisolated extension Taigi_DesktopShell_SessionReply: SwiftProtobuf.Message, Sw
     if self.isComposing != false {
       try visitor.visitSingularBoolField(value: self.isComposing, fieldNumber: 4)
     }
+    if self.compositionOpensWithHyphen != false {
+      try visitor.visitSingularBoolField(value: self.compositionOpensWithHyphen, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5048,6 +5060,7 @@ nonisolated extension Taigi_DesktopShell_SessionReply: SwiftProtobuf.Message, Sw
     if lhs.handled != rhs.handled {return false}
     if lhs.effects != rhs.effects {return false}
     if lhs.isComposing != rhs.isComposing {return false}
+    if lhs.compositionOpensWithHyphen != rhs.compositionOpensWithHyphen {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6302,7 +6315,7 @@ nonisolated extension Taigi_DesktopShell_SymbolPickerReply: SwiftProtobuf.Messag
 
 nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PassThroughSwapRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}event\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}event\0\u{3}is_composing\0\u{3}is_list_on_screen\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6311,6 +6324,8 @@ nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.M
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularMessageField(value: &self._event) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.isComposing) }()
+      case 3: try { try decoder.decodeSingularBoolField(value: &self.isListOnScreen) }()
       default: break
       }
     }
@@ -6324,11 +6339,19 @@ nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.M
     try { if let v = self._event {
       try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
     } }()
+    if self.isComposing != false {
+      try visitor.visitSingularBoolField(value: self.isComposing, fieldNumber: 2)
+    }
+    if self.isListOnScreen != false {
+      try visitor.visitSingularBoolField(value: self.isListOnScreen, fieldNumber: 3)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Taigi_DesktopShell_PassThroughSwapRequest, rhs: Taigi_DesktopShell_PassThroughSwapRequest) -> Bool {
     if lhs._event != rhs._event {return false}
+    if lhs.isComposing != rhs.isComposing {return false}
+    if lhs.isListOnScreen != rhs.isListOnScreen {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -7974,7 +7997,7 @@ nonisolated extension Taigi_DesktopShell_BackupExported: SwiftProtobuf.Message, 
 
 nonisolated extension Taigi_DesktopShell_BackupImported: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".BackupImported"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}custom_dictionary\0\u{1}frequency\0\u{1}association\0\u{3}learned_phrases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}custom_dictionary\0\u{1}frequency\0\u{1}association\0\u{b}learned_phrases\0\u{c}\u{4}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -7985,7 +8008,6 @@ nonisolated extension Taigi_DesktopShell_BackupImported: SwiftProtobuf.Message, 
       case 1: try { try decoder.decodeSingularUInt32Field(value: &self.customDictionary) }()
       case 2: try { try decoder.decodeSingularUInt32Field(value: &self.frequency) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.association) }()
-      case 4: try { try decoder.decodeSingularUInt32Field(value: &self.learnedPhrases) }()
       default: break
       }
     }
@@ -8001,9 +8023,6 @@ nonisolated extension Taigi_DesktopShell_BackupImported: SwiftProtobuf.Message, 
     if self.association != 0 {
       try visitor.visitSingularUInt32Field(value: self.association, fieldNumber: 3)
     }
-    if self.learnedPhrases != 0 {
-      try visitor.visitSingularUInt32Field(value: self.learnedPhrases, fieldNumber: 4)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8011,7 +8030,6 @@ nonisolated extension Taigi_DesktopShell_BackupImported: SwiftProtobuf.Message, 
     if lhs.customDictionary != rhs.customDictionary {return false}
     if lhs.frequency != rhs.frequency {return false}
     if lhs.association != rhs.association {return false}
-    if lhs.learnedPhrases != rhs.learnedPhrases {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8147,7 +8165,7 @@ nonisolated extension Taigi_DesktopShell_UserDataRulesRequest: SwiftProtobuf.Mes
 
 nonisolated extension Taigi_DesktopShell_UserDataRulesReply: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".UserDataRulesReply"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}page_size\0\u{3}custom_csv_max_file_bytes\0\u{3}learning_record_max_count\0\u{3}learning_record_kinds\0\u{3}learning_record_orders\0\u{3}backup_open_extensions\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}page_size\0\u{4}\u{2}learning_record_max_count\0\u{3}learning_record_kinds\0\u{3}learning_record_orders\0\u{3}backup_open_extensions\0\u{b}custom_csv_max_file_bytes\0\u{c}\u{2}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8156,7 +8174,6 @@ nonisolated extension Taigi_DesktopShell_UserDataRulesReply: SwiftProtobuf.Messa
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularUInt32Field(value: &self.pageSize) }()
-      case 2: try { try decoder.decodeSingularUInt64Field(value: &self.customCsvMaxFileBytes) }()
       case 3: try { try decoder.decodeSingularInt64Field(value: &self.learningRecordMaxCount) }()
       case 4: try { try decoder.decodeRepeatedMessageField(value: &self.learningRecordKinds) }()
       case 5: try { try decoder.decodeRepeatedMessageField(value: &self.learningRecordOrders) }()
@@ -8169,9 +8186,6 @@ nonisolated extension Taigi_DesktopShell_UserDataRulesReply: SwiftProtobuf.Messa
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
     if self.pageSize != 0 {
       try visitor.visitSingularUInt32Field(value: self.pageSize, fieldNumber: 1)
-    }
-    if self.customCsvMaxFileBytes != 0 {
-      try visitor.visitSingularUInt64Field(value: self.customCsvMaxFileBytes, fieldNumber: 2)
     }
     if self.learningRecordMaxCount != 0 {
       try visitor.visitSingularInt64Field(value: self.learningRecordMaxCount, fieldNumber: 3)
@@ -8190,7 +8204,6 @@ nonisolated extension Taigi_DesktopShell_UserDataRulesReply: SwiftProtobuf.Messa
 
   public static func ==(lhs: Taigi_DesktopShell_UserDataRulesReply, rhs: Taigi_DesktopShell_UserDataRulesReply) -> Bool {
     if lhs.pageSize != rhs.pageSize {return false}
-    if lhs.customCsvMaxFileBytes != rhs.customCsvMaxFileBytes {return false}
     if lhs.learningRecordMaxCount != rhs.learningRecordMaxCount {return false}
     if lhs.learningRecordKinds != rhs.learningRecordKinds {return false}
     if lhs.learningRecordOrders != rhs.learningRecordOrders {return false}

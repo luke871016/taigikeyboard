@@ -52,16 +52,47 @@ class CustomLayoutTpsTest {
 
     @Test
     fun `the tray offers the variants as letters and the board glyphs with digits for long-press`() {
-        assertEquals(TPS_VARIANTS, tables.trayLetters(tps))
+        assertEquals(TPS_VARIANTS + CustomLayout.CYCLE_KEY, tables.trayLetters(tps))
         // trace: every board glyph (TPS_KEYS minus the symbol-page `,`), then 1…9, 0.
         assertEquals(TPS_KEYS.filter { it != "," } + "1234567890".map(Char::toString), tables.trayTpsCallouts(tps))
         assertEquals(emptyList<String>(), tables.trayTpsCallouts(unchanged("phahTaigi", LayoutScript.TL)))
     }
 
     @Test
+    fun `the cycle key is placeable but never a long-press entry`() {
+        val key = LayoutPlace.Key(0)
+        assertTrue(tables.canReplace(tps, key, CustomLayout.CYCLE_KEY))
+        assertFalse(tables.canReplace(unchanged("phahTaigi", LayoutScript.TL), key, CustomLayout.CYCLE_KEY))
+
+        val withCycle = tps.replaced(key, CustomLayout.CYCLE_KEY)
+        assertTrue(tables.isValid(withCycle))
+        assertFalse("never offered for long-press lists", CustomLayout.CYCLE_KEY in tables.trayTpsCallouts(withCycle))
+        // trace: a no-digit-row table, so ↻ in slot 0 is a plain code-0 key typing its label.
+        val cycleKey = substituted(withCycle, isFullWidthPunctuation = true)[0][0]
+        assertEquals(CustomLayout.CYCLE_KEY, cycleKey.label)
+        assertEquals(0, cycleKey.code)
+        assertEquals(emptyList<String>(), tables.callouts(tables.withCallouts(withCycle, CustomLayout.CYCLE_KEY, listOf("ㆴ")), CustomLayout.CYCLE_KEY))
+        val edited = tables.withCallouts(withCycle, "ㄅ", listOf("ㆠ", CustomLayout.CYCLE_KEY, "ㆴ"))
+        assertEquals(listOf("ㆠ", "ㆴ"), tables.callouts(edited, "ㄅ"))
+    }
+
+    @Test
+    fun `cycle rings are each board key with its long-press list`() {
+        val layout = tables.withCallouts(tps.replaced(LayoutPlace.Key(0), CustomLayout.CYCLE_KEY), "ㄅ", listOf("ㆠ", "ㆴ"))
+        val rings = tables.cycleRings(layout)
+        // trace: 44 places, ㆠ (slot 0) now ↻ → 43 rings, the board keys in reading order.
+        assertEquals(43, rings.size)
+        assertEquals("ˋ", rings.first().first())
+        assertTrue(listOf("ㄅ", "ㆠ", "ㆴ") in rings)
+        // trace: ㄉ keeps the built-in list, which lists the glyph first (`defaultCallouts`).
+        assertEquals(listOf("ㄉ", "ㄉ", "ㆵ"), rings.first { it.first() == "ㄉ" })
+    }
+
+    @Test
     fun `placement keeps TPS glyphs and Latin letters apart`() {
         val key = LayoutPlace.Key(0)
         assertTrue("variant", tables.canReplace(tps, key, "ㆴ"))
+        assertTrue("tone-9 mark the table has no key for", tables.canReplace(tps, key, "\u02C6"))
         assertTrue("symbol page", tables.canReplace(tps, key, "~"))
         assertTrue("second symbol page", tables.canReplace(tps, key, "{"))
         assertFalse("Latin letter", tables.canReplace(tps, key, "a"))
@@ -207,7 +238,8 @@ class CustomLayoutTpsTest {
             )
 
         // trace: each glyph's non-ASCII popup entries in table order: ㆪ ㆳ · ㄅ ㆴ · ㄉ ㆵ · ㄍ ㆻ · ㄏ ㆷ ·
-        // ㄗ ㄐ · ㆮ ㆯ · ㄇ ㆬ · ㄋ ㄣ · ㄫ ㆭ ㄥ · ㄘ ㄑ · ㆰ ㆱ · ㆡ ㆢ · ㄙ ㄒ · ㆤ ㄝ (iOS tpsVariants).
-        val TPS_VARIANTS = listOf("ㆳ", "ㆴ", "ㆵ", "ㆻ", "ㆷ", "ㄐ", "ㆯ", "ㆬ", "ㄣ", "ㆭ", "ㄥ", "ㄑ", "ㆱ", "ㆢ", "ㄒ", "ㄝ")
+        // ㄗ ㄐ · ㆮ ㆯ · ㄇ ㆬ · ㄋ ㄣ · ㄫ ㆭ ㄥ · ㄘ ㄑ · ㆰ ㆱ · ㆡ ㆢ · ㄙ ㄒ · ㆤ ㄝ, then the off-table tone-9
+        // mark ˆ U+02C6 (the engine reads it, engine/phonetics/src/tps.rs ZHUYIN_TONES; iOS tpsVariants).
+        val TPS_VARIANTS = listOf("ㆳ", "ㆴ", "ㆵ", "ㆻ", "ㆷ", "ㄐ", "ㆯ", "ㆬ", "ㄣ", "ㆭ", "ㄥ", "ㄑ", "ㆱ", "ㆢ", "ㄒ", "ㄝ", "\u02C6")
     }
 }

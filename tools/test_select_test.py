@@ -28,8 +28,8 @@ class SelectorTestCase(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.graph = test_select.load_engine_graph()
 
-    def select(self, *paths: str) -> test_select.Selection:
-        return test_select.select(paths, self.graph)
+    def select(self, *paths: str, verbose: bool = False) -> test_select.Selection:
+        return test_select.select(paths, self.graph, verbose=verbose)
 
     def runs(self, selection: test_select.Selection, platform: str) -> list[str]:
         return [command.run for command in selection.commands.get(platform, [])]
@@ -82,12 +82,12 @@ class EngineSelectionTests(SelectorTestCase):
         test_run = self.runs(selection, "engine")[0]
         self.assertTrue(
             test_run.startswith(
-                "cargo test --manifest-path engine/Cargo.toml -p phonetics"
+                "cargo test -q --manifest-path engine/Cargo.toml -p phonetics"
             )
         )
         self.assertIn("-p dispatch", test_run)
         self.assertIn(
-            "cargo test --manifest-path engine/Cargo.toml -p dispatch --features e2e-trace",
+            "cargo test -q --manifest-path engine/Cargo.toml -p dispatch --features e2e-trace",
             self.runs(selection, "engine"),
         )
         self.assertEqual(
@@ -230,13 +230,45 @@ class PlatformSelectionTests(SelectorTestCase):
         self.assertEqual(set(selection.commands), {"engine", "desktop", "web"})
 
     def test_web_paths_select_the_web_gate(self) -> None:
-        for path in ("web/Makefile", "web/tests/smoke.test.mjs", "mise.toml"):
+        for path in ("web/Makefile", "web/tests/smoke.test.mjs"):
             selection = self.select(path)
 
             self.assertEqual(set(selection.commands), {"web"}, path)
             self.assertEqual(
                 self.runs(selection, "web"), ["make web-check", "make web-e2e"]
             )
+
+    def test_ci_tool_version_paths_select_the_version_gate(self) -> None:
+        mise_selection = self.select("mise.toml")
+        self.assertEqual(set(mise_selection.commands), {"web", "python"})
+        self.assertEqual(
+            mise_selection.commands["python"],
+            [test_select.PYTHON_SUITES["ci-tool-versions"]],
+        )
+
+        for path in (
+            ".gitleaks-scanned",
+            ".github/workflows/secret-scan.yml",
+            ".github/actions/setup-protoc/action.yml",
+        ):
+            with self.subTest(path=path):
+                selection = self.select(path)
+                self.assertEqual(
+                    selection.commands,
+                    {"python": [test_select.PYTHON_SUITES["ci-tool-versions"]]},
+                )
+                self.assertEqual(selection.unmapped, [])
+
+        script_selection = self.select("tools/ci_tool_versions.py")
+        self.assertEqual(
+            script_selection.commands,
+            {
+                "python": [
+                    test_select.PYTHON_SUITES["tools"],
+                    test_select.PYTHON_SUITES["ci-tool-versions"],
+                ]
+            },
+        )
 
     def test_engine_crate_web_links_selects_the_web_gate(self) -> None:
         selection = self.select("engine/mmap-host/src/registry.rs")
@@ -263,12 +295,25 @@ class PlatformSelectionTests(SelectorTestCase):
         self.assertEqual(len(selection.commands["python"]), 2)
 
     def test_tools_shell_scripts_have_no_gate(self) -> None:
-        selection = self.select(
-            "tools/release/stage-desktop.sh", "tools/secret-scan/gitleaks-scan.sh"
-        )
+        selection = self.select("tools/release/stage-desktop.sh")
 
         self.assertEqual(selection.commands, {})
         self.assertEqual(selection.unmapped, [])
+
+    def test_secret_scan_and_pr_hook_select_secret_scan_suite(self) -> None:
+        for path in (
+            "tools/secret-scan/gitleaks-scan.sh",
+            "tools/secret-scan/scan-branch.sh",
+            "tools/secret-scan/tests/test_secret_scan.py",
+            ".claude/hooks/lint-before-pr.sh",
+        ):
+            with self.subTest(path=path):
+                selection = self.select(path)
+                self.assertEqual(
+                    selection.commands,
+                    {"python": [test_select.PYTHON_SUITES["tools-secret-scan"]]},
+                )
+                self.assertEqual(selection.unmapped, [])
 
     def test_kautian_watch_selects_pytest_suite(self) -> None:
         selection = self.select("tools/kautian_watch.py", "tools/kautian_watch_test.py")
@@ -283,6 +328,14 @@ class PlatformSelectionTests(SelectorTestCase):
         self.assertEqual(
             selection.commands["python"],
             [Command("python3 -m unittest analyze_test", "e2e/analyzer")],
+        )
+
+    def test_soak_harness_runs_its_own_tests(self) -> None:
+        selection = self.select("e2e/soak/plan.py", "e2e/drivers/linux/soak.py")
+
+        self.assertEqual(
+            selection.commands["python"],
+            [Command("python3 -m unittest soak_test", "e2e/soak")],
         )
 
     def test_docs_only_is_admin_lane_plus_doc_gates(self) -> None:
@@ -698,6 +751,52 @@ class CoverageGuardTests(SelectorTestCase):
                 (repo / "untracked_dir").mkdir()
                 (repo / "untracked_dir" / "skip.txt").write_text("u\n", encoding="utf-8")
                 self.assertNotIn("untracked_dir/skip.txt", _working_tree_paths(repo))
+
+
+class VerboseModeTests(SelectorTestCase):
+    def test_select_verbose_omits_quiet_flag_from_engine_cargo_test(self) -> None:
+        selection = self.select("engine/phonetics/src/tl.rs", verbose=True)
+
+        runs = self.runs(selection, "engine")
+        self.assertTrue(
+            runs[0].startswith(
+                "cargo test --manifest-path engine/Cargo.toml -p phonetics"
+            )
+        )
+        self.assertIn(
+            "cargo test --manifest-path engine/Cargo.toml -p dispatch --features e2e-trace",
+            runs,
+        )
+
+    def test_is_verbose_env_parsing(self) -> None:
+        for val in ("", "0", "false", "no", "  "):
+            self.assertFalse(test_select.is_verbose_env({"VERBOSE": val}))
+        self.assertFalse(test_select.is_verbose_env({}))
+        for val in ("1", "true", "yes"):
+            self.assertTrue(test_select.is_verbose_env({"VERBOSE": val}))
+
+    def test_run_selection_propagates_verbose_env(self) -> None:
+        selection = test_select.Selection(
+            commands={"desktop": [Command("make desktop-check")]},
+            notes=[],
+            prerequisites=[],
+            unmapped=[],
+            engine_crates=[],
+        )
+        captured_envs: list[dict[str, str]] = []
+
+        def fake_run(cmd, *args, **kwargs):
+            captured_envs.append(dict(kwargs["env"]))
+            return subprocess.CompletedProcess(cmd, 0)
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with mock.patch.object(test_select, "pinned_tools_env", return_value={"PATH": "/bin"}):
+                with mock.patch.object(test_select.subprocess, "run", side_effect=fake_run):
+                    self.assertEqual(test_select.run_selection(selection, verbose=False), 0)
+                    self.assertEqual(test_select.run_selection(selection, verbose=True), 0)
+
+        self.assertNotIn("VERBOSE", captured_envs[0])
+        self.assertEqual(captured_envs[1].get("VERBOSE"), "1")
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ A path no rule covers is reported as unmapped (exit 2): add its rule here.
 
 Usage:
   python3 tools/test_select.py [--base REF | --range A..B | --paths P ...]
-                               [--platform engine,macos] [--json] [--run]
+                               [--platform engine,macos] [--json] [--run] [--verbose]
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -112,6 +112,12 @@ INVARIANT_PREFIXES = ("docs/", "tools/invariant_labels")
 INVARIANT_SUFFIXES = (".rs", ".kt", ".swift")
 AGENT_RULE_PATH_PREFIXES = (".claude/rules/", "docs/contributing/", "tools/agent_rule_paths")
 DOC_PATHS_GATE_PREFIX = "tools/doc_paths"
+CI_TOOL_VERSION_PATHS = ("mise.toml", ".gitleaks-scanned")
+CI_TOOL_VERSION_PREFIXES = (
+    ".github/workflows/",
+    ".github/actions/",
+    "tools/ci_tool_versions",
+)
 
 
 @dataclass(frozen=True)
@@ -214,9 +220,14 @@ PYTHON_SUITES = {
     "dictionary": Command("python3 -m pytest tests -q", "dictionary"),
     "tools": Command("python3 -m unittest discover -s tools -p '*_test.py'"),
     "kautian-watch": Command("python3 -m pytest tools/kautian_watch_test.py -q"),
+    "tools-secret-scan": Command(
+        "python3 -m unittest discover -s tools/secret-scan/tests -p 'test_*.py'"
+    ),
     "tools-windows": Command("python3 -m pytest tools/windows/tests -q"),
     "e2e": Command("python3 -m unittest analyze_test", "e2e/analyzer"),
+    "e2e-soak": Command("python3 -m unittest soak_test", "e2e/soak"),
     "emoji": Command("python3 -m pytest -q", "emoji"),
+    "ci-tool-versions": Command("python3 tools/ci_tool_versions.py"),
 }
 
 
@@ -267,10 +278,12 @@ def add_tools_path(path: str, effects: Effects) -> None:
         effects.platforms.add("i18n")
     elif path.startswith("tools/windows/"):
         effects.python.add("tools-windows")
+    elif path.startswith("tools/secret-scan/"):
+        effects.python.add("tools-secret-scan")
     elif path.startswith("tools/desktop/"):
         effects.notes.append(f"{path}: icon tool — no test gate")
     elif path.endswith(".sh"):
-        # Release, secret-scan and reference-sync scripts have no test suite.
+        # Release and reference-sync scripts have no test suite.
         pass
     elif path.count("/") == 1:
         effects.python.add("tools")
@@ -303,6 +316,8 @@ def effects_of(paths: Iterable[str], graph: EngineGraph) -> Effects:
         # path); locally it runs when a living doc or the gate itself changes.
         if doc_paths.is_living_doc(path) or path.startswith(DOC_PATHS_GATE_PREFIX):
             effects.docs_checks.add("doc-paths")
+        if path in CI_TOOL_VERSION_PATHS or path.startswith(CI_TOOL_VERSION_PREFIXES):
+            effects.python.add("ci-tool-versions")
         if path.endswith(".md"):
             continue
         top = path.split("/", 1)[0]
@@ -318,6 +333,8 @@ def effects_of(paths: Iterable[str], graph: EngineGraph) -> Effects:
                 effects.platforms.add("converter")
                 effects.python.add("dictionary")
             continue
+        if path == ".claude/hooks/lint-before-pr.sh":
+            effects.python.add("tools-secret-scan")
         if top in NO_GATE_DIRS:
             continue
         if top == "engine":
@@ -340,6 +357,8 @@ def effects_of(paths: Iterable[str], graph: EngineGraph) -> Effects:
                 "macos",
             }
             effects.macos_archive = True
+        elif path.startswith(("e2e/soak/", "e2e/drivers/linux/soak", "e2e/drivers/windows/", "e2e/drivers/macos/")):
+            effects.python.add("e2e-soak")
         elif top == "e2e":
             effects.python.add("e2e")
         elif top == "emoji":
@@ -363,13 +382,21 @@ class Selection:
     engine_crates: list[str]
 
 
-def engine_commands(crates: list[str], select_dispatch_trace: bool) -> list[Command]:
+def is_verbose_env(env: Mapping[str, str] | None = None) -> bool:
+    source = os.environ if env is None else env
+    return source.get("VERBOSE", "").strip() not in ("", "0", "false", "no")
+
+
+def engine_commands(
+    crates: list[str], select_dispatch_trace: bool, *, verbose: bool = False
+) -> list[Command]:
     packages = " ".join(f"-p {crate}" for crate in crates)
     manifest = f"--manifest-path {ENGINE_MANIFEST}"
-    commands = [Command(f"cargo test {manifest} {packages}")]
+    quiet = "" if verbose else "-q "
+    commands = [Command(f"cargo test {quiet}{manifest} {packages}")]
     if select_dispatch_trace:
         commands.append(
-            Command(f"cargo test {manifest} -p dispatch --features e2e-trace")
+            Command(f"cargo test {quiet}{manifest} -p dispatch --features e2e-trace")
         )
     commands.append(
         Command(
@@ -399,7 +426,9 @@ PLATFORM_COMMANDS = {
 }
 
 
-def select(paths: Iterable[str], graph: EngineGraph) -> Selection:
+def select(
+    paths: Iterable[str], graph: EngineGraph, *, verbose: bool = False
+) -> Selection:
     effects = effects_of(paths, graph)
     notes = list(effects.notes)
     platforms = set(effects.platforms)
@@ -420,7 +449,9 @@ def select(paths: Iterable[str], graph: EngineGraph) -> Selection:
     commands: dict[str, list[Command]] = {}
     engine_crates = [crate for crate in graph.crates if crate in selected]
     if engine_crates:
-        commands["engine"] = engine_commands(engine_crates, "dispatch" in selected)
+        commands["engine"] = engine_commands(
+            engine_crates, "dispatch" in selected, verbose=verbose
+        )
         if len(engine_crates) == len(graph.crates):
             notes.append(
                 "every engine crate selected — the rule's outcome, same scope as `cargo test --workspace`"
@@ -554,8 +585,10 @@ def pinned_tools_env() -> dict[str, str]:
     return {**os.environ, "PATH": prefix + os.environ.get("PATH", "")}
 
 
-def run_selection(selection: Selection) -> int:
+def run_selection(selection: Selection, *, verbose: bool = False) -> int:
     env = pinned_tools_env()
+    if verbose:
+        env["VERBOSE"] = "1"
     for prerequisite in selection.prerequisites:
         print(f"⚠ not run by --run: {prerequisite}")
     results: dict[str, str] = {}
@@ -589,18 +622,24 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--run", action="store_true", help="execute the commands")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="run selected test commands with verbose per-test output",
+    )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
+    verbose = args.verbose or is_verbose_env()
     if args.paths:
         changed = sorted(set(args.paths))
     elif args.range:
         changed = changed_in_range(args.range)
     else:
         changed = changed_since(args.base or default_base())
-    selection = select(changed, load_engine_graph())
+    selection = select(changed, load_engine_graph(), verbose=verbose)
     if args.platform:
         wanted = set(args.platform.split(","))
         if unknown := wanted - set(PLATFORMS):
@@ -630,7 +669,7 @@ def main(argv: list[str]) -> int:
         print_selection(selection, changed)
     if selection.unmapped:
         return 2
-    return run_selection(selection) if args.run else 0
+    return run_selection(selection, verbose=verbose) if args.run else 0
 
 
 if __name__ == "__main__":
