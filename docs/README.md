@@ -72,6 +72,7 @@ Status: **Active** = living contract, kept in sync with the code · **Reference*
 | `architecture/bracket-annotation-roadmap.md` | Annotate in Brackets on every platform — D1–D4 | Done |
 | `architecture/auto-space-revamp-roadmap.md` | Engine-level auto-space and Han-Lo spacing revamp — 3-switch cascade, word-aware in-entry formatting, engine provenance FSM, host context (D1–D14) | Active |
 | `architecture/khiunnkhau-contrib-roadmap.md` | Accent-variation contribution — superseded by the community-dictionary repository; D1–D7 kept | Superseded |
+| `architecture/shorthand-input-roadmap.md` | Shorthand input mode (initial + vowel cluster + coda + numeric tone) — phoneme inventory, slot geometry, E1–E5 experiment plan | Active |
 
 ## `ui/` — app and keyboard UI
 
