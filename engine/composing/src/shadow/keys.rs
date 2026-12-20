@@ -1091,7 +1091,7 @@ fn toneless_edge_key_of(reading: &str, mode: InputMode) -> Option<String> {
 }
 
 /// All toneless walker edge keys for a stored custom/learned reading in `mode`.
-/// For `InputMode::Sh`, returns primary (`yh`) plus `-nnh` short-alias (`y`)
+/// For `InputMode::Sh`, returns primary (`jh`) plus `-nnh` short-alias (`j`)
 /// variants (`D1` Option A); for all other modes, delegates to [`custom_toneless_key`].
 pub(crate) fn custom_toneless_keys(roman: &str, mode: InputMode) -> Vec<String> {
     if mode != InputMode::Sh {
