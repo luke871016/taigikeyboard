@@ -214,6 +214,11 @@ final class SettingsStore: @unchecked Sendable {
             name: "tpsManualConversionInnVariantEnabled",
             defaultValue: false,
         )
+        /// Sok-phah (速拍) shorthand toggle — desktop-core `keys::IS_SOKPHAH_ENABLED`.
+        static let isSokphahEnabled = SettingsKey(
+            name: "sokphahEnabled",
+            defaultValue: EngineSettings.defaults.isSokphahEnabled,
+        )
         static let isCustomDictEnabled = SettingsKey(
             name: "customDictEnabled",
             defaultValue: EngineSettings.defaults.isCustomDictEnabled,
@@ -992,6 +997,7 @@ final class SettingsStore: @unchecked Sendable {
             Keys.isTpsAcToneEightDotEnabled.name,
             Keys.isTpsManualConversionEnabled.name,
             Keys.isTpsManualConversionInnVariantEnabled.name,
+            Keys.isSokphahEnabled.name,
             Keys.isHanjiFirst.name,
             Keys.isOutputBothScripts.name,
             Keys.isAutoSpaceEnabled.name,

@@ -70,7 +70,7 @@ pub fn tps_keyboard_rows(mode: InputMode) -> &'static [TpsKeyboardRow] {
     static ROMANIZATION: LazyLock<Vec<TpsKeyboardRow>> = LazyLock::new(|| rows_of(InputMode::Tl));
     match mode {
         InputMode::Tps => &TPS,
-        InputMode::Tl | InputMode::Poj | InputMode::SokPhah => &ROMANIZATION,
+        InputMode::Tl | InputMode::Poj => &ROMANIZATION,
     }
 }
 
@@ -82,7 +82,7 @@ fn rows_of(mode: InputMode) -> Vec<TpsKeyboardRow> {
                 .zip(single_characters(shifted))
                 .filter_map(|(base, shifted)| match mode {
                     InputMode::Tps => tps_cap(base, shifted),
-                    InputMode::Tl | InputMode::Poj | InputMode::SokPhah => Some(TpsKeyCap {
+                    InputMode::Tl | InputMode::Poj => Some(TpsKeyCap {
                         label: None,
                         glyph: base,
                         shift_glyph: Some(shifted),

@@ -20,7 +20,7 @@ use serde_json::Value;
 use super::choices::{KeyboardLayout, SettingChoice};
 use super::engine_settings::{
     next_input_mode, CandidateDisplayMode, DictionarySourceToggles, EngineSettings, InputMode,
-    InputModeRequest, KautianSubcollections, Romanization, SyllableSeparator,
+    InputModeRequest, KautianSubcollections, SyllableSeparator,
 };
 use super::keys;
 use crate::strings::DisplayLanguage;
@@ -234,7 +234,7 @@ impl SettingsDocument {
     pub fn switch_input_mode(&mut self, request: InputModeRequest) -> InputMode {
         let current: InputMode = self.choice(&keys::INPUT_MODE);
         let next = next_input_mode(current, self.choice(&keys::LAST_ROMANIZATION_MODE), request);
-        if let (Some(left), InputMode::Tps | InputMode::SokPhah) = (current.romanization(), next) {
+        if let (Some(left), InputMode::Tps) = (current.romanization(), next) {
             self.set_choice(&keys::LAST_ROMANIZATION_MODE, left);
         }
         self.set_choice(&keys::INPUT_MODE, next);
@@ -246,9 +246,15 @@ impl SettingsDocument {
         self.choice::<InputMode>(&keys::INPUT_MODE) == InputMode::Tps
     }
 
-    /// Whether Sok-phah is the input mode in force.
+    /// Whether the Sok-phah shorthand toggle can take effect: any mode except
+    /// TPS, which keeps its own key layout and preserves the stored toggle.
+    pub fn allows_sokphah(&self) -> bool {
+        !self.is_typing_tps()
+    }
+
+    /// Whether Sok-phah is active right now: enabled and not masked by TPS.
     pub fn is_typing_sokphah(&self) -> bool {
-        self.choice::<InputMode>(&keys::INPUT_MODE) == InputMode::SokPhah
+        self.allows_sokphah() && self.bool(&keys::IS_SOKPHAH_ENABLED)
     }
 
     /// Whether Annotate in Brackets takes effect: a cell shows Hanji, and the
@@ -513,8 +519,7 @@ impl SettingsDocument {
             is_auto_space_enabled: self.effective_auto_space(),
             is_han_lo_auto_space_enabled: self.effective_han_lo_auto_space(),
             is_han_lo_in_word_hyphen_enabled: self.effective_han_lo_in_word_hyphen(),
-            prefer_poj_output: input_mode == InputMode::SokPhah
-                && self.choice::<Romanization>(&keys::LAST_ROMANIZATION_MODE) == Romanization::Poj,
+            is_sokphah_enabled: self.is_typing_sokphah(),
         }
     }
 
@@ -1182,7 +1187,7 @@ mod tests {
             is_auto_space_enabled: false,
             is_han_lo_auto_space_enabled: false,
             is_han_lo_in_word_hyphen_enabled: false,
-            prefer_poj_output: false,
+            is_sokphah_enabled: false,
         };
         assert_eq!(doc.engine_settings(), expected);
         doc.reset_general();
@@ -1332,7 +1337,6 @@ mod tests {
         assert!(doc.engine_settings().is_tps_auto_correct_enabled);
         assert!(doc.engine_settings().tps_auto_correct_rules.stop_h);
     }
-
     #[test]
     fn tps_manual_conversion_defaults_on_only_under_tps_and_resets_with_general() {
         let mut doc = SettingsDocument::default();
@@ -1358,5 +1362,58 @@ mod tests {
         doc.set_choice(&keys::INPUT_MODE, InputMode::Tps);
         assert!(doc.is_tps_manual_conversion_enabled());
         assert!(!doc.is_tps_manual_conversion_inn_variant_enabled());
+    }
+
+    #[test]
+    fn sokphah_toggle_is_orthogonal_to_tl_poj_and_masked_under_tps() {
+        let mut doc = SettingsDocument::default();
+        assert!(!doc.is_typing_sokphah());
+        assert!(!doc.engine_settings().is_sokphah_enabled);
+
+        doc.set_bool(&keys::IS_SOKPHAH_ENABLED, true);
+        doc.set_bool(&keys::SOKPHAH_KEYBOARD_SHOWN, true);
+        doc.set_bool(&keys::TELEX_GUIDE_SHOWN, true);
+        assert!(doc.is_typing_sokphah());
+        assert!(doc.engine_settings().is_sokphah_enabled);
+        assert!(doc.is_sokphah_keyboard_wanted());
+        assert!(!doc.allows_c_affricate());
+        assert!(!doc.allows_f_hyphen());
+        assert!(!doc.is_telex_guide_wanted());
+        assert_eq!(
+            doc.key_reading_layout(),
+            crate::settings::KeyboardLayout::Qwerty
+        );
+
+        // ToggleRomanization flips TL ↔ POJ while keeping Sok-phah active.
+        assert_eq!(
+            doc.switch_input_mode(InputModeRequest::ToggleRomanization),
+            InputMode::Poj
+        );
+        assert!(doc.is_typing_sokphah());
+        assert_eq!(doc.engine_settings().input_mode, InputMode::Poj);
+        assert!(doc.engine_settings().is_sokphah_enabled);
+
+        // TPS masks Sok-phah without discarding the stored boolean or mini keyboard choice.
+        assert_eq!(
+            doc.switch_input_mode(InputModeRequest::ToggleTps),
+            InputMode::Tps
+        );
+        assert!(!doc.allows_sokphah());
+        assert!(!doc.is_typing_sokphah());
+        assert!(!doc.engine_settings().is_sokphah_enabled);
+        assert!(!doc.is_sokphah_keyboard_wanted());
+        assert!(doc.bool(&keys::IS_SOKPHAH_ENABLED));
+
+        // Returning from TPS restores POJ + Sok-phah.
+        assert_eq!(
+            doc.switch_input_mode(InputModeRequest::ToggleTps),
+            InputMode::Poj
+        );
+        assert!(doc.is_typing_sokphah());
+        assert!(doc.is_sokphah_keyboard_wanted());
+
+        doc.reset_general();
+        assert!(!doc.contains(keys::IS_SOKPHAH_ENABLED.name));
+        assert!(!doc.is_typing_sokphah());
     }
 }

@@ -49,6 +49,12 @@ pub const TPS_KEYBOARD_SHOWN: SettingsKey<bool> = SettingsKey::new("tpsKeyboardS
 pub const MINI_KEYBOARD_X: SettingsKey<i64> = SettingsKey::new("miniKeyboardX", -1);
 pub const MINI_KEYBOARD_Y: SettingsKey<i64> = SettingsKey::new("miniKeyboardY", -1);
 pub const MINI_KEYBOARD_SCALE: SettingsKey<i64> = SettingsKey::new("miniKeyboardScale", 100);
+/// Whether Sok-phah (速拍) shorthand input is enabled over TL / POJ
+/// (`EngineSettings::is_sokphah_enabled`, roadmap D12). Masked off while
+/// `INPUT_MODE` is TPS so the stored choice survives a trip through TPS.
+/// macOS keeps a Swift twin: `SettingsStore.swift` `isSokphahEnabled`.
+pub const IS_SOKPHAH_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("sokphahEnabled", ENGINE_DEFAULTS.is_sokphah_enabled);
 /// Whether the on-screen Sok-phah mini keyboard hint panel is up while
 /// Sok-phah is typed. Kept across mode switches so it comes back with
 /// Sok-phah.
@@ -587,7 +593,7 @@ pub(crate) const CLEARED_COMPOSING_CHORD: &str = "";
 /// Swift twin: `SettingsStore.swift` `resetGeneralSettings`. The input mode
 /// takes the romanization TPS returns to and the mini keyboard with it; the
 /// Telex guide's wish resets beside them.
-pub(crate) const GENERAL_KEYS: [&str; 44] = [
+pub(crate) const GENERAL_KEYS: [&str; 45] = [
     INPUT_MODE.name,
     KEYBOARD_LAYOUT.name,
     LAST_ROMANIZATION_MODE.name,
@@ -595,6 +601,7 @@ pub(crate) const GENERAL_KEYS: [&str; 44] = [
     MINI_KEYBOARD_X.name,
     MINI_KEYBOARD_Y.name,
     MINI_KEYBOARD_SCALE.name,
+    IS_SOKPHAH_ENABLED.name,
     SOKPHAH_KEYBOARD_SHOWN.name,
     TELEX_GUIDE_SHOWN.name,
     TONE_INPUT_SCHEME.name,

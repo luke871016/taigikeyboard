@@ -9,7 +9,7 @@ use protos::engine::{
 };
 
 use super::lexicon::dictionary_toggles;
-use crate::settings::{EngineSettings, NasalMarkerCaseMode};
+use crate::settings::{EngineSettings, InputMode, NasalMarkerCaseMode};
 
 static LAST_REQUEST_ID: AtomicU32 = AtomicU32::new(0);
 
@@ -112,8 +112,13 @@ pub(super) fn record_failure(op: &str, message: &str) {
 /// nailed-join compound oracle read (#772) — and the custom-dictionary
 /// setting, which both the fetch and the conversion walk read.
 pub(super) fn app_config(settings: &EngineSettings) -> AppConfig {
+    let input_mode = if settings.is_sokphah_enabled {
+        "sh".to_owned()
+    } else {
+        settings.input_mode.wire().to_owned()
+    };
     AppConfig {
-        input_mode: settings.input_mode.wire().to_owned(),
+        input_mode,
         oo_doubletap_enabled: true,
         nn_doubletap_enabled: true,
         is_hanji_first: settings.is_hanji_first,
@@ -155,7 +160,7 @@ pub(super) fn app_config(settings: &EngineSettings) -> AppConfig {
         auto_space_enabled: settings.is_auto_space_enabled,
         han_lo_auto_space_enabled: settings.is_han_lo_auto_space_enabled,
         han_lo_in_word_hyphen_enabled: settings.is_han_lo_in_word_hyphen_enabled,
-        prefer_poj_output: settings.prefer_poj_output,
+        prefer_poj_output: settings.is_sokphah_enabled && settings.input_mode == InputMode::Poj,
     }
 }
 
@@ -423,15 +428,33 @@ mod tests {
     }
 
     #[test]
-    fn prefer_poj_output_reaches_the_wire() {
-        let settings = EngineSettings {
-            input_mode: InputMode::SokPhah,
-            prefer_poj_output: true,
+    fn sokphah_and_prefer_poj_output_reach_the_wire() {
+        let tl_sh = EngineSettings {
+            input_mode: InputMode::Tl,
+            is_sokphah_enabled: true,
             ..EngineSettings::default()
         };
-        let config = app_config(&settings);
+        let config = app_config(&tl_sh);
+        assert_eq!(config.input_mode, "sh");
+        assert!(!config.prefer_poj_output);
+
+        let poj_sh = EngineSettings {
+            input_mode: InputMode::Poj,
+            is_sokphah_enabled: true,
+            ..EngineSettings::default()
+        };
+        let config = app_config(&poj_sh);
         assert_eq!(config.input_mode, "sh");
         assert!(config.prefer_poj_output);
+
+        let poj_plain = EngineSettings {
+            input_mode: InputMode::Poj,
+            is_sokphah_enabled: false,
+            ..EngineSettings::default()
+        };
+        let config = app_config(&poj_plain);
+        assert_eq!(config.input_mode, "poj");
+        assert!(!config.prefer_poj_output);
     }
 
     #[test]
