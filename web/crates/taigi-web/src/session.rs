@@ -13,8 +13,8 @@ use taigi_desktop_core::platform::DesktopPlatform;
 use taigi_desktop_core::runtime::{DesktopRuntime, RuntimeParts};
 use taigi_desktop_core::session::{
     begin_session, click_from_panel, commit_composition, end_session, navigate_from_panel,
-    process_key, refresh_composition, toggle_language_mode, tps_keyboard_press, tps_shift_tap,
-    Emit, EngineState, ListSelection, SurroundingCursor,
+    process_key, refresh_composition, sokphah_keyboard_press, toggle_language_mode,
+    tps_keyboard_press, tps_shift_tap, Emit, EngineState, ListSelection, SurroundingCursor,
 };
 use taigi_desktop_core::settings::{InputMode, SettingsProvider};
 
@@ -353,6 +353,12 @@ impl WebSession {
     /// English, where the panel's own caps type nothing.
     pub(crate) fn tps_shift_press(&mut self) -> String {
         let emits = tps_shift_tap(&self.runtime, CONTEXT, &mut self.state).unwrap_or_default();
+        self.reply(true, &emits, None)
+    }
+
+    /// A click on a cap of the Sok-phah mini keyboard, naming the key it types.
+    pub(crate) fn sokphah_key_press(&mut self, key: &str) -> String {
+        let emits = sokphah_keyboard_press(&self.runtime, CONTEXT, &mut self.state, key);
         self.reply(true, &emits, None)
     }
 
