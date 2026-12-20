@@ -53,6 +53,9 @@ pub enum Emit {
     /// web page draws that panel; on Linux the core lights it before the replay
     /// (`taigi_linux_core::session::run_launches`).
     TpsKeyboardCapTyped(TpsKeyCapIndex),
+    /// A key the engine took under Sok-phah: the on-screen mini keyboard
+    /// flashes its cap.
+    SokphahKeyboardCapTyped(TpsKeyCapIndex),
 }
 
 /// What the panel draws: the cells as strings, the per-position labels, the
@@ -214,6 +217,7 @@ pub(crate) struct KeySurface<'a> {
     /// the auto-inserted space that preceded the composition (§23).
     pub is_composing_swallow_armed: bool,
     pub selection: &'a mut ListSelection,
+    pub is_candidate_list_focused: &'a mut bool,
     pub is_vertical: bool,
 }
 
@@ -295,6 +299,7 @@ impl IntentSurface for KeySurface<'_> {
 
     fn list_closed(&mut self) {
         *self.selection = ListSelection::new(0);
+        *self.is_candidate_list_focused = false;
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -311,6 +316,21 @@ impl IntentSurface for KeySurface<'_> {
 
     fn tps_keyboard_cap_typed(&mut self, cap: TpsKeyCapIndex) {
         self.recorder.emits.push(Emit::TpsKeyboardCapTyped(cap));
+    }
+
+    fn focus_candidates(&mut self, direction: Option<CandidateNavigation>) {
+        *self.is_candidate_list_focused = true;
+        if let Some(dir) = direction {
+            self.selection.navigate(dir, self.is_vertical);
+        }
+    }
+
+    fn unfocus_candidates(&mut self) {
+        *self.is_candidate_list_focused = false;
+    }
+
+    fn sokphah_keyboard_cap_typed(&mut self, cap: TpsKeyCapIndex) {
+        self.recorder.emits.push(Emit::SokphahKeyboardCapTyped(cap));
     }
 }
 

@@ -129,6 +129,7 @@ mod tests {
                     && **name != keys::MINI_KEYBOARD_X.name
                     && **name != keys::MINI_KEYBOARD_Y.name
                     && **name != keys::MINI_KEYBOARD_SCALE.name
+                    && **name != keys::SOKPHAH_KEYBOARD_SHOWN.name
                     && **name != keys::TELEX_GUIDE_SHOWN.name
                     && **name != keys::KEYBOARD_LAYOUT.name
                     && **name != keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED.name

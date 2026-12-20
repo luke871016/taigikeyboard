@@ -98,9 +98,10 @@ impl ShortcutAction {
     /// keys for the guide to show (roadmap § D3).
     pub fn is_inert_under(self, mode: InputMode) -> bool {
         match self {
-            Self::ToggleTranslateSwapped
-            | Self::CycleCandidateDisplayMode
-            | Self::ShowTelexGuide => mode == InputMode::Tps,
+            Self::ToggleTranslateSwapped | Self::CycleCandidateDisplayMode => {
+                mode == InputMode::Tps
+            }
+            Self::ShowTelexGuide => matches!(mode, InputMode::Tps | InputMode::SokPhah),
             Self::ToggleRomanization
             | Self::ToggleTps
             | Self::ShowTpsKeyboard

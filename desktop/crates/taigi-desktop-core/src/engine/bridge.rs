@@ -155,6 +155,7 @@ pub(super) fn app_config(settings: &EngineSettings) -> AppConfig {
         auto_space_enabled: settings.is_auto_space_enabled,
         han_lo_auto_space_enabled: settings.is_han_lo_auto_space_enabled,
         han_lo_in_word_hyphen_enabled: settings.is_han_lo_in_word_hyphen_enabled,
+        prefer_poj_output: settings.prefer_poj_output,
     }
 }
 
@@ -419,6 +420,18 @@ mod tests {
                 .expect("the compound oracle reads the switches");
             assert!(!sources.taihoa && sources.kautian, "{mode:?}");
         }
+    }
+
+    #[test]
+    fn prefer_poj_output_reaches_the_wire() {
+        let settings = EngineSettings {
+            input_mode: InputMode::SokPhah,
+            prefer_poj_output: true,
+            ..EngineSettings::default()
+        };
+        let config = app_config(&settings);
+        assert_eq!(config.input_mode, "sh");
+        assert!(config.prefer_poj_output);
     }
 
     #[test]

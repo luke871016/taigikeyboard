@@ -134,6 +134,7 @@ impl ComposingKeyBindings {
                     CandidateSlotKeySet::TpsDigits
                 }
             }
+            InputMode::SokPhah => CandidateSlotKeySet::Digits,
             InputMode::Tl | InputMode::Poj => match self.tone_scheme.slot_key_set() {
                 CandidateSlotKeySet::BareKeys if self.is_f_hyphen_enabled => {
                     CandidateSlotKeySet::BareKeysWithoutF
