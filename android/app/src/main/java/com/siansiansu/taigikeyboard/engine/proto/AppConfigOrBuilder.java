@@ -12,7 +12,7 @@ public interface AppConfigOrBuilder extends
 
   /**
    * <pre>
-   * "tl" | "poj" | "tps" | "english".
+   * "tl" | "poj" | "tps" | "sh" | "english".
    * </pre>
    *
    * <code>string input_mode = 2;</code>
@@ -21,7 +21,7 @@ public interface AppConfigOrBuilder extends
   java.lang.String getInputMode();
   /**
    * <pre>
-   * "tl" | "poj" | "tps" | "english".
+   * "tl" | "poj" | "tps" | "sh" | "english".
    * </pre>
    *
    * <code>string input_mode = 2;</code>
@@ -307,4 +307,16 @@ public interface AppConfigOrBuilder extends
    * @return The nasalMarkerCaseMode.
    */
   com.siansiansu.taigikeyboard.engine.proto.NasalMarkerCaseMode getNasalMarkerCaseMode();
+
+  /**
+   * <pre>
+   * When `input_mode == "sh"` (Sok-phah shorthand), `true` renders romanization
+   * output (candidates, Han-Lo roman runs, NextWord predictions, Design X
+   * `Shift+Enter` decode) in POJ instead of TL. Ignored by other modes.
+   * </pre>
+   *
+   * <code>bool prefer_poj_output = 27;</code>
+   * @return The preferPojOutput.
+   */
+  boolean getPreferPojOutput();
 }
