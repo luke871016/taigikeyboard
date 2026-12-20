@@ -126,11 +126,7 @@ fn encode_pair(initial: &str, final_str: &str) -> Option<String> {
             return None;
         }
         let h_suffix = if final_str.ends_with('h') { "h" } else { "" };
-        let nasal = if final_str.starts_with('m') {
-            "m"
-        } else {
-            "d"
-        };
+        let nasal = if final_str.starts_with('m') { "m" } else { "d" };
         if initial.is_empty() {
             return Some(format!("{nasal}{nasal}{h_suffix}"));
         }
@@ -292,6 +288,15 @@ pub fn decode_sh_buffer(
     output_poj: bool,
     nasal_marker_case_mode: NasalMarkerCaseMode,
 ) -> String {
+    decode_sh_buffer_inner(raw, output_poj, nasal_marker_case_mode, true)
+}
+
+fn decode_sh_buffer_inner(
+    raw: &str,
+    output_poj: bool,
+    nasal_marker_case_mode: NasalMarkerCaseMode,
+    keep_case: bool,
+) -> String {
     let mut out = String::with_capacity(raw.len() + 8);
     let mut idx = 0usize;
     let bytes = raw.as_bytes();
@@ -309,7 +314,13 @@ pub fn decode_sh_buffer(
         }
         let chunk = &raw[start..idx];
         if is_alnum {
-            decode_alnum_run(chunk, output_poj, nasal_marker_case_mode, &mut out);
+            decode_alnum_run(
+                chunk,
+                output_poj,
+                nasal_marker_case_mode,
+                keep_case,
+                &mut out,
+            );
         } else {
             out.push_str(chunk);
         }
@@ -318,8 +329,58 @@ pub fn decode_sh_buffer(
 }
 
 /// Canonical TL form of a raw Sok-phah buffer for NextWord learning on Design X commits.
+/// Parsed syllables are lowercased; unparseable stretches stay verbatim (`"Cqh8"` → `"tsia̍h"`,
+/// `"iPhone"` → `"iPhone"`).
 pub fn sh_canonical_tl_from_raw(raw: &str) -> String {
-    decode_sh_buffer(raw, false, NasalMarkerCaseMode::FollowPreviousLetter)
+    decode_sh_buffer_inner(
+        raw,
+        false,
+        NasalMarkerCaseMode::FollowPreviousLetter,
+        false,
+    )
+}
+
+/// Recase a canonical TL `roman` string per syllable from a raw Sok-phah segment (D10),
+/// using `typed_syllable_walk(InputMode::Sh, ..)` on the alphanumeric-fused raw slice.
+/// Returns `None` when the raw slice cannot align to at least one syllable of `canonical_tl`
+/// (e.g. a 1-key prefix such as `"C"` for `"tsia̍h"`), letting the caller fall back.
+pub fn recase_sh_roman(roman: &str, canonical_tl: &str, raw_seg: &str) -> Option<String> {
+    let fused_raw: String = raw_seg
+        .chars()
+        .filter(|c| !matches!(c, '-' | ' '))
+        .collect();
+    if fused_raw.is_empty() {
+        return None;
+    }
+    let walk =
+        crate::syllable::typed_syllable_walk(crate::InputMode::Sh, &fused_raw, canonical_tl)?;
+    if walk.ends.is_empty() {
+        return None;
+    }
+    let run_all_caps = is_run_all_caps(&fused_raw);
+    let mut out = String::with_capacity(roman.len());
+    let mut syll_idx = 0usize;
+    let mut raw_start = 0usize;
+    for piece in roman.split_inclusive(['-', ' ']) {
+        let has_alpha = piece.chars().any(char::is_alphabetic);
+        if !has_alpha {
+            out.push_str(piece);
+            continue;
+        }
+        if let Some(&raw_end) = walk.ends.get(syll_idx) {
+            if let Some(raw_slice) = fused_raw.get(raw_start..raw_end) {
+                let case = sh_syllable_letter_case(raw_slice, run_all_caps);
+                out.push_str(&raise_case(piece, case));
+            } else {
+                out.push_str(piece);
+            }
+            raw_start = raw_end;
+        } else {
+            out.push_str(piece);
+        }
+        syll_idx += 1;
+    }
+    Some(out)
 }
 
 /// Compute D10 `LetterCase` for one raw syllable slice inside a run whose
@@ -369,6 +430,7 @@ fn decode_alnum_run(
     run: &str,
     output_poj: bool,
     nasal_marker_case_mode: NasalMarkerCaseMode,
+    keep_case: bool,
     out: &mut String,
 ) {
     let n = run.len();
@@ -414,10 +476,14 @@ fn decode_alnum_run(
                 } else {
                     to_tl(init, fin, tone)
                 };
-                let case = sh_syllable_letter_case(slice, run_all_caps);
-                let recased = raise_case(&rendered, case);
-                let cased = apply_nasal_marker_case(&recased, nasal_marker_case_mode);
-                out.push_str(&cased);
+                if keep_case {
+                    let case = sh_syllable_letter_case(slice, run_all_caps);
+                    let recased = raise_case(&rendered, case);
+                    let cased = apply_nasal_marker_case(&recased, nasal_marker_case_mode);
+                    out.push_str(&cased);
+                } else {
+                    out.push_str(&rendered);
+                }
             }
             i = end;
         } else {
@@ -501,8 +567,8 @@ mod tests {
                 Some(expected_sh),
                 "encode ({tl}, {tone})"
             );
-            let (init, fin, dec_tone) = decode_sh_syllable(expected_sh)
-                .unwrap_or_else(|| panic!("decode {expected_sh}"));
+            let (init, fin, dec_tone) =
+                decode_sh_syllable(expected_sh).unwrap_or_else(|| panic!("decode {expected_sh}"));
             assert_eq!(format!("{init}{fin}"), tl, "decode {expected_sh}");
             assert_eq!(dec_tone, tone, "tone {expected_sh}");
         }
@@ -568,5 +634,24 @@ mod tests {
         // Nasal marker case in POJ Caps Lock follows nasal_marker_case_mode
         assert_eq!(decode_sh_buffer("SAY", true, follow), "SA\u{1d3a}");
         assert_eq!(decode_sh_buffer("SAY", true, lower), "SA\u{207f}");
+        // sh_canonical_tl_from_raw lowercases parsed syllables, leaves unparseable verbatim
+        assert_eq!(sh_canonical_tl_from_raw("Cqh8"), "tsia̍h");
+        assert_eq!(sh_canonical_tl_from_raw("CQH8"), "tsia̍h");
+        assert_eq!(sh_canonical_tl_from_raw("Tj5-Zn5"), "tâi-uân");
+        assert_eq!(sh_canonical_tl_from_raw("str"), "str");
+        // recase_sh_roman handles D10 per-syllable recasing
+        assert_eq!(
+            recase_sh_roman("tâi-uân", "tâi-uân", "Tjzn").as_deref(),
+            Some("Tâi-uân")
+        );
+        assert_eq!(
+            recase_sh_roman("tâi-uân", "tâi-uân", "TjZn").as_deref(),
+            Some("Tâi-Uân")
+        );
+        assert_eq!(
+            recase_sh_roman("tâi-uân", "tâi-uân", "TJZN").as_deref(),
+            Some("TÂI-UÂN")
+        );
+        assert_eq!(recase_sh_roman("tsia̍h", "tsia̍h", "C"), None);
     }
 }

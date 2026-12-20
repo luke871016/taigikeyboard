@@ -603,6 +603,20 @@ pub(crate) fn combined_display(nailed: &[NailedSegment], raw: &str, config: &App
     combined_display_with_tail(nailed, raw, config).0
 }
 
+/// [`combined_display`] for commits that decode a pending Sok-phah tail (D7b Design X).
+pub(crate) fn combined_commit_display(
+    nailed: &[NailedSegment],
+    raw: &str,
+    config: &AppConfig,
+) -> String {
+    join_nailed_prefix_and_tail(
+        nailed,
+        &crate::derived::commit_tail_display(raw, config),
+        config,
+    )
+    .0
+}
+
 /// [`combined_display`] plus the byte offset where the pending tail's derived
 /// form starts inside it — what a caret inside the tail is projected from.
 pub(crate) fn combined_display_with_tail(
@@ -720,6 +734,7 @@ mod tests {
             han_lo_auto_space_enabled: false,
             han_lo_in_word_hyphen_enabled: false,
             nasal_marker_case_mode: 0,
+            prefer_poj_output: false,
         }
     }
 
