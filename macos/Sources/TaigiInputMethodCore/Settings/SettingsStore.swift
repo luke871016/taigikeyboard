@@ -126,6 +126,70 @@ final class SettingsStore: @unchecked Sendable {
             name: "tpsAutoCorrectEnabled",
             defaultValue: EngineSettings.defaults.isTpsAutoCorrectEnabled,
         )
+        static let isTpsAcPalatalizationEnabled = SettingsKey(
+            name: "tpsAutoCorrectPalatalizationEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.palatalization,
+        )
+        static let isTpsAcStopPEnabled = SettingsKey(
+            name: "tpsAutoCorrectStopPEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.stopP,
+        )
+        static let isTpsAcStopTEnabled = SettingsKey(
+            name: "tpsAutoCorrectStopTEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.stopT,
+        )
+        static let isTpsAcStopKEnabled = SettingsKey(
+            name: "tpsAutoCorrectStopKEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.stopK,
+        )
+        static let isTpsAcStopHEnabled = SettingsKey(
+            name: "tpsAutoCorrectStopHEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.stopH,
+        )
+        static let isTpsAcNasalMEnabled = SettingsKey(
+            name: "tpsAutoCorrectNasalMEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.nasalM,
+        )
+        static let isTpsAcNasalNEnabled = SettingsKey(
+            name: "tpsAutoCorrectNasalNEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.nasalN,
+        )
+        static let isTpsAcNasalNgEnabled = SettingsKey(
+            name: "tpsAutoCorrectNasalNgEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.nasalNg,
+        )
+        static let isTpsAcNasalSyllabicNgEnabled = SettingsKey(
+            name: "tpsAutoCorrectNasalSyllabicNgEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.nasalSyllabicNg,
+        )
+        static let isTpsAcSyllabicMAfterInitialEnabled = SettingsKey(
+            name: "tpsAutoCorrectSyllabicMAfterInitialEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.syllabicMAfterInitial,
+        )
+        static let isTpsAcSyllabicNAfterInitialEnabled = SettingsKey(
+            name: "tpsAutoCorrectSyllabicNAfterInitialEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.syllabicNAfterInitial,
+        )
+        static let isTpsAcSyllabicNgAfterInitialEnabled = SettingsKey(
+            name: "tpsAutoCorrectSyllabicNgAfterInitialEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.syllabicNgAfterInitial,
+        )
+        static let isTpsAcSyllabicMBeforeToneEnabled = SettingsKey(
+            name: "tpsAutoCorrectSyllabicMBeforeToneEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.syllabicMBeforeTone,
+        )
+        static let isTpsAcSyllabicNgBeforeToneEnabled = SettingsKey(
+            name: "tpsAutoCorrectSyllabicNgBeforeToneEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.syllabicNgBeforeTone,
+        )
+        static let isTpsAcNasalizedDiphthongEnabled = SettingsKey(
+            name: "tpsAutoCorrectNasalizedDiphthongEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.nasalizedDiphthong,
+        )
+        static let isTpsAcToneEightDotEnabled = SettingsKey(
+            name: "tpsAutoCorrectToneEightDotEnabled",
+            defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.toneEightDot,
+        )
         static let isCustomDictEnabled = SettingsKey(
             name: "customDictEnabled",
             defaultValue: EngineSettings.defaults.isCustomDictEnabled,
@@ -140,6 +204,20 @@ final class SettingsStore: @unchecked Sendable {
         /// transfer must carry only values a user explicitly stored.
         static let isAutoSpaceEnabled = SettingsKey(
             name: "autoSpaceEnabled",
+            defaultValue: false,
+        )
+
+        /// Han-Lo Auto-Space (child of `isAutoSpaceEnabled`, roadmap D1/D4).
+        /// Ships OFF; masked off under TPS or when Romanization Auto-Space is off.
+        static let isHanLoAutoSpaceEnabled = SettingsKey(
+            name: "hanLoAutoSpaceEnabled",
+            defaultValue: false,
+        )
+
+        /// Han-Lo In-Word Hyphen (child of `isHanLoAutoSpaceEnabled`, roadmap D1/D4/D7).
+        /// Ships OFF; masked off under TPS or when either parent is off.
+        static let isHanLoInWordHyphenEnabled = SettingsKey(
+            name: "hanLoInWordHyphenEnabled",
             defaultValue: false,
         )
 
@@ -852,9 +930,27 @@ final class SettingsStore: @unchecked Sendable {
             Keys.isCAffricateEnabled.name,
             Keys.isFHyphenEnabled.name,
             Keys.isTpsAutoCorrectEnabled.name,
+            Keys.isTpsAcPalatalizationEnabled.name,
+            Keys.isTpsAcStopPEnabled.name,
+            Keys.isTpsAcStopTEnabled.name,
+            Keys.isTpsAcStopKEnabled.name,
+            Keys.isTpsAcStopHEnabled.name,
+            Keys.isTpsAcNasalMEnabled.name,
+            Keys.isTpsAcNasalNEnabled.name,
+            Keys.isTpsAcNasalNgEnabled.name,
+            Keys.isTpsAcNasalSyllabicNgEnabled.name,
+            Keys.isTpsAcSyllabicMAfterInitialEnabled.name,
+            Keys.isTpsAcSyllabicNAfterInitialEnabled.name,
+            Keys.isTpsAcSyllabicNgAfterInitialEnabled.name,
+            Keys.isTpsAcSyllabicMBeforeToneEnabled.name,
+            Keys.isTpsAcSyllabicNgBeforeToneEnabled.name,
+            Keys.isTpsAcNasalizedDiphthongEnabled.name,
+            Keys.isTpsAcToneEightDotEnabled.name,
             Keys.isHanjiFirst.name,
             Keys.isOutputBothScripts.name,
             Keys.isAutoSpaceEnabled.name,
+            Keys.isHanLoAutoSpaceEnabled.name,
+            Keys.isHanLoInWordHyphenEnabled.name,
             Keys.isCandidateWindowEnabled.name,
             Keys.isLiteralRomanCandidateEnabled.name,
             Keys.syllableSeparator.name,
@@ -1048,6 +1144,16 @@ final class SettingsStore: @unchecked Sendable {
     var isAutoSpaceEnabled: Bool {
         get { bool(Keys.isAutoSpaceEnabled) }
         set { userDefaults.set(newValue, forKey: Keys.isAutoSpaceEnabled.name) }
+    }
+
+    var isHanLoAutoSpaceEnabled: Bool {
+        get { bool(Keys.isHanLoAutoSpaceEnabled) }
+        set { userDefaults.set(newValue, forKey: Keys.isHanLoAutoSpaceEnabled.name) }
+    }
+
+    var isHanLoInWordHyphenEnabled: Bool {
+        get { bool(Keys.isHanLoInWordHyphenEnabled) }
+        set { userDefaults.set(newValue, forKey: Keys.isHanLoInWordHyphenEnabled.name) }
     }
 
     /// The app UI display language tag. Read as a raw tag rather than a `DisplayLanguage` so a value

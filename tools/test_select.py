@@ -82,12 +82,9 @@ WIRE_SURFACE_PLATFORMS: dict[str, set[str]] = {
 DESKTOP_LINKED_CRATE = "dispatch"
 LEAF_ONLY_SUBDIRS = ("tests/", "benches/")
 
-# Destination by device name, not a simulator UUID: a UUID is per-machine and changes whenever the
-# simulator is recreated (OS update), which turned the gate red with "Unable to find a device".
-IOS_TEST = (
-    "xcodebuild -project ios/TaigiKeyboard.xcodeproj -scheme TaigiKeyboardTests "
-    "-destination 'platform=iOS Simulator,name=iPhone 17' test"
-)
+# Crash-aware wrapper: defaults to iPhone 17 by device name (avoiding per-machine UUIDs),
+# disables scheme parallelism, and fails on test-host respawns or new .ips crash reports.
+IOS_TEST = "bash tools/ios-test.sh"
 MAKE_BUILD_PREREQUISITE = "run `make build` first (stale-artifact gate) — ios / android / macos link the engine binary"
 # The macOS Cargo workspace: the `taigi-macos-ffi` archive the Swift app links.
 MACOS_RUST_PATHS = (
@@ -224,6 +221,9 @@ PYTHON_SUITES = {
         "python3 -m unittest discover -s tools/secret-scan/tests -p 'test_*.py'"
     ),
     "tools-windows": Command("python3 -m pytest tools/windows/tests -q"),
+    "tools-layouts": Command(
+        "python3 -m unittest discover -s tools/layouts -p 'test_*.py'"
+    ),
     "e2e": Command("python3 -m unittest analyze_test", "e2e/analyzer"),
     "e2e-soak": Command("python3 -m unittest soak_test", "e2e/soak"),
     "emoji": Command("python3 -m pytest -q", "emoji"),
@@ -280,8 +280,16 @@ def add_tools_path(path: str, effects: Effects) -> None:
         effects.python.add("tools-windows")
     elif path.startswith("tools/secret-scan/"):
         effects.python.add("tools-secret-scan")
+    elif path.startswith("tools/layouts/geometry/"):
+        # The custom-layout geometry: Android LayoutGeometryTest / iOS LayoutGeometryTests pin it.
+        effects.platforms |= {"ios", "android"}
+    elif path.startswith("tools/layouts/"):
+        effects.python.add("tools-layouts")
     elif path.startswith("tools/desktop/"):
         effects.notes.append(f"{path}: icon tool — no test gate")
+    elif path == "tools/ios-test.sh":
+        effects.python.add("tools")
+        effects.platforms.add("ios")
     elif path.endswith(".sh"):
         # Release and reference-sync scripts have no test suite.
         pass
@@ -348,15 +356,18 @@ def effects_of(paths: Iterable[str], graph: EngineGraph) -> Effects:
         elif top == "i18n":
             effects.platforms |= {"i18n", "ios", "android", "macos", "web"}
         elif top == "desktop":
-            effects.platforms |= {
-                "desktop",
-                "windows",
-                "linux",
-                "web",
-                "macos-rust",
-                "macos",
-            }
-            effects.macos_archive = True
+            if path.startswith("desktop/crates/taigi-desktop-soak/"):
+                effects.platforms.add("desktop")
+            else:
+                effects.platforms |= {
+                    "desktop",
+                    "windows",
+                    "linux",
+                    "web",
+                    "macos-rust",
+                    "macos",
+                }
+                effects.macos_archive = True
         elif path.startswith(("e2e/soak/", "e2e/drivers/linux/soak", "e2e/drivers/windows/", "e2e/drivers/macos/")):
             effects.python.add("e2e-soak")
         elif top == "e2e":
@@ -403,6 +414,34 @@ def engine_commands(
             f"cargo clippy {manifest} {packages} --all-targets --locked -- -D warnings"
         )
     )
+    if select_dispatch_trace:
+        commands.append(
+            Command(
+                f"cargo clippy {manifest} -p dispatch --features e2e-trace --lib --test e2e_trace --locked -- -D warnings"
+            )
+        )
+    # android-jni shares `[lib] name = "rust_taigi"` with swift-ffi, so
+    # rustdoc must check it separately whenever android-jni is selected.
+    doc_crates = [crate for crate in crates if crate != "android-jni"]
+    if doc_crates:
+        doc_packages = " ".join(f"-p {crate}" for crate in doc_crates)
+        commands.append(
+            Command(
+                f'RUSTDOCFLAGS="-D warnings" cargo doc {manifest} --no-deps {doc_packages} --locked'
+            )
+        )
+    if "android-jni" in crates:
+        commands.append(
+            Command(
+                f'RUSTDOCFLAGS="-D warnings" cargo doc {manifest} --no-deps -p android-jni --locked'
+            )
+        )
+    if select_dispatch_trace:
+        commands.append(
+            Command(
+                f'RUSTDOCFLAGS="-D warnings" cargo doc {manifest} --no-deps -p dispatch --features e2e-trace --locked'
+            )
+        )
     commands.append(Command(f"cargo fmt --all --check {manifest}"))
     return commands
 

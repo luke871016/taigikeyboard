@@ -819,6 +819,31 @@ fn leading_hyphen_commit_swallows_armed_space_when_surrounding_text_allows() {
         pick_emits,
         [
             Emit::ClearPreedit,
+            delete_one.clone(),
+            commit("--ah"),
+            commit(" "),
+            Emit::HideLookupTable
+        ]
+    );
+    assert!(rich_pick.state.armed_auto_space);
+
+    // Untyped leading hyphens: typing `ah` (no `-`) and picking `--ah` swallows too.
+    let ctx = "tsia̍h--矣tsia̍h--ah ";
+    let end = ctx.chars().count();
+    set_surrounding_text(&mut rich_pick.state, Some((ctx, end, end)));
+    let untyped_table = rich_pick.type_word("ah");
+    assert!(rich_pick.state.composing_auto_space);
+    let slot_idx = untyped_table
+        .cells
+        .iter()
+        .position(|cell| cell.text == "--ah")
+        .expect("`ah` should list `--ah`");
+    rich_pick.state.selection.select(slot_idx);
+    let untyped_pick_emits = rich_pick.press(RETURN);
+    assert_eq!(
+        untyped_pick_emits,
+        [
+            Emit::ClearPreedit,
             delete_one,
             commit("--ah"),
             commit(" "),
@@ -891,4 +916,124 @@ fn leading_hyphen_cancel_and_backspace_preserve_preceding_space() {
     assert!(!backspaced.state.composing_auto_space);
     assert!(!backspaced.state.armed_auto_space);
     assert_eq!(backspaced.press(COMMA), [commit("，")]);
+}
+
+#[test]
+fn han_lo_look_behind_char_after_roman_space_swallow_and_terminal_fallback() {
+    let _serial = serial();
+
+    // 1. Han-Lo look-behind: 我| + gua2 + Shift+Return -> " guá" + " ".
+    let mut look_behind = Session::new(true, true);
+    set_capabilities(&mut look_behind.state, CAP_SURROUNDING_TEXT);
+    SettingsFileStore::new(&look_behind._directory.path().join("config"))
+        .update(|doc| doc.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true))
+        .expect("settings");
+    for ch in "gua2".chars() {
+        look_behind.press(ch as u32);
+    }
+    set_surrounding_text(&mut look_behind.state, Some(("我", 1, 1)));
+    assert_eq!(
+        look_behind.press_with(RETURN, state::SHIFT).1,
+        [
+            Emit::ClearPreedit,
+            commit(" guá"),
+            commit(" "),
+            Emit::HideLookupTable
+        ]
+    );
+
+    // 2. char_after suppression: |, suppresses trailing space.
+    let mut look_ahead = Session::new(true, true);
+    set_capabilities(&mut look_ahead.state, CAP_SURROUNDING_TEXT);
+    for ch in "gua2".chars() {
+        look_ahead.press(ch as u32);
+    }
+    set_surrounding_text(&mut look_ahead.state, Some((",", 0, 0)));
+    assert_eq!(
+        look_ahead.press_with(RETURN, state::SHIFT).1,
+        [Emit::ClearPreedit, commit("guá"), Emit::HideLookupTable]
+    );
+
+    // 3. RomanSpace + Hanji swallow: Han-Lo OFF swallows; Han-Lo ON keeps space.
+    for han_lo_on in [false, true] {
+        let mut session = Session::new(true, true);
+        set_capabilities(&mut session.state, CAP_SURROUNDING_TEXT);
+        SettingsFileStore::new(&session._directory.path().join("config"))
+            .update(|doc| {
+                doc.set_bool(&keys::IS_HANJI_FIRST, true);
+                doc.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, han_lo_on);
+            })
+            .expect("settings");
+        for ch in "gua2".chars() {
+            session.press(ch as u32);
+        }
+        let _ = session.press_with(RETURN, state::SHIFT);
+        set_surrounding_text(&mut session.state, Some(("guá ", 4, 4)));
+        session.type_word("gua");
+        let idx = session
+            .state
+            .candidates
+            .cells()
+            .iter()
+            .position(|cell| cell.text == "我")
+            .expect("我 for gua");
+        session.state.selection.select(idx);
+        let emits = session.press(RETURN);
+        if han_lo_on {
+            assert_eq!(
+                emits,
+                [Emit::ClearPreedit, commit("我"), Emit::HideLookupTable]
+            );
+        } else {
+            assert_eq!(
+                emits,
+                [
+                    Emit::ClearPreedit,
+                    Emit::DeleteSurrounding {
+                        offset: -1,
+                        count: 1,
+                    },
+                    commit("我"),
+                    Emit::HideLookupTable,
+                ]
+            );
+        }
+    }
+
+    // 4. Terminal lacking surrounding text: BareHanji fallback + SwallowOnly on bare Space.
+    let mut terminal = Session::new(true, false);
+    set_capabilities(&mut terminal.state, 0);
+    SettingsFileStore::new(&terminal._directory.path().join("config"))
+        .update(|doc| {
+            doc.set_bool(&keys::IS_HANJI_FIRST, true);
+            doc.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+        })
+        .expect("settings");
+    terminal.type_word("gua");
+    let idx = terminal
+        .state
+        .candidates
+        .cells()
+        .iter()
+        .position(|cell| cell.text == "我")
+        .expect("我 for gua");
+    terminal.state.selection.select(idx);
+    assert_eq!(
+        terminal.press(RETURN),
+        [Emit::ClearPreedit, commit("我"), Emit::HideLookupTable]
+    );
+    for ch in "gua2".chars() {
+        terminal.press(ch as u32);
+    }
+    assert_eq!(
+        terminal.press_with(RETURN, state::SHIFT).1,
+        [
+            Emit::ClearPreedit,
+            commit(" guá"),
+            commit(" "),
+            Emit::HideLookupTable
+        ]
+    );
+    // Armed RomanSpace on terminal swallows bare Space without DeleteSurrounding.
+    assert_eq!(terminal.press_with(' ' as u32, 0), (true, Vec::new()));
 }

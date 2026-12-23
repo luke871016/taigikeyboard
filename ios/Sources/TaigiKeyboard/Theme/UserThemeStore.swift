@@ -16,7 +16,7 @@ import Foundation
 /// host-app writer / extension reader stay consistent without invalidation.
 final class UserThemeStore {
     /// Maximum number of user themes (USER 2026-06-07). At cap, `add` no-ops.
-    static let maxUserThemes = 5
+    static let maxUserThemes = 10
     static let fileName = "user_themes.json"
 
     private let fileURL: URL?
@@ -33,8 +33,8 @@ final class UserThemeStore {
 
     /// Loads all persisted themes; returns `[]` when absent or corrupt. Every theme's
     /// `nil` color roles are filled from `UserThemeSeed` so a theme saved before the
-    /// seed existed is scheme-invariant too (no migration write); the candidate
-    /// highlight keeps its nil (auto).
+    /// seed existed is scheme-invariant too (no migration write); the two
+    /// highlight colors keep their nil (auto).
     func load() -> [UserTheme] {
         guard let fileURL, let data = try? Data(contentsOf: fileURL) else { return [] }
         let themes = (try? JSONDecoder().decode([UserTheme].self, from: data)) ?? []

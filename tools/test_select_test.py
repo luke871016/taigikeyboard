@@ -146,6 +146,43 @@ class EngineSelectionTests(SelectorTestCase):
             set(selection.commands),
             {"engine", "android", "docs-checks"},
         )
+        doc_runs = [r for r in self.runs(selection, "engine") if "cargo doc" in r]
+        self.assertEqual(
+            doc_runs,
+            [
+                'RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path engine/Cargo.toml --no-deps -p android-jni --locked'
+            ],
+        )
+
+    def test_rustdoc_splits_android_jni_from_other_selected_crates(self) -> None:
+        selection = self.select("engine/phonetics/src/tl.rs")
+        runs = self.runs(selection, "engine")
+        self.assertIn(
+            "cargo clippy --manifest-path engine/Cargo.toml -p dispatch --features e2e-trace --lib --test e2e_trace --locked -- -D warnings",
+            runs,
+        )
+        doc_runs = [r for r in runs if "cargo doc" in r]
+        self.assertEqual(len(doc_runs), 3)
+        self.assertIn("-p swift-ffi", doc_runs[0])
+        self.assertNotIn("-p android-jni", doc_runs[0])
+        self.assertEqual(
+            doc_runs[1],
+            'RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path engine/Cargo.toml --no-deps -p android-jni --locked',
+        )
+        self.assertEqual(
+            doc_runs[2],
+            'RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path engine/Cargo.toml --no-deps -p dispatch --features e2e-trace --locked',
+        )
+
+    def test_rustdoc_single_non_jni_crate_emits_one_doc_command(self) -> None:
+        selection = self.select("engine/build-helpers/fst-builder/src/main.rs")
+        doc_runs = [r for r in self.runs(selection, "engine") if "cargo doc" in r]
+        self.assertEqual(
+            doc_runs,
+            [
+                'RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path engine/Cargo.toml --no-deps -p fst-builder --locked'
+            ],
+        )
 
     def test_engine_build_script_selects_mobile_only(self) -> None:
         selection = self.select("engine/scripts/build-xcframework.sh")
@@ -158,6 +195,7 @@ class PlatformSelectionTests(SelectorTestCase):
     def test_ios_swift_change(self) -> None:
         selection = self.select("ios/Sources/TaigiKeyboard/Keyboard/A.swift")
 
+        self.assertEqual(test_select.IOS_TEST, "bash tools/ios-test.sh")
         self.assertEqual(
             self.runs(selection, "ios"),
             ["swiftformat --lint ios", test_select.IOS_TEST],
@@ -182,6 +220,17 @@ class PlatformSelectionTests(SelectorTestCase):
         self.assertEqual(self.runs(selection, "desktop"), ["make desktop-check"])
         # The macOS archive links desktop/: the Swift suite needs a rebuild.
         self.assertEqual(selection.prerequisites, [test_select.MAKE_BUILD_PREREQUISITE])
+
+    def test_desktop_soak_change_selects_only_desktop(self) -> None:
+        selection = self.select("desktop/crates/taigi-desktop-soak/tests/typing_soak.rs")
+
+        self.assertEqual(set(selection.commands), {"desktop", "docs-checks"})
+        self.assertEqual(self.runs(selection, "desktop"), ["make desktop-check"])
+        self.assertEqual(selection.prerequisites, [])
+
+        manifest_selection = self.select("desktop/crates/taigi-desktop-soak/Cargo.toml")
+        self.assertEqual(set(manifest_selection.commands), {"desktop"})
+        self.assertEqual(manifest_selection.prerequisites, [])
 
     def test_macos_rust_change_selects_both_macos_gates(self) -> None:
         for path in (
@@ -300,6 +349,18 @@ class PlatformSelectionTests(SelectorTestCase):
         self.assertEqual(selection.commands, {})
         self.assertEqual(selection.unmapped, [])
 
+    def test_ios_test_wrapper_selects_tools_and_ios(self) -> None:
+        selection = self.select("tools/ios-test.sh")
+
+        self.assertEqual(
+            selection.commands,
+            {
+                "ios": [Command(test_select.IOS_TEST)],
+                "python": [test_select.PYTHON_SUITES["tools"]],
+            },
+        )
+        self.assertEqual(selection.unmapped, [])
+
     def test_secret_scan_and_pr_hook_select_secret_scan_suite(self) -> None:
         for path in (
             "tools/secret-scan/gitleaks-scan.sh",
@@ -313,6 +374,21 @@ class PlatformSelectionTests(SelectorTestCase):
                     selection.commands,
                     {"python": [test_select.PYTHON_SUITES["tools-secret-scan"]]},
                 )
+                self.assertEqual(selection.unmapped, [])
+
+    def test_layout_submission_selects_layouts_suite(self) -> None:
+        selection = self.select("tools/layouts/apply_submission.py")
+        self.assertEqual(
+            selection.commands,
+            {"python": [test_select.PYTHON_SUITES["tools-layouts"]]},
+        )
+        self.assertEqual(selection.unmapped, [])
+
+    def test_layout_geometry_selects_ios_and_android(self) -> None:
+        for path in ("tools/layouts/geometry/base-geometry.json", "tools/layouts/geometry/preview-fixture.json"):
+            with self.subTest(path=path):
+                selection = self.select(path)
+                self.assertEqual(set(selection.commands), {"ios", "android"})
                 self.assertEqual(selection.unmapped, [])
 
     def test_kautian_watch_selects_pytest_suite(self) -> None:

@@ -35,6 +35,12 @@ pub trait ComposingEffectExecutor {
     fn commit_swallowing_preceding_space(&mut self, text: &str) {
         self.execute(&Effect::CommitTextReplacingPreedit(text.to_owned()));
     }
+
+    /// Reads the host cursor snapshot immediately before a committing
+    /// (`is_composing = true`) or idle (`is_composing = false`) engine call.
+    fn host_cursor(&self, _is_composing: bool) -> Option<engine::HostCursorContext> {
+        None
+    }
 }
 
 /// What became of one TPS key (`ComposingManager::tps_key`).
@@ -75,9 +81,6 @@ pub struct ComposingManager {
     /// under them (`composition_settings`): the Hanji the preedit shows is
     /// the conversion those settings asked for.
     preedit_settings: Option<EngineSettings>,
-    /// Whether the composition in flight opened with a raw ASCII hyphen
-    /// (`Preedit.opens_with_hyphen`), mirrored from the engine.
-    composition_opens_with_hyphen: bool,
     settings: Arc<dyn SettingsProvider>,
     /// Where the reports no composition carries go (a character typed outside
     /// one, a forgotten context), stamped with `clock` — as is every engine
@@ -106,7 +109,6 @@ impl ComposingManager {
             display_caret_utf16: 0,
             composition_input_mode: None,
             preedit_settings: None,
-            composition_opens_with_hyphen: false,
             settings,
             next_word,
             clock,
@@ -128,10 +130,6 @@ impl ComposingManager {
 
     pub fn display_caret_utf16(&self) -> u32 {
         self.display_caret_utf16
-    }
-
-    pub fn composition_opens_with_hyphen(&self) -> bool {
-        self.is_composing && self.composition_opens_with_hyphen
     }
 
     /// Whether the active composition consists exclusively of typed ASCII
@@ -299,13 +297,44 @@ impl ComposingManager {
         } else {
             engine::commit_raw
         };
-        let committed = commit(&settings, self.stamp())?;
+        let committed = commit(&settings, self.stamp(), executor.host_cursor(true))?;
         let teaches_nothing = Self::finalized_teaching_nothing(&committed.commit);
         let swallows = committed.commit.swallows_preceding_auto_space;
+        let prepends = committed.commit.prepends_leading_space;
         self.finish_commit(
             committed.transition,
             teaches_nothing,
             swallows,
+            prepends,
+            &settings,
+            executor,
+        );
+        (committed.commit.outcome() == CommitOutcome::Finalized).then_some(committed.commit)
+    }
+
+    /// Commits a composition for lifecycle reasons (focus loss, handover,
+    /// `CommitThenPassThrough`, or mode-change leftover): disarms engine
+    /// auto-space first, sends `host_cursor: None`, and ignores any swallow,
+    /// prepend, or trailing-space verdict.
+    pub fn commit_composition_lifecycle(
+        &mut self,
+        executor: &mut dyn ComposingEffectExecutor,
+    ) -> Option<CommitResolution> {
+        log::debug!("commitCompositionLifecycle");
+        self.disarm_auto_space();
+        let settings = self.composition_settings();
+        let commit = if self.is_tps_composition() {
+            engine::commit_as_shown
+        } else {
+            engine::commit_raw
+        };
+        let committed = commit(&settings, self.stamp(), None)?;
+        let teaches_nothing = Self::finalized_teaching_nothing(&committed.commit);
+        self.finish_commit(
+            committed.transition,
+            teaches_nothing,
+            false,
+            false,
             &settings,
             executor,
         );
@@ -324,7 +353,14 @@ impl ComposingManager {
         let committed = Self::committed_text(&transition);
         // As typed never teaches: whatever it wrote leaves the context behind.
         let teaches_nothing = committed.is_some();
-        self.finish_commit(transition, teaches_nothing, false, &settings, executor);
+        self.finish_commit(
+            transition,
+            teaches_nothing,
+            false,
+            false,
+            &settings,
+            executor,
+        );
         committed
     }
 
@@ -349,6 +385,7 @@ impl ComposingManager {
             candidate_spacing_enabled,
             &settings,
             self.stamp(),
+            executor.host_cursor(true),
         ) else {
             return ConfirmCompositionThenInsertOutcome::Unavailable;
         };
@@ -356,10 +393,12 @@ impl ComposingManager {
         let leaves_trailing_auto_space = committed.commit.leaves_trailing_auto_space;
         let teaches_nothing = Self::finalized_teaching_nothing(&committed.commit);
         let swallows = committed.commit.swallows_preceding_auto_space;
+        let prepends = committed.commit.prepends_leading_space;
         self.finish_commit(
             committed.transition,
             teaches_nothing,
             swallows,
+            prepends,
             &settings,
             executor,
         );
@@ -371,6 +410,37 @@ impl ComposingManager {
         } else {
             ConfirmCompositionThenInsertOutcome::Ignored
         }
+    }
+
+    /// Resolves an idle key (bare Space, attaching punctuation, or external
+    /// text) against the engine's `idle_arm` and `executor.host_cursor(false)`.
+    pub fn resolve_idle_key(
+        &mut self,
+        text: &str,
+        is_bare_space: bool,
+        is_external_text: bool,
+        executor: &dyn ComposingEffectExecutor,
+    ) -> Option<engine::IdleAutoSpaceResolution> {
+        let settings = self.current_settings();
+        engine::resolve_idle_key(
+            text,
+            is_bare_space,
+            is_external_text,
+            &settings,
+            self.stamp(),
+            executor.host_cursor(false),
+        )
+    }
+
+    /// Clears both `idle_arm` and `composing_arm` in the engine.
+    pub fn disarm_auto_space(&mut self) {
+        engine::disarm_auto_space(self.stamp());
+    }
+
+    /// Updates the engine's `idle_arm` after text is written outside a composition.
+    pub fn record_external_commit(&mut self, text: &str) {
+        let settings = self.current_settings();
+        engine::record_external_commit(text, &settings, self.stamp());
     }
 
     /// Whether a commit's answer wrote the composition and taught next word
@@ -390,12 +460,14 @@ impl ComposingManager {
         transition: ComposingTransition,
         teaches_nothing: bool,
         swallow_preceding_space: bool,
+        prepend_leading_space: bool,
         settings: &EngineSettings,
         executor: &mut dyn ComposingEffectExecutor,
     ) {
-        self.apply_with_swallow(
+        self.apply_with_resolution(
             Some(transition),
             swallow_preceding_space,
+            prepend_leading_space,
             settings,
             executor,
         );
@@ -492,6 +564,7 @@ impl ComposingManager {
             &Self::candidate_args(candidate, script),
             &settings,
             self.stamp(),
+            executor.host_cursor(true),
         ) else {
             return CandidateCommitOutcome::Unavailable;
         };
@@ -501,7 +574,14 @@ impl ComposingManager {
             .contains(&Effect::RefreshCandidates);
         let outcome = CandidateCommitOutcome::from_resolution(&committed.commit, asks_refetch);
         let swallows = committed.commit.swallows_preceding_auto_space;
-        self.apply_with_swallow(Some(committed.transition), swallows, &settings, executor);
+        let prepends = committed.commit.prepends_leading_space;
+        self.apply_with_resolution(
+            Some(committed.transition),
+            swallows,
+            prepends,
+            &settings,
+            executor,
+        );
         outcome
     }
 
@@ -548,13 +628,14 @@ impl ComposingManager {
         settings: &EngineSettings,
         executor: &mut dyn ComposingEffectExecutor,
     ) {
-        self.apply_with_swallow(transition, false, settings, executor);
+        self.apply_with_resolution(transition, false, false, settings, executor);
     }
 
-    fn apply_with_swallow(
+    fn apply_with_resolution(
         &mut self,
         transition: Option<ComposingTransition>,
         swallow_preceding_space: bool,
+        prepend_leading_space: bool,
         settings: &EngineSettings,
         executor: &mut dyn ComposingEffectExecutor,
     ) {
@@ -575,6 +656,9 @@ impl ComposingManager {
                 Effect::NextWordDecided => {}
                 Effect::CommitTextReplacingPreedit(text) if swallow_preceding_space => {
                     executor.commit_swallowing_preceding_space(text);
+                }
+                Effect::CommitTextReplacingPreedit(text) if prepend_leading_space => {
+                    executor.execute(&Effect::CommitTextReplacingPreedit(format!(" {text}")));
                 }
                 Effect::UpdatePreedit { .. }
                 | Effect::ClearPreeditWithoutCommit
@@ -598,11 +682,9 @@ impl ComposingManager {
         self.display_caret_utf16 = transition.caret_utf16;
         if transition.is_composing {
             self.composition_input_mode = self.composition_input_mode.or(Some(input_mode));
-            self.composition_opens_with_hyphen = transition.opens_with_hyphen;
         } else {
             self.composition_input_mode = None;
             self.preedit_settings = None;
-            self.composition_opens_with_hyphen = false;
         }
     }
 
@@ -613,7 +695,6 @@ impl ComposingManager {
         self.display_caret_utf16 = 0;
         self.composition_input_mode = None;
         self.preedit_settings = None;
-        self.composition_opens_with_hyphen = false;
     }
 }
 

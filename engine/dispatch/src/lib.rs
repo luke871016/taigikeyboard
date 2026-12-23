@@ -13,6 +13,8 @@
 //! Empty / missing payload is reported as `FailInvariant` so the platform
 //! side can distinguish "you forgot to fill `payload`" from "we crashed".
 
+#![warn(missing_docs)]
+
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use prost::Message;
@@ -56,7 +58,7 @@ pub fn register_dictionary_bytes(path: &std::path::Path, bytes: Vec<u8>) {
 /// before copying or decoding, so the cap stays in lock-step across the seams.
 pub const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
 
-/// Install a twelve-field comparison order for this thread. `fields` is a
+/// Install a thirteen-field comparison order for this thread. `fields` is a
 /// permutation of the built-in stage names (`ranking/src/sort_key.rs`
 /// `SORT_FIELDS`). `false` leaves the current order
 /// in place. The web developer page is the caller; an official input method
@@ -116,6 +118,7 @@ fn explain_json(view: &composing::explain::Mechanism) -> String {
             "role": row.role,
             "placedBy": row.placed_by,
             "preference": row.preference,
+            "spaceTone": row.space_tone,
             "coverage": row.coverage,
             "context": row.context,
             "picks": row.picks,

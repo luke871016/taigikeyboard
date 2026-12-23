@@ -31,6 +31,7 @@ data class ComposingTransition(
     sealed class Effect {
         data class UpdatePreedit(
             val display: String,
+            val caret: Int = display.length,
         ) : Effect()
 
         object ClearPreeditWithoutCommit : Effect()
@@ -253,12 +254,14 @@ data class PredictionPick(
 
 /**
  * What a prediction tap writes into the document, as the engine resolved
- * it. [earnsAutoSpace] is the engine's §23 verdict; the live spacing gate
+ * it. [earnsAutoSpace] is the engine's §23 verdict; [swallowsPrecedingAutoSpace]
+ * is true when the resolved text starts with ASCII `-`; the live spacing gate
  * is the caller's.
  */
 data class PredictionCommit(
     val text: String,
     val earnsAutoSpace: Boolean,
+    val swallowsPrecedingAutoSpace: Boolean = false,
 )
 
 // endregion
@@ -384,6 +387,30 @@ fun RustEngineBridge.composingDeleteBackward(
     return composingDispatch(
         methodSetter = { it.deleteBackward = payload },
         op = "composingDeleteBackward",
+        generation = generation,
+        nextWordContext = nextWordContext,
+        config = continuousAppConfig(settings),
+    )
+}
+
+fun RustEngineBridge.composingMoveCaret(
+    right: Boolean,
+    settings: EngineSettings,
+    generation: Long,
+    nextWordContext: NextWordContext? = null,
+): ComposingTransition {
+    val payload = com.siansiansu.taigikeyboard.engine.proto.MoveCaret
+        .newBuilder()
+        .setDirection(
+            if (right) {
+                com.siansiansu.taigikeyboard.engine.proto.CaretDirection.CARET_DIRECTION_RIGHT
+            } else {
+                com.siansiansu.taigikeyboard.engine.proto.CaretDirection.CARET_DIRECTION_LEFT
+            },
+        ).build()
+    return composingDispatch(
+        methodSetter = { it.moveCaret = payload },
+        op = "composingMoveCaret",
         generation = generation,
         nextWordContext = nextWordContext,
         config = continuousAppConfig(settings),
@@ -550,7 +577,11 @@ fun RustEngineBridge.composingCommitPrediction(
     ) ?: return null
     val outcome = ContinuousCommitOutcome.from(payload.commit)
     if (outcome !is ContinuousCommitOutcome.Finalized) return null
-    return PredictionCommit(text = payload.commit.documentText, earnsAutoSpace = outcome.earnsAutoSpace)
+    return PredictionCommit(
+        text = payload.commit.documentText,
+        earnsAutoSpace = outcome.earnsAutoSpace,
+        swallowsPrecedingAutoSpace = outcome.swallowsPrecedingAutoSpace,
+    )
 }
 
 // endregion
@@ -663,7 +694,7 @@ private fun synthComposing(proto: ComposingResponse): ComposingTransition {
     val effects: List<ComposingTransition.Effect> = proto.effectList.mapNotNull { eff ->
         when {
             eff.hasUpdatePreedit() -> {
-                ComposingTransition.Effect.UpdatePreedit(eff.updatePreedit.display)
+                ComposingTransition.Effect.UpdatePreedit(eff.updatePreedit.display, eff.updatePreedit.caretUtf16)
             }
 
             eff.hasClearPreeditWithoutCommit() -> {

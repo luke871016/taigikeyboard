@@ -23,8 +23,13 @@ on:
       - 'taigi-converter'
       - 'tools/*.py'
       - 'tools/mise-path-prefix.sh'
+      - 'tools/ios-test.sh'
       - 'mise.toml'
       - 'tools/windows/**'
+      - 'tools/layouts/**'
+      - '!tools/layouts/geometry/**'
+      - '.github/ISSUE_TEMPLATE/layout.yml'
+      - '.github/workflows/layout-submission.yml'
       - 'e2e/**'
       - 'dictionary/sources/official/kautian/config.yaml'
       - '.github/workflows/kautian-watch.yml'
@@ -40,8 +45,13 @@ on:
       - 'taigi-converter'
       - 'tools/*.py'
       - 'tools/mise-path-prefix.sh'
+      - 'tools/ios-test.sh'
       - 'mise.toml'
       - 'tools/windows/**'
+      - 'tools/layouts/**'
+      - '!tools/layouts/geometry/**'
+      - '.github/ISSUE_TEMPLATE/layout.yml'
+      - '.github/workflows/layout-submission.yml'
       - 'e2e/**'
       - 'dictionary/sources/official/kautian/config.yaml'
       - '.github/workflows/kautian-watch.yml'
@@ -104,6 +114,10 @@ jobs:
       - name: Contributors generator tests
         run: python tools/contributors_test.py
 
+      # Also keeps the script in step with .github/ISSUE_TEMPLATE/layout.yml.
+      - name: Layout submission tests
+        run: python -m unittest discover -s tools/layouts -p 'test_*.py'
+
       - name: Kautian watch tests
         run: python -m pytest tools/kautian_watch_test.py -q
 
@@ -116,6 +130,9 @@ jobs:
 
       - name: Pinned-tool PATH tests
         run: python tools/mise_path_prefix_test.py
+
+      - name: iOS test wrapper tests
+        run: python tools/ios_test_test.py
 
       - name: Windows icon tool tests
         run: python -m pytest tools/windows/tests -q

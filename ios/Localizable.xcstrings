@@ -3206,19 +3206,19 @@
       }
     },
     "i18n_layout_commonLayoutsSection": {
-      "comment": "Section header on the Layout tab for layouts whose keys are the same in Tâi-lô and Pe̍h-ōe-jī.",
+      "comment": "Section header on the Layout tab for layouts whose keys are the same in Tâi-lô and Pe̍h-ōe-jī; also the matching use option in the custom-layout editor. TL/POJ DRAFT — pending USER proofread.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Universal"
+            "value": "Tâi-lô & Pe̍h-ōe-jī"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "共通"
+            "value": "Tâi-lô・Pe̍h-ōe-jī 共通"
           }
         }
       }
@@ -3277,8 +3277,332 @@
         }
       }
     },
+    "i18n_layout_goodTaigi": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoodTaigi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoodTaigi"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridDialect": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regional vowels"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方言の母音"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridDigits": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digit flicks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数字キー"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridDot": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "POJ neutral dot"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "白話字の軽声を中点にする"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridFlick": {
+      "comment": "GoodTaigi layout editor: the slots reached by flicking at once.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flick"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フリック"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridHints": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hints"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ヒント"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridHoldFlick": {
+      "comment": "GoodTaigi layout editor: the slots reached by holding the key, then flicking.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold, then flick"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "長押ししてフリック"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridLetters": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letter flicks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英字フリック"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridMarks": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Punctuation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "句読点"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridNg": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direct ng final"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "韻尾 ng を直接入力"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridOpen": {
+      "comment": "GoodTaigi layout editor: the tone flicks for one kind of syllable ending, named by the tones it can have.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tones 1 2 3 5 7"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 2 3 5 7 声"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridQuick": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcuts"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカット"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridRing": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut wheel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ショートカットリング"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridStopped": {
+      "comment": "GoodTaigi layout editor: the tone flicks for one kind of syllable ending, named by the tones it can have.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tones 4 8 (p t k h)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4 8 声 (-p -t -k -h)"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridToneRing": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tone wheel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "声調リング"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridTriangle": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triangle flick"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "三角フリック"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridTriples": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flick from e"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e からフリック"
+          }
+        }
+      }
+    },
+    "i18n_layout_gridWheel": {
+      "comment": "GoodTaigi keyboard preferences in the app.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hint wheel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ヒントリング"
+          }
+        }
+      }
+    },
     "i18n_layout_importLayout": {
-      "comment": "Create-layout dialog: placeholder of the optional field for a shared layout link (taigi-layout:v1.…); OK imports that layout instead of creating one.",
+      "comment": "Create-layout dialog: placeholder of the optional field for a shared layout link (taigi-layout:v1.… or taigi-goodtaigi:v1.…); OK imports that layout instead of creating one.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3367,6 +3691,42 @@
         }
       }
     },
+    "i18n_layout_pojLayoutsSection": {
+      "comment": "Section header on the Layout tab for layouts used only in Pe̍h-ōe-jī; also the matching use option in the custom-layout editor. TL/POJ DRAFT — pending USER proofread.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pe̍h-ōe-jī Only"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pe̍h-ōe-jī 専用"
+          }
+        }
+      }
+    },
+    "i18n_layout_regularKeyboard": {
+      "comment": "Create-new-layout card menu item: a layout over the ordinary key rows (the other item is GoodTaigi). Also the theme editor's preview switch, beside GoodTaigi. TL/POJ DRAFT — pending USER proofread.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regular Keyboard"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通常のキーボード"
+          }
+        }
+      }
+    },
     "i18n_layout_romanizationKeyboard": {
       "comment": "Section header for the romanization keyboard layouts (host tab + IME layout overlay).",
       "extractionState": "manual",
@@ -3386,7 +3746,7 @@
       }
     },
     "i18n_layout_share": {
-      "comment": "Custom-layout card menu item: opens the share sheet with the layout's link (taigi-layout:v1.…).",
+      "comment": "Custom-layout card menu item: opens the share sheet with the layout's link (taigi-layout:v1.… or taigi-goodtaigi:v1.…).",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -3421,6 +3781,24 @@
         }
       }
     },
+    "i18n_layout_tlLayoutsSection": {
+      "comment": "Section header on the Layout tab for layouts used only in Tâi-lô; also the matching use option in the custom-layout editor. TL/POJ DRAFT — pending USER proofread.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâi-lô Only"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tâi-lô 専用"
+          }
+        }
+      }
+    },
     "i18n_layout_tpsLayout": {
       "comment": "Layout name: the Taiwanese Phonetic Symbols (TPS) keyboard.",
       "extractionState": "manual",
@@ -3435,6 +3813,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "方音符号"
+          }
+        }
+      }
+    },
+    "i18n_layout_tpsLayoutsSection": {
+      "comment": "Section header on the Layout tab for the Phonetic Symbols layouts; also the matching use option in the custom-layout editor. TL/POJ DRAFT — pending USER proofread.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phonetic Symbols Only"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方音符号専用"
           }
         }
       }
@@ -3554,13 +3950,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-Space"
+            "value": "Romanization Auto-Space"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "自動スペース"
+            "value": "ローマ字自動スペース"
+          }
+        }
+      }
+    },
+    "i18n_settings_autoSpaceHelp": {
+      "comment": "Help text for the Auto-Space toggle in mobile settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Romanization Auto-Space to add a space after romanization automatically."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「ローマ字自動スペース」をオンにすると、ローマ字の後に自動でスペースが入ります。"
           }
         }
       }
@@ -4105,6 +4519,24 @@
         }
       }
     },
+    "i18n_settings_outputBothScriptsHelp": {
+      "comment": "Help text for the Annotate in Brackets toggle in mobile settings.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on Annotate in Brackets to enter Hanji and romanization together, like 台語 (Tâi-gí)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「括弧で併記」をオンにすると、漢字とローマ字を一緒に入力します。例：台語 (Tâi-gí)。"
+          }
+        }
+      }
+    },
     "i18n_settings_pojMode": {
       "comment": "Input-mode option: Pe̍h-ōe-jī (POJ) romanization. Also the iOS smartbar input-mode button a11y label (extension surface). Also the Pe̍h-ōe-jī settings section header (pojSettingsSectionTitle merged 2026-09-20).",
       "extractionState": "manual",
@@ -4376,7 +4808,7 @@
       }
     },
     "i18n_settings_tpsMode": {
-      "comment": "Input-mode option: Taiwanese Phonetic Symbols (TPS). Also the iOS smartbar input-mode button a11y label (extension surface). Also the desktop Shortcuts pane header above the TPS switch and key panel (USER 2026-10-16). Also the TPS settings section header and the layout page's TPS section header (tpsSettingsSectionTitle / layout.taigiPhonetic merged 2026-09-20).",
+      "comment": "Input-mode option: Taiwanese Phonetic Symbols (TPS). Also the iOS smartbar input-mode button a11y label (extension surface). Also the desktop Shortcuts pane header above the TPS switch and key panel (USER 2026-10-16). Also the TPS settings section header (tpsSettingsSectionTitle merged 2026-09-20).",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4664,25 +5096,25 @@
       }
     },
     "i18n_theme_capReachedMessage": {
-      "comment": "Body of the custom-theme cap-reached alert (cap is UserThemeStore.MAX_USER_THEMES = 5).",
+      "comment": "Body of the custom-theme cap-reached alert (cap is UserThemeStore.MAX_USER_THEMES = 10).",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can save up to 5 custom themes. Delete one before adding another."
+            "value": "You can save up to 10 custom themes. Delete one before adding another."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "カスタムテーマは 5 個まで保存できます。追加する前に 1 個削除してください。"
+            "value": "カスタムテーマは 10 個まで保存できます。追加する前に 1 個削除してください。"
           }
         }
       }
     },
     "i18n_theme_capReachedTitle": {
-      "comment": "Title of the alert shown when the custom-theme count cap (5) is reached.",
+      "comment": "Title of the alert shown when the custom-theme count cap (10) is reached.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4718,7 +5150,7 @@
       }
     },
     "i18n_theme_cardMenuCustomize": {
-      "comment": "Built-in theme card action-menu item: open the theme editor on a new custom theme prefilled from this built-in theme. Linux Appearance uses the same word for the custom color theme. DRAFT TL/POJ (same reading as customThemesSection's 自訂) + en/ja pending USER proofread.",
+      "comment": "Built-in theme card action-menu item: ask the name of a new custom theme started from this built-in theme, then open the theme editor on it. Linux Appearance uses the same word for the custom color theme. DRAFT TL/POJ (same reading as customThemesSection's 自訂) + en/ja pending USER proofread.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -4767,6 +5199,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "候補の文字"
+          }
+        }
+      }
+    },
+    "i18n_theme_colorGoodTaigiHighlight": {
+      "comment": "Theme editor color-row label: what is picked on the GoodTaigi keyboard while a key is held (the wheel's center and chosen letter, the bubble, the caret and candidate marks). Untouched = blue.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoodTaigi Highlight"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GoodTaigi の選択色"
           }
         }
       }
@@ -4915,26 +5365,8 @@
         }
       }
     },
-    "i18n_theme_editorTitleEdit": {
-      "comment": "Theme editor top-bar title in edit mode.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit Theme"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "テーマを編集"
-          }
-        }
-      }
-    },
     "i18n_theme_editorTitleNew": {
-      "comment": "Theme editor top-bar title in create mode; also the fallback name when a theme is saved with a blank name (identity is the UUID; names may repeat and stay editable), and the name a look customized before themes existed is carried over under. theme.defaultName merged 2026-09-20.",
+      "comment": "The name a theme gets when its name is left blank (identity is the UUID; names may repeat and stay editable), and the name a look customized before themes existed is carried over under. theme.defaultName merged 2026-09-20.",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -5451,6 +5883,168 @@
           "stringUnit": {
             "state": "translated",
             "value": "プレビューを展開"
+          }
+        }
+      }
+    },
+    "i18n_web_communityDictionary": {
+      "comment": "Web sidebar and mobile Home Other Resources link to the community dictionary site (taigikeyboard.tw/community-dictionary/); the hanji value is that site's own name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taiwanese Community Dictionary"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "台湾語コミュニティ辞典"
+          }
+        }
+      }
+    },
+    "i18n_web_converter": {
+      "comment": "Web sidebar and mobile Home link to taigi-converter.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taiwanese Romanization Converter"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "台湾語ローマ字変換ツール"
+          }
+        }
+      }
+    },
+    "i18n_web_desktopApp": {
+      "comment": "Web sidebar and mobile Home Other Resources link to taigikeyboard.tw, where the desktop versions are downloaded.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TaigiKeyboard for Desktop"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "台湾語キーボード パソコン版"
+          }
+        }
+      }
+    },
+    "i18n_web_kautianMirror": {
+      "comment": "Web sidebar and mobile Home link to the kautian-mirror site; the hanji value is that site's own name.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kautian Mirror"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "教典ミラーサイト"
+          }
+        }
+      }
+    },
+    "i18n_web_kautianSearchExtension": {
+      "comment": "Web sidebar and mobile Home Other Resources link to the 教典鬥搜揣 browser extension (Chrome Web Store). Its own name, which has no English or romanized form, in every language.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "教典鬥搜揣"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "教典鬥搜揣"
+          }
+        }
+      }
+    },
+    "i18n_web_layoutShare": {
+      "comment": "Mobile Home Other Resources link to the layout submission page (taigikeyboard.tw/layout/); every value is that page's own title in the website's locales (nan / en / ja).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Your Layout"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーボード配列を共有"
+          }
+        }
+      }
+    },
+    "i18n_web_notepad": {
+      "comment": "Mobile Home Other Resources link to the web notepad (taigikeyboard.tw/web/); the hanji value is that page's own title.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TaigiKeyboard Notepad"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "台湾語キーボード メモ帳"
+          }
+        }
+      }
+    },
+    "i18n_web_otherResources": {
+      "comment": "Web sidebar and mobile Home section holding the links to sibling sites.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Resources"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "その他のリソース"
+          }
+        }
+      }
+    },
+    "i18n_web_translateProject": {
+      "comment": "Web sidebar and mobile Home Other Resources link to the translation review page (taigikeyboard.tw/translate/); every value is that page's own title in the website's locales (nan / en / ja).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TaigiKeyboard Translation Review Project"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "台語齒盤 翻訳校正プロジェクト"
           }
         }
       }

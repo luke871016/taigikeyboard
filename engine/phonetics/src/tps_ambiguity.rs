@@ -51,7 +51,9 @@ pub enum TpsGlyphRole {
 /// One reading of an ambiguous key: the glyph plus its positional role.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TpsFamilyMember {
+    /// Bopomofo glyph scalar belonging to the ambiguity family.
     pub glyph: char,
+    /// Positional syllable role of `glyph` (`Initial` or `Final`).
     pub role: TpsGlyphRole,
 }
 
@@ -68,8 +70,8 @@ use TpsGlyphRole::{Final, Initial};
 /// a member too).
 ///
 /// `ㄫ`'s two Final forms mirror [`super::tps_adjust`]'s context rule
-/// (`ㄥ` = the `-ing` coda after `ㄧ`, `ㆭ` = syllabic / `-ng` coda
-/// elsewhere); the pattern layer offers both and lets the FST decide,
+/// (`ㄥ` = nasal coda after oral vowel `B1`, `ㆭ` = syllabic after initial `A`
+/// or before tone `C`); the pattern layer offers both and lets the FST decide,
 /// so no context look-back is re-implemented here.
 const FAMILIES: &[&[TpsFamilyMember]] = &[
     &[member('ㄅ', Initial), member('ㆴ', Final)],
@@ -95,6 +97,16 @@ pub fn tps_ambiguity_family(glyph: char) -> Option<&'static [TpsFamilyMember]> {
         .find(|family| family.iter().any(|m| m.glyph == glyph))
 }
 
+/// `text` with every family glyph replaced by its family's first member, so
+/// two TPS texts are readings of the same pressed keys exactly when their
+/// folds are equal. Byte offsets carry over (every member is 3 bytes); text
+/// without a family glyph comes back unchanged, romanization included.
+pub fn fold_tps_ambiguity(text: &str) -> String {
+    text.chars()
+        .map(|c| tps_ambiguity_family(c).map_or(c, |family| family[0].glyph))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,7 +129,7 @@ mod tests {
 
     #[test]
     fn families_cover_exactly_the_auto_correct_dual_forms() {
-        // The keystroke path (`dual_final_form`) and this table must agree
+        // The keystroke path (`tps_adjust`) and this table must agree
         // glyph-for-glyph — one policy, two consumers.
         for (initial, previous, expected_final) in [
             ('ㄅ', 'ㄚ', 'ㆴ'),
@@ -126,7 +138,8 @@ mod tests {
             ('ㄏ', 'ㄚ', 'ㆷ'),
             ('ㄇ', 'ㄚ', 'ㆬ'),
             ('ㄋ', 'ㄚ', 'ㄣ'),
-            ('ㄫ', 'ㄚ', 'ㆭ'),
+            ('ㄫ', 'ㄍ', 'ㆭ'),
+            ('ㄫ', 'ㄚ', 'ㄥ'),
             ('ㄫ', 'ㄧ', 'ㄥ'),
         ] {
             let family = tps_ambiguity_family(initial).expect("dual-form initial has a family");
@@ -135,6 +148,18 @@ mod tests {
                 "{initial}+{previous} keystroke fold target {expected_final} must be a Final member",
             );
         }
+    }
+
+    #[test]
+    fn fold_equates_the_readings_of_one_key_and_nothing_else() {
+        assert_eq!(
+            fold_tps_ambiguity("ㄎㄛㆻㄫ"),
+            fold_tps_ambiguity("ㄎㄛㄍㆭ")
+        );
+        assert_eq!(fold_tps_ambiguity("ㄌㄧㄥ"), fold_tps_ambiguity("ㄌㄧㆭ"));
+        assert_ne!(fold_tps_ambiguity("ㄍㄚ"), fold_tps_ambiguity("ㄉㄚ"));
+        assert_ne!(fold_tps_ambiguity("ㄒㄧ"), fold_tps_ambiguity("ㄙㄧ"));
+        assert_eq!(fold_tps_ambiguity("tl:kau-tài"), "tl:kau-tài");
     }
 
     #[test]

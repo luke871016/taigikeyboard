@@ -3,7 +3,10 @@
 
 use std::collections::HashSet;
 
-use lexicon::{ConsumedSpan, SyllableInventory, TonePin, TpsClose, TpsCloseKind, TypedBoundary};
+use lexicon::{
+    AbbrevLeadingBoundary, AbbrevQuery, AbbrevSegment, AbbrevSegments, ConsumedSpan,
+    SyllableInventory, TonePin, TpsClose, TpsCloseKind, TypedBoundary,
+};
 use phonetics::{InputMode, KeyFamily};
 
 use crate::lattice::Lattice;
@@ -68,62 +71,62 @@ fn span_is_fully_toned_ascii(span: &str, barriers: &[usize]) -> bool {
 }
 
 /// TPS analogue of [`span_is_fully_toned_ascii`]: true iff `span` matches the
-/// `(bopomofo-body+ mark-bearing-tone)+` grammar — a non-empty sequence of
-/// Bopomofo bodies each closed by a standalone TPS tone scalar (tones
-/// 2/3/5/6/7/8/9 per `phonetics::is_tps_tone_mark`, including the
-/// `U+02D9`/`U+0307` tone-8 pair) — with no orphan/leading mark and a
-/// **trailing** mark. Such a span maps verbatim, after tone-8 scalar
-/// normalization, onto the `tps:<tps_num>` FST family, so an exact lookup
-/// filters candidates to the typed tone(s).
+/// `(tps-syllable mark-bearing-tone)+` grammar — a non-empty sequence of
+/// valid single TPS syllable bodies ([`phonetics::is_valid_tps_syllable`]) each
+/// closed by a standalone TPS tone scalar (tones 2/3/5/6/7/8/9 per
+/// `phonetics::is_tps_tone_mark`, including the `U+02D9`/`U+0307` tone-8 pair),
+/// with no orphan/leading mark, a **trailing** mark, and no stripped separator
+/// barrier strictly inside any group ([`crate::syllabifier::crosses_barrier`]).
+/// Such a span maps verbatim, after tone-8 scalar normalization, onto the
+/// `tps:<tps_num>` FST family, so an exact lookup filters candidates to the
+/// typed tone(s).
 ///
-/// **Tones 1 and 4 produce no mark, so a span whose LAST syllable is tone-1/4
-/// returns false → toneless all-tones key.** Tone-1 carries no mark (its
-/// keyboard space separator is stripped upstream by [`build_separator_shadow`])
-/// and tone-4 is a bare stop-coda glyph (ㆴㆵㆻㆷ, part of the body, NOT in
-/// `is_tps_tone_mark`); neither has a distinguishing `tps:<tps_num>` key
-/// (`tps_num == tps_notone`), so the toneless key is the only key they can
-/// take. A3 (§41) narrows what that means at the CANDIDATE layer: when the
-/// span ends on the stripped keyboard space, the same toneless lookup runs
-/// but the results are filtered to the unmarked tone
-/// ([`tps_span_closes`]). Surfacing all tones stays correct only
-/// for a tone-1/4 span the user has NOT closed with a space.
-///
-/// **Text-only, unlike [`span_is_fully_toned_ascii`]**: with no syllable
-/// splitter it cannot split a fused multi-syllable body, so a tone-1/4
-/// syllable that is *leading or interior* (followed later by a marked
-/// syllable) is NOT detected — `ㄍㄠㄉㄞˊ` (kau1+tai5, e.g. the §18 `ㄍㄠ ␣ ㄉㄞˊ`
-/// space-phrase after the separator strip) reads as fully toned and keys the
-/// verbatim `tps:ㄍㄠㄉㄞˊ`. This is exact, NOT a wrong-tone hit: a tone-1/4
-/// syllable contributes no mark to `tps_num` either, so the verbatim span
-/// equals the phrase's real toned key (kau**1**-tai5) — the unmarked leading
-/// syllable resolves to its no-mark tone, mirroring how the TL/POJ path keys
-/// `tl:taigi5` for `taigi5`. The per-syllable all-tones affordance for the
-/// unmarked syllable is preserved separately via the shorter single-syllable
-/// span (`tps:ㄍㄠ`, toneless), which §18 keeps alongside the phrase; only the
-/// multi-syllable PHRASE candidate is tone-pinned. A fully-toned-LOOKING but
-/// nonexistent body simply MISSES the FST (zero candidates).
+/// **Tones 1 and 4 produce no mark, so a span whose unmarked syllable does not
+/// fuse with the next into one valid syllable returns false → toneless key +
+/// [`TonePin::TpsTyped`].** (`ㄧㄚˋ` typed without a space is also the one
+/// syllable `iá`, so it returns true and reads as that.) Tone-1
+/// carries no mark (its keyboard space separator is stripped upstream by
+/// [`build_separator_shadow`]) and tone-4 is a bare stop-coda glyph
+/// (ㆴㆵㆻㆷ, part of the body, NOT in `is_tps_tone_mark`); neither has a
+/// distinguishing `tps:<tps_num>` key (`tps_num == tps_notone`).
+/// - When the LAST syllable is unmarked, the toneless key is the only key it
+///   can take; A3 (§41) narrows that at the candidate layer when the span ends
+///   on the stripped keyboard space ([`tps_span_closes`]).
+/// - When a LEADING or INTERIOR syllable is unmarked and followed later by a
+///   marked syllable (`ㄐㄧㆵㆤ˫`, `ㄊㆦㄎㄨㄧ˪`, `ㄍㄠㄉㄞˊ`), the fused
+///   mark-closed group fails `is_valid_tps_syllable`, so `fst_body_for_span`
+///   selects the toneless key instead of emitting a verbatim `tps:<tps_num>`
+///   key that would silently pin the unmarked syllable to tone 1 or tone 4.
+///   [`span_tone_pin`] (`TonePin::TpsTyped`) then enforces every typed mark
+///   and space boundary while leaving unmarked non-space-closed syllables free.
+/// - When a stripped separator barrier splits a vowel sequence that would
+///   otherwise look like one valid syllable (`ㄧ ㄚˋ` → shadow `ㄧㄚˋ` with a
+///   barrier at `3`), `crosses_barrier` returns `true`, so the span keys
+///   toneless + `TonePin::TpsTyped` (mirroring TL `ti-a2`).
 ///
 /// The span reaching here is already hyphen- and separator-stripped, so it is
 /// pure Bopomofo + tone marks; any other char is a leak and returns false.
-fn span_is_fully_toned_tps(span: &str) -> bool {
+fn span_is_fully_toned_tps(span: &str, barriers: &[usize]) -> bool {
     if span.is_empty() {
         return false;
     }
-    let mut group_has_body = false;
-    for c in span.chars() {
+    let mut group_start = 0;
+    for (i, c) in span.char_indices() {
         if phonetics::is_tps_tone_mark(c) {
-            if !group_has_body {
-                return false; // orphan tone mark — no body opened this group
+            let group = &span[group_start..i];
+            if group.is_empty() || !phonetics::is_valid_tps_syllable(group) {
+                return false;
             }
-            group_has_body = false; // tone mark closes the current syllable group
-        } else if phonetics::is_tps_char(c) {
-            group_has_body = true;
-        } else {
+            if crate::syllabifier::crosses_barrier(barriers, group_start, i) {
+                return false;
+            }
+            group_start = i + c.len_utf8();
+        } else if !phonetics::is_tps_char(c) {
             return false; // leaked separator / non-TPS — not a clean toned reading
         }
     }
     // A trailing un-marked body (tone 1 / tone 4) leaves a group open.
-    !group_has_body
+    group_start == span.len()
 }
 
 /// FST lookup body for a continuous-input span. When `span` is a
@@ -148,14 +151,15 @@ fn span_is_fully_toned_tps(span: &str) -> bool {
 /// `English` mode has no tone semantics (a trailing digit in an English
 /// buffer is not a tone), so it keeps the legacy digit-strip.
 ///
-/// `barriers` are the typed-`-` offsets in SPAN coordinates
-/// ([`span_local_barriers`]); only the TL / POJ check reads them.
+/// `barriers` are the span-local separator/hyphen offsets
+/// ([`span_local_barriers`]), read by both [`span_is_fully_toned_ascii`] and
+/// [`span_is_fully_toned_tps`].
 pub(crate) fn fst_body_for_span(span: &str, mode: InputMode, barriers: &[usize]) -> String {
     match mode {
         InputMode::Tl | InputMode::Poj if span_is_fully_toned_ascii(span, barriers) => {
             span.to_string()
         }
-        InputMode::Tps if span_is_fully_toned_tps(span) => span
+        InputMode::Tps if span_is_fully_toned_tps(span, barriers) => span
             .chars()
             .map(phonetics::normalize_tps_lookup_scalar)
             .collect(),
@@ -647,8 +651,8 @@ pub(crate) fn span_tone_pin(
 /// toneless-body offsets and in order: each tone mark
 /// ([`TpsCloseKind::Marked`] with its tone), each space strictly inside the
 /// span ([`TpsCloseKind::Boundary`], any tone — S18 `ㄉㄞ`␣`ㄍㄧ` opens on
-/// tai5, S23 `ㄇ`␣`ㄒㄧ` 毋是 on m7, so an interior space is never a tone-1
-/// instruction), and the space ending the span after an unmarked syllable
+/// tai5, S23 `ㄇ`␣`ㄒㄧ` 毋是 on m7, so an interior space never drops a tone;
+/// `TonePin::space_tone_rank` orders tones 1 / 4 first), and the space ending the span after an unmarked syllable
 /// ([`TpsCloseKind::SpaceClosed`], §41: tone 1 / 4). A close needs a glyph
 /// since the previous one, so an orphan mark, or a space right after a
 /// mark, adds nothing. `boundaries` are the span-local barriers
@@ -1027,43 +1031,115 @@ pub(crate) fn build_partial_prefix_key(
     Some(((0u32, raw.len() as u32), key))
 }
 
-/// Whole-buffer abbreviation query key (`tl-abbrev:ss`, `tps-abbrev:ㄙㄒ`)
-/// for [`lexicon::fetch_abbrev_candidates`], or `None` when the buffer
-/// cannot be an abbreviation — `behavioral-invariants.md` §46.
+/// Whole-buffer abbreviation query (`tl-abbrev:ss`, `tl-abbrev:kip` for
+/// `k-i-p`, `tl-abbrev:nghk` for `ng-hk`, `tps-abbrev:ㄙㄒ`) for
+/// [`lexicon::fetch_abbrev_candidates`], or `None` when the buffer cannot be an
+/// abbreviation — `behavioral-invariants.md` §46.
 ///
-/// An abbreviation is one leading spelling unit per syllable (one glyph in
-/// TPS, one to three letters in TL / POJ), so the buffer must be ≥ 2
-/// glyphs of letter material only: TL / POJ ASCII letters (vowels included —
-/// a zero-initial syllable abbreviates to its first vowel, 紅嬰仔 `aea`),
-/// TPS initial / vowel glyphs (`is_tps_char`, no tone mark). A digit, tone
-/// mark, hyphen or space disqualifies the buffer, so no [`TonePin`] or
-/// barrier ever applies to this path. English has no abbreviation family.
-/// Whether the buffer IS an abbreviation is decided by the index, not by
-/// shape: the `*-abbrev:` family holds nothing else, and a buffer that is
-/// also a reading (`ai` 愛 / 阿姨) simply gets both — the syllabic block
-/// first, the abbreviation block after it.
-///
-/// Runs every keystroke; the per-char screen rejects before allocating.
-pub(crate) fn abbrev_query_key(raw: &str, mode: InputMode) -> Option<String> {
-    if raw.chars().count() < 2 {
+/// Accepts:
+/// - **TL / POJ unhyphenated** (with optional leading `-` / `--`+): `>= 2`
+///   ASCII letters after any leading hyphens (`ss`, `--khl`, `-tkh`).
+/// - **TL / POJ hyphenated** (with optional leading `-` / `--`+): `>= 2`
+///   ASCII-alphabetic chunks separated by `-` or `--`+ where each chunk is
+///   either a single leading unit ([`phonetics::is_abbrev_leading_unit`],
+///   pinned to 1 syllable) or a non-syllable multi-unit cluster
+///   (`!phonetics::is_valid_syllable`, spanning `>= 2` syllables) — e.g.
+///   `k-i-p`, `ts-h`, `t-s-h`, `ng-hk`, `t-sh`, `k--khl`, `g-btsp`, `--kh-l`.
+///   Rejects trailing `-`, digits, spaces, and chunks that spell valid
+///   syllables (`si-k`, `li-k`, `ki-p`, `k-ip`, `kau-i-p`, `k-iok-p`, `k-i-poo`).
+/// - **TPS**: `>= 2` Bopomofo glyphs (`is_tps_char`, no tone mark / separator).
+/// - **English**: always `None`.
+pub(crate) fn abbrev_query(raw: &str, mode: InputMode) -> Option<AbbrevQuery> {
+    match mode {
+        InputMode::Tl | InputMode::Poj => tl_poj_abbrev_query(raw, mode),
+        InputMode::Tps => {
+            if raw.chars().count() < 2
+                || !raw
+                    .chars()
+                    .all(|c| phonetics::is_tps_char(c) && !phonetics::is_tps_tone_mark(c))
+            {
+                return None;
+            }
+            let key = format!(
+                "{}{}",
+                KeyFamily::for_input_mode(mode).prefix(),
+                lookup_form(raw)
+            );
+            phonetics::abbrev_family_key(&key).map(AbbrevQuery::unhyphenated)
+        }
+        InputMode::English => None,
+    }
+}
+
+fn tl_poj_abbrev_query(raw: &str, mode: InputMode) -> Option<AbbrevQuery> {
+    let leading_hyphens = raw.bytes().take_while(|&b| b == b'-').count();
+    let rest = &raw[leading_hyphens..];
+    if rest.is_empty() || rest.ends_with('-') {
         return None;
     }
-    let shaped = match mode {
-        InputMode::Tl | InputMode::Poj => raw.chars().all(|c| c.is_ascii_alphabetic()),
-        InputMode::Tps => raw
-            .chars()
-            .all(|c| phonetics::is_tps_char(c) && !phonetics::is_tps_tone_mark(c)),
-        InputMode::English => false,
+    let leading = match leading_hyphens {
+        0 => AbbrevLeadingBoundary::Absent,
+        1 => AbbrevLeadingBoundary::Plain,
+        _ => AbbrevLeadingBoundary::Khinsiann,
     };
-    if !shaped {
+    let prefix = KeyFamily::for_input_mode(mode).prefix();
+    if !rest.contains('-') {
+        if rest.len() < 2 || !rest.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
+        let body = rest.to_ascii_lowercase();
+        let fst_key = phonetics::abbrev_family_key(&format!("{prefix}{body}"))?;
+        return Some(AbbrevQuery {
+            fst_key,
+            leading,
+            segments: None,
+        });
+    }
+
+    let mut body = String::with_capacity(rest.len());
+    let mut parts: Vec<AbbrevSegment> = Vec::new();
+    let mut khinsiann_after: Vec<bool> = Vec::new();
+    let bytes = rest.as_bytes();
+    let mut pos = 0usize;
+    while pos < bytes.len() {
+        let seg_start = pos;
+        while pos < bytes.len() && bytes[pos] != b'-' {
+            pos += 1;
+        }
+        let seg = &rest[seg_start..pos];
+        if seg.is_empty() || !seg.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
+        let lower = seg.to_ascii_lowercase();
+        let part = if phonetics::is_abbrev_leading_unit(&lower) {
+            AbbrevSegment::Unit(lower.clone())
+        } else if !phonetics::is_valid_syllable(&lower) {
+            AbbrevSegment::Cluster(lower.clone())
+        } else {
+            return None;
+        };
+        body.push_str(&lower);
+        parts.push(part);
+        if pos < bytes.len() {
+            let run_start = pos;
+            while pos < bytes.len() && bytes[pos] == b'-' {
+                pos += 1;
+            }
+            khinsiann_after.push(pos - run_start >= 2);
+        }
+    }
+    if parts.len() < 2 {
         return None;
     }
-    let key = format!(
-        "{}{}",
-        KeyFamily::for_input_mode(mode).prefix(),
-        lookup_form(raw)
-    );
-    phonetics::abbrev_family_key(&key)
+    let fst_key = phonetics::abbrev_family_key(&format!("{prefix}{body}"))?;
+    Some(AbbrevQuery {
+        fst_key,
+        leading,
+        segments: Some(AbbrevSegments {
+            parts,
+            khinsiann_after,
+        }),
+    })
 }
 
 #[cfg(test)]
@@ -1707,7 +1783,7 @@ mod tests {
         ] {
             let span = format!("\u{3109}\u{311e}{tone_mark}"); // ㄉㄞ + tone
             assert!(
-                span_is_fully_toned_tps(&span),
+                span_is_fully_toned_tps(&span, &[]),
                 "tone mark U+{:04X} should mark the span fully toned",
                 tone_mark as u32
             );
@@ -1718,7 +1794,8 @@ mod tests {
     fn span_is_fully_toned_tps_multi_syllable_each_toned() {
         // ㄍㄠˋㄉㄞˊ — two syllables, both marked → fully toned.
         assert!(span_is_fully_toned_tps(
-            "\u{310d}\u{3120}\u{02cb}\u{3109}\u{311e}\u{02ca}"
+            "\u{310d}\u{3120}\u{02cb}\u{3109}\u{311e}\u{02ca}",
+            &[]
         ));
     }
 
@@ -1726,14 +1803,15 @@ mod tests {
     fn span_is_fully_toned_tps_excludes_tone1_and_tone4_and_mixed() {
         // tone-1 / tone-4 (no trailing mark) and mixed partial-tone spans are
         // NOT fully toned → toneless all-tones key.
-        assert!(!span_is_fully_toned_tps("\u{3109}\u{311e}")); // ㄉㄞ tone-1 (no mark)
-        assert!(!span_is_fully_toned_tps("\u{310d}\u{311a}\u{31b5}")); // ㄍㄚㆵ tone-4 coda
-                                                                       // ㄍㄠˋㄉㄞ — first syllable toned, second toneless → mixed.
+        assert!(!span_is_fully_toned_tps("\u{3109}\u{311e}", &[])); // ㄉㄞ tone-1 (no mark)
+        assert!(!span_is_fully_toned_tps("\u{310d}\u{311a}\u{31b5}", &[])); // ㄍㄚㆵ tone-4 coda
+                                                                            // ㄍㄠˋㄉㄞ — first syllable toned, second toneless → mixed.
         assert!(!span_is_fully_toned_tps(
-            "\u{310d}\u{3120}\u{02cb}\u{3109}\u{311e}"
+            "\u{310d}\u{3120}\u{02cb}\u{3109}\u{311e}",
+            &[]
         ));
-        assert!(!span_is_fully_toned_tps("")); // empty
-        assert!(!span_is_fully_toned_tps("\u{02ca}")); // orphan tone mark
+        assert!(!span_is_fully_toned_tps("", &[])); // empty
+        assert!(!span_is_fully_toned_tps("\u{02ca}", &[])); // orphan tone mark
     }
 
     #[test]
@@ -1754,30 +1832,34 @@ mod tests {
     }
 
     #[test]
-    fn span_is_fully_toned_tps_leading_untoned_syllable_reads_as_toned() {
-        // Documented text-only limitation: a LEADING tone-1 syllable
-        // followed by a marked syllable is not split, so `ㄍㄠㄉㄞˊ` (kau1+tai5, the
-        // §18 `ㄍㄠ ␣ ㄉㄞˊ` space-phrase after the separator strip) reads as
-        // fully toned and keys the verbatim `tps:ㄍㄠㄉㄞˊ`. This is EXACT, not a
-        // wrong-tone hit — kau's tone-1 contributes no mark to `tps_num` either,
-        // so the verbatim span equals the real kau1-tai5 phrase key. The
-        // per-syllable all-tones affordance for kau stays available via the
-        // shorter single-syllable `tps:ㄍㄠ` span (§18).
-        assert!(span_is_fully_toned_tps(
-            "\u{310d}\u{3120}\u{3109}\u{311e}\u{02ca}"
-        ));
-        assert_eq!(
-            fst_body_for_span(
-                "\u{310d}\u{3120}\u{3109}\u{311e}\u{02ca}",
-                InputMode::Tps,
-                &[]
-            ),
-            "\u{310d}\u{3120}\u{3109}\u{311e}\u{02ca}"
-        );
-        // A leading tone-4 stop-coda syllable behaves the same way.
-        assert!(span_is_fully_toned_tps(
-            "\u{310d}\u{311a}\u{31b5}\u{3109}\u{311e}\u{02ca}"
-        ));
+    fn span_is_fully_toned_tps_leading_untoned_or_barrier_split_keys_toneless() {
+        // A leading or interior unmarked syllable followed by a marked one is a
+        // partial-tone span (§17 case 4), mirroring `span_is_fully_toned_ascii`.
+        // The fused mark-closed group fails `is_valid_tps_syllable`, so
+        // `fst_body_for_span` emits the toneless key and `TonePin::TpsTyped`
+        // pins only the marked syllable(s).
+        for (span, expected_toneless) in [
+            ("ㄍㄠㄉㄞˊ", "ㄍㄠㄉㄞ"),
+            ("ㄍㄚㆵㄉㄞˊ", "ㄍㄚㆵㄉㄞ"),
+            ("ㄐㄧㆵㆤ˫", "ㄐㄧㆵㆤ"),
+        ] {
+            assert!(
+                !span_is_fully_toned_tps(span, &[]),
+                "{span} must NOT read as fully toned"
+            );
+            assert_eq!(
+                fst_body_for_span(span, InputMode::Tps, &[]),
+                expected_toneless,
+                "{span} should key toneless"
+            );
+        }
+        // Barrier strictly inside `ㄧㄚˋ` (`ㄧ ㄚˋ` → `i` + `á`) splits the
+        // group, so it keys toneless; without a barrier (`iá`) or with a
+        // barrier at the span end (`ㄍㄠ˪ `), the span stays fully toned.
+        assert!(!span_is_fully_toned_tps("ㄧㄚˋ", &[3]));
+        assert_eq!(fst_body_for_span("ㄧㄚˋ", InputMode::Tps, &[3]), "ㄧㄚ");
+        assert!(span_is_fully_toned_tps("ㄧㄚˋ", &[]));
+        assert!(span_is_fully_toned_tps("ㄍㄠ˪", &[8]));
     }
 
     // Hermetic `SyllableInventory` builder. Pins the carve-out helper
@@ -2119,9 +2201,9 @@ mod tests {
         );
     }
 
-    // `abbrev_query_key` — the whole-buffer abbreviation gate.
+    // `abbrev_query` — the whole-buffer abbreviation gate.
     #[test]
-    fn abbrev_query_key_accepts_letter_only_buffers_of_two_or_more() {
+    fn abbrev_query_accepts_unhyphenated_letter_only_buffers_of_two_or_more() {
         // trace: consonant acronyms, vowel-initial abbreviations (紅嬰仔
         // `aea`) and plain readings (`ai`, `tai`) all pass — the index
         // decides which of them are abbreviations.
@@ -2129,40 +2211,316 @@ mod tests {
             "ss", "tk", "mk", "ngs", "ts", "SS", "Tk", "aea", "iii", "ai", "tai",
         ] {
             assert_eq!(
-                abbrev_query_key(raw, InputMode::Tl).as_deref(),
-                Some(format!("tl-abbrev:{}", raw.to_lowercase()).as_str()),
+                abbrev_query(raw, InputMode::Tl),
+                Some(AbbrevQuery::unhyphenated(format!(
+                    "tl-abbrev:{}",
+                    raw.to_lowercase()
+                ))),
                 "{raw}"
             );
         }
         assert_eq!(
-            abbrev_query_key("chp", InputMode::Poj).as_deref(),
-            Some("poj-abbrev:chp")
+            abbrev_query("chp", InputMode::Poj),
+            Some(AbbrevQuery::unhyphenated("poj-abbrev:chp"))
         );
     }
 
     #[test]
-    fn abbrev_query_key_rejects_short_digit_and_separated_buffers() {
-        // trace: one glyph; a digit / hyphen / space; English mode.
-        for raw in ["s", "", "ss2", "s-s", "s s", "tai5"] {
-            assert_eq!(abbrev_query_key(raw, InputMode::Tl), None, "{raw:?}");
+    fn abbrev_query_accepts_hyphenated_leading_unit_sequences_and_leading_hyphens() {
+        use AbbrevSegment::{Cluster, Unit};
+        let unit = |s: &str| Unit(s.into());
+        let cluster = |s: &str| Cluster(s.into());
+
+        assert_eq!(
+            abbrev_query("k-i-p", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:kip".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("k"), unit("i"), unit("p")],
+                    khinsiann_after: vec![false, false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("K-I-P", InputMode::Tl),
+            abbrev_query("k-i-p", InputMode::Tl)
+        );
+        assert_eq!(
+            abbrev_query("t-s-h", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:tsh".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("t"), unit("s"), unit("h")],
+                    khinsiann_after: vec![false, false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("ts-h", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:tsh".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("ts"), unit("h")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("tsh-kh", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:tshkh".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("tsh"), unit("kh")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("ch-p", InputMode::Poj),
+            Some(AbbrevQuery {
+                fst_key: "poj-abbrev:chp".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("ch"), unit("p")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("chh-kh", InputMode::Poj),
+            Some(AbbrevQuery {
+                fst_key: "poj-abbrev:chhkh".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("chh"), unit("kh")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("ng-s", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:ngs".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("ng"), unit("s")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("n-g", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:ng".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("n"), unit("g")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        for raw in ["a-e-a", "i-i-i", "a-i", "m-k", "m-s", "s-s"] {
+            assert!(abbrev_query(raw, InputMode::Tl).is_some(), "{raw:?}");
         }
-        assert_eq!(abbrev_query_key("ss", InputMode::English), None);
+        assert_eq!(
+            abbrev_query("k--kh-l", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:kkhl".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("k"), unit("kh"), unit("l")],
+                    khinsiann_after: vec![true, false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("k---kh-l", InputMode::Tl),
+            abbrev_query("k--kh-l", InputMode::Tl)
+        );
+        assert_eq!(
+            abbrev_query("h--g", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:hg".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("h"), unit("g")],
+                    khinsiann_after: vec![true],
+                }),
+            })
+        );
+
+        // Mixed-style partial hyphenation: `Unit` + non-syllable `Cluster`.
+        assert_eq!(
+            abbrev_query("ng-hk", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:nghk".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("ng"), cluster("hk")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("t-sh", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:tsh".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("t"), cluster("sh")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("k--khl", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:kkhl".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("k"), cluster("khl")],
+                    khinsiann_after: vec![true],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("g-btsp", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:gbtsp".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("g"), cluster("btsp")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("gb-tsp", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:gbtsp".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![cluster("gb"), cluster("tsp")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("g-b-k--khl", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:gbkkhl".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("g"), unit("b"), unit("k"), cluster("khl")],
+                    khinsiann_after: vec![false, false, true],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("g-bchp", InputMode::Poj),
+            Some(AbbrevQuery {
+                fst_key: "poj-abbrev:gbchp".into(),
+                leading: AbbrevLeadingBoundary::Absent,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("g"), cluster("bchp")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+
+        // Leading `-`, `--`, `---` before both hyphenated and unhyphenated buffers.
+        assert_eq!(
+            abbrev_query("-k-i-p", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:kip".into(),
+                leading: AbbrevLeadingBoundary::Plain,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("k"), unit("i"), unit("p")],
+                    khinsiann_after: vec![false, false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("--kh-l", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:khl".into(),
+                leading: AbbrevLeadingBoundary::Khinsiann,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("kh"), unit("l")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("--k-khl", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:kkhl".into(),
+                leading: AbbrevLeadingBoundary::Khinsiann,
+                segments: Some(AbbrevSegments {
+                    parts: vec![unit("k"), cluster("khl")],
+                    khinsiann_after: vec![false],
+                }),
+            })
+        );
+        assert_eq!(
+            abbrev_query("---kh-l", InputMode::Tl),
+            abbrev_query("--kh-l", InputMode::Tl)
+        );
+        assert_eq!(
+            abbrev_query("-khl", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:khl".into(),
+                leading: AbbrevLeadingBoundary::Plain,
+                segments: None,
+            })
+        );
+        assert_eq!(
+            abbrev_query("--khl", InputMode::Tl),
+            Some(AbbrevQuery {
+                fst_key: "tl-abbrev:khl".into(),
+                leading: AbbrevLeadingBoundary::Khinsiann,
+                segments: None,
+            })
+        );
+        assert_eq!(
+            abbrev_query("---khl", InputMode::Tl),
+            abbrev_query("--khl", InputMode::Tl)
+        );
     }
 
     #[test]
-    fn abbrev_query_key_tps_glyphs_without_tone_marks() {
-        // trace: ㄙ + ㄒ initials, ㄤ + ㆤ + ㄚ vowels (紅嬰仔) both pass.
+    fn abbrev_query_rejects_invalid_short_trailing_mixed_digit_and_space_buffers() {
+        // trace: one glyph, hyphen-only, trailing hyphen, valid-syllable chunks,
+        // digits, spaces, non-ASCII, and English mode.
+        for raw in [
+            "s", "", "-", "--", "-s", "--s", "s-", "ss-", "k-i-", "k-i-p-", "--khl-", "--kh-l-",
+            "si-k", "li-k", "ka-k", "ki-p", "k-ip", "ti-a", "go-a", "kau-i-p", "k-iok-p",
+            "k-i-poo", "ka-i-p", "ss2", "k-i-p2", "k2-i-p", "tai5", "s s", "k-i p", "k-á-p",
+        ] {
+            assert_eq!(abbrev_query(raw, InputMode::Tl), None, "{raw:?}");
+        }
+        assert_eq!(abbrev_query("ss", InputMode::English), None);
+        assert_eq!(abbrev_query("k-i-p", InputMode::English), None);
+    }
+
+    #[test]
+    fn abbrev_query_tps_glyphs_without_tone_marks_or_separators() {
+        // trace: ㄙ + ㄒ initials, ㄤ + ㆤ + ㄚ vowels (紅嬰仔) both pass;
+        // hyphenated / leading-hyphen TPS remains out of scope for #1352.
         assert_eq!(
-            abbrev_query_key("ㄙㄒ", InputMode::Tps).as_deref(),
-            Some("tps-abbrev:ㄙㄒ")
+            abbrev_query("ㄙㄒ", InputMode::Tps),
+            Some(AbbrevQuery::unhyphenated("tps-abbrev:ㄙㄒ"))
         );
         assert_eq!(
-            abbrev_query_key("ㄤㆤㄚ", InputMode::Tps).as_deref(),
-            Some("tps-abbrev:ㄤㆤㄚ")
+            abbrev_query("ㄤㆤㄚ", InputMode::Tps),
+            Some(AbbrevQuery::unhyphenated("tps-abbrev:ㄤㆤㄚ"))
         );
-        // A tone mark, a space, a lone glyph or Latin letters disqualify.
-        for raw in ["ㄙㄒˊ", "ㄙ ㄒ", "ㄙ", "ㄙs"] {
-            assert_eq!(abbrev_query_key(raw, InputMode::Tps), None, "{raw:?}");
+        for raw in ["ㄙㄒˊ", "ㄙ ㄒ", "ㄙ-ㄒ", "--ㄙㄒ", "ㄙ", "ㄙs"] {
+            assert_eq!(abbrev_query(raw, InputMode::Tps), None, "{raw:?}");
         }
     }
 }

@@ -1,6 +1,9 @@
 //! The seam orchestrator: the 6-step [`assemble_candidates`] contract.
 
-use super::dedupe::{dedupe_rendered_continuous, dedupe_same_commit_hanji, retain_absent_from};
+use super::dedupe::{
+    dedupe_rendered_continuous, dedupe_same_commit_hanji, dedupe_same_commit_hanji_and_truncate,
+    retain_absent_from, retain_absent_from_slices,
+};
 use super::partial_prefix::fetch_via_lexicon_partial_inner;
 use super::recase::{
     recase_all, recase_hanji, recase_roman, recase_tl_as_poj_display, shows_poj_roman_in_hanji,
@@ -157,13 +160,15 @@ fn apply_hanji_display(
     leading: phonetics::api::LeadingKhinsiann,
     leading_literal: &str,
     mode: phonetics::InputMode,
+    han_lo_in_word_joiner: Option<&str>,
 ) {
     let renders = khinsiann || mode == phonetics::InputMode::Poj;
     let has_leading_literal = !leading_literal.is_empty();
+    let has_han_lo = han_lo_in_word_joiner.is_some();
     // A buffer typed without a capital has no case to raise: the common path
     // stays a render-only (or no-op) pass.
     let recases = raw.chars().any(char::is_uppercase);
-    if !renders && !recases && !has_leading_literal {
+    if !renders && !recases && !has_leading_literal && !has_han_lo {
         return;
     }
     for cand in candidates {
@@ -195,6 +200,13 @@ fn apply_hanji_display(
             let seg = raw.get(start as usize..end as usize).unwrap_or("");
             if let std::borrow::Cow::Owned(raised) = recase_hanji(hanji, seg, cand.is_custom) {
                 *hanji = raised;
+            }
+        }
+        if let Some(joiner) = han_lo_in_word_joiner {
+            if let std::borrow::Cow::Owned(spaced) =
+                phonetics::api::format_han_lo_boundaries(hanji, Some(&cand.canonical_tl), joiner)
+            {
+                *hanji = spaced;
             }
         }
     }
@@ -233,6 +245,7 @@ pub(crate) fn assemble_candidates(
     now_ms: i64,
     custom: &[CustomEntry],
     learned: &[LearnedEntry],
+    abbreviated_learned: &[LearnedEntry],
     edge_rows: (&[CustomEntry], &[LearnedEntry]),
     mode: phonetics::InputMode,
     context: &ranking::ContextRanks,
@@ -244,6 +257,8 @@ pub(crate) fn assemble_candidates(
     let raw_len = raw.len() as u32;
     let enabled_sources_bitmask = crate::requests::source_filter_bitmask(config);
     let syllable_joiner = config.rendered_syllable_joiner();
+    let han_lo_auto_space = config.effective_han_lo_auto_space();
+    let han_lo_in_word_joiner = config.effective_han_lo_in_word_joiner();
     let force_lowercase_nasal_marker = config.force_lowercase_nasal_marker;
     let dedupe_commit_hanji = super::dedupe::should_dedupe_commit_hanji(config, mode);
     let khinsiann_in_hanji = config.khinsiann_in_hanji;
@@ -286,6 +301,7 @@ pub(crate) fn assemble_candidates(
                 now_ms,
                 custom,
                 learned,
+                abbreviated_learned,
                 prefix_index,
                 dict,
                 // v3.5.9 B-4 — thread the active input mode through so
@@ -355,6 +371,12 @@ pub(crate) fn assemble_candidates(
         let mut walker_moved = false;
         let mut synth: Option<SynthCut> = None;
 
+        // Duplicates absorbed by pre-cap visible-Hanji dedupe in Steps 2a/4b
+        // whose Hanji groups survived truncation; Step 4c still excludes
+        // their abbreviation twins so an absorbed variant cannot resurface
+        // ahead of the retained prefix reading.
+        let mut absorbed_prefix_rows: Vec<RawCandidate> = Vec::new();
+
         // ---- Step 2: empty-keys partial-prefix vs span-local fetch.
         let mut candidates: Vec<RawCandidate> = if keys.is_empty() {
             // v3.5.8 Phase 9 Item 10 — partial-prefix fallthrough.
@@ -380,7 +402,7 @@ pub(crate) fn assemble_candidates(
                     raw_len,
                     mode,
                     ctx,
-                    fetch_partial_prefix_candidates,
+                    fetch_partial_prefix_candidates_unbounded,
                 );
                 apply_hanji_display(
                     &mut partial,
@@ -389,7 +411,16 @@ pub(crate) fn assemble_candidates(
                     leading_khinsiann,
                     hanji_leading_literal,
                     mode,
+                    han_lo_in_word_joiner,
                 );
+                if dedupe_commit_hanji {
+                    absorbed_prefix_rows = dedupe_same_commit_hanji_and_truncate(
+                        &mut partial,
+                        PARTIAL_PREFIX_OUTPUT_CAP,
+                    );
+                } else {
+                    partial.truncate(PARTIAL_PREFIX_OUTPUT_CAP);
+                }
                 partial
             } else {
                 Vec::new()
@@ -457,6 +488,7 @@ pub(crate) fn assemble_candidates(
                 leading_khinsiann,
                 hanji_leading_literal,
                 mode,
+                han_lo_in_word_joiner,
             );
             // ---- Step 4: walker slot-0 prepend (all modes).
             // v3.5.8 S2 — whole-sentence walker. The synthesized
@@ -503,6 +535,7 @@ pub(crate) fn assemble_candidates(
                         walker_ctx = ContinuousFetchCtx {
                             custom: &walker_custom,
                             learned: &walker_learned,
+                            abbreviated_learned: &[],
                             tone_pin: list_ctx.tone_pin.clone(),
                             whole_buffer_key: list_ctx.whole_buffer_key.clone(),
                             ..*list_ctx
@@ -519,6 +552,8 @@ pub(crate) fn assemble_candidates(
                             cut,
                             prev_in_neutral,
                             at_buffer_start,
+                            han_lo_auto_space,
+                            han_lo_in_word_joiner,
                         )
                     }) {
                         let composed_from_edges = slot0.edge_count >= 2;
@@ -543,6 +578,7 @@ pub(crate) fn assemble_candidates(
                             bitmask: 0,
                             user_weight: slot0.user_weight,
                             context_rank: ranking::CONTEXT_RANK_NONE,
+                            space_tone_rank: 0,
                             coverage_kind: slot0.coverage_kind,
                             is_custom: slot0.is_custom,
                         };
@@ -603,6 +639,9 @@ pub(crate) fn assemble_candidates(
                         });
                         walker_slot0_is_sentence =
                             composed_from_edges && same_reading_idx.is_none();
+                        if let Some(i) = exact_idx {
+                            slot0_cand.space_tone_rank = c[i].space_tone_rank;
+                        }
                         if let Some(i) = exact_idx.filter(|_| !slot0_cand.is_custom) {
                             let twin = &c[i];
                             slot0_cand.rowid = twin.rowid;
@@ -650,7 +689,7 @@ pub(crate) fn assemble_candidates(
                                 });
                         }
                         // A one-word path is one word like any other row, so it
-                        // joins the twelve stages (ranking-lab proposal, 2026-11):
+                        // joins the thirteen stages (ranking-lab proposal, 2026-11):
                         // a word picked through the abbreviation `kip` can pass
                         // 級, then the Step 4d post-pass places it. A path of
                         // several words stays pinned at slot 0.
@@ -762,6 +801,7 @@ pub(crate) fn assemble_candidates(
                         leading_khinsiann,
                         hanji_leading_literal,
                         mode,
+                        han_lo_in_word_joiner,
                     );
                     // Borrowed key shape — `c` is not mutated during the
                     // retain on `ext`, so HashSet entries can hold &str
@@ -785,13 +825,22 @@ pub(crate) fn assemble_candidates(
                     // follow-up. The normal lowercase path (the v3.5.9
                     // continuous dogfood baseline) is unaffected.
                     retain_absent_from(&c, &mut ext);
-                    // Truncate AFTER exclude so the visible top-N is the
-                    // best-scoring subset of the non-duplicate extensions,
-                    // not the post-truncate dregs of a homophone-dominated
-                    // pool. The lexicon-side sort is preserved (the
-                    // un-truncated pool was already sorted by CandidateSortKey),
-                    // so `truncate` keeps the global score order.
-                    ext.truncate(PARTIAL_PREFIX_OUTPUT_CAP);
+                    // Truncate AFTER exclude + visible-Hanji dedupe so the
+                    // visible top-N is the best-scoring subset of unique
+                    // non-duplicate extensions, not the post-truncate dregs of
+                    // a homophone-dominated pool. The lexicon-side sort is
+                    // preserved (the un-truncated pool was already sorted by
+                    // CandidateSortKey), so truncation keeps global score order;
+                    // absorbed duplicates of retained prefix groups stay
+                    // excluded in Step 4c.
+                    if dedupe_commit_hanji {
+                        absorbed_prefix_rows = dedupe_same_commit_hanji_and_truncate(
+                            &mut ext,
+                            PARTIAL_PREFIX_OUTPUT_CAP,
+                        );
+                    } else {
+                        ext.truncate(PARTIAL_PREFIX_OUTPUT_CAP);
+                    }
                     appended_blocks |= !ext.is_empty();
                     c.extend(ext);
                 }
@@ -800,21 +849,28 @@ pub(crate) fn assemble_candidates(
         };
         // ---- Step 4c: whole-buffer abbreviation lookup (both branches).
         //
-        // `ss` → 鎖匙 `só-sî`, TPS `ㄙㄒ` → 鎖匙 (§46). The gate is the
-        // buffer's shape (`shadow::abbrev_query_key`), not "no exact keys":
-        // `mk` has the left-anchored syllable `m` and is still the
-        // abbreviation of 物件. Hits carry `COVERAGE_KIND_ABBREV`, which
-        // `CandidateSortKey` ranks below PARTIAL within a tier (Step 4d) —
-        // for a valid onset like `ts` the single-syllable partial hits stay
-        // ahead and the abbreviated words trail them; a whole-input
-        // abbreviation leads front-segment rows (`mk` 物件 before `m` 毋). Same recase → exclude → truncate
-        // order as Step 4b: a row can be both a partial extension and an
-        // abbreviation hit (`m̄-khíng` under `mk`), and truncating before
-        // the exclude would lose real candidates to the duplicates cut.
-        // The §34 literal is prepended later by the dispatch caller.
+        // `ss` / `s-s` → 鎖匙 `só-sî`, `k-i-p` → 教育部 `kàu-io̍k-pōo`,
+        // TPS `ㄙㄒ` → 鎖匙 (§46). The gate is the buffer's shape
+        // (`shadow::abbrev_query`), not "no exact keys": `mk` has the
+        // left-anchored syllable `m` and is still the abbreviation of 物件.
+        // Step 4c runs `fetch_abbrev_candidates` → `recase_all` →
+        // `apply_hanji_display` → `retain_absent_from_slices` (excluding both
+        // surviving `candidates` and `absorbed_prefix_rows` from retained
+        // Step 2a/4b prefix groups so an absorbed prefix variant's abbreviation
+        // twin cannot resurface ahead of the kept prefix reading) →
+        // `dedupe_same_commit_hanji` (when `dedupe_commit_hanji`, collapsing
+        // duplicate visible Hanji early before Step 4d and Step 5). Output is
+        // **uncapped** so minority longer-syllable abbreviations (`phs` →
+        // `放風聲` / `百分數`, `tsm` → `帶身命`, `tsh` → `中選會` / `董事會`)
+        // and deep abbreviation picks survive Pass 1 and reach Pass 2 frequency
+        // lookup directly. Step 4d orders them by `CandidateSortKey` (where
+        // `coverage_kind_rank` ties `COVERAGE_KIND_ABBREV` with
+        // `COVERAGE_KIND_FULL` ahead of `COVERAGE_KIND_PARTIAL_PREFIX`, and
+        // `abbreviation` ranks readings ahead of abbreviations on equal
+        // weight). The §34 literal is prepended later by the dispatch caller.
         if let Some(ctx) = lex_ctx.as_ref() {
-            if let Some(key) = crate::shadow::abbrev_query_key(raw, mode) {
-                let mut abbrev = lexicon::fetch_abbrev_candidates(&key, raw_len, ctx);
+            if let Some(query) = crate::shadow::abbrev_query(raw, mode) {
+                let mut abbrev = lexicon::fetch_abbrev_candidates(&query, raw_len, ctx);
                 recase_all(&mut abbrev, raw);
                 apply_hanji_display(
                     &mut abbrev,
@@ -823,9 +879,12 @@ pub(crate) fn assemble_candidates(
                     leading_khinsiann,
                     hanji_leading_literal,
                     mode,
+                    han_lo_in_word_joiner,
                 );
-                retain_absent_from(&candidates, &mut abbrev);
-                abbrev.truncate(PARTIAL_PREFIX_OUTPUT_CAP);
+                retain_absent_from_slices(&[&candidates, &absorbed_prefix_rows], &mut abbrev);
+                if dedupe_commit_hanji {
+                    dedupe_same_commit_hanji(&mut abbrev);
+                }
                 appended_blocks |= !abbrev.is_empty();
                 candidates.extend(abbrev);
             }
@@ -917,10 +976,13 @@ pub(crate) fn assemble_candidates(
         // typed (`phonetics::api::render_typed_separators`). `roman` only:
         // `display_text` / `canonical_tl` keep the record's form, so the
         // `(hanji, canonical_tl)` identity never forks on a typed
-        // separator. Every row is left-anchored at 0 (span-local keys and
-        // the walker alike), so the whole shadow is each row's typed
-        // body. Before the POJ render (same `-` / space tokens) and before
-        // the rendered dedupe; TL / POJ short-circuit (the walk itself
+        // separator. Every phonetic row is left-anchored at 0 (span-local
+        // keys and the walker alike), so the whole shadow is each row's typed
+        // body. Skip `COVERAGE_KIND_ABBREV` rows so hyphenated abbreviations
+        // whose leading units happen to phonetically align (`m-ts` on
+        // `m̄--tsai`) preserve the reading's own `-` / `--` / space
+        // separators. Before the POJ render (same `-` / space tokens) and
+        // before the rendered dedupe; TL / POJ short-circuit (the walk itself
         // refuses TPS / English).
         if let Some(continuous_keys) = continuous_keys
             .as_ref()
@@ -928,8 +990,11 @@ pub(crate) fn assemble_candidates(
             .filter(|_| matches!(mode, phonetics::InputMode::Tl | phonetics::InputMode::Poj))
         {
             for cand in &mut candidates {
-                // A one-token roman has no separator to rewrite.
-                if !cand.roman.contains(['-', ' ']) {
+                // Skip abbreviations (they keep their reading's separators) and
+                // one-token romans (nothing to rewrite).
+                if cand.coverage_kind == lexicon::COVERAGE_KIND_ABBREV
+                    || !cand.roman.contains(['-', ' '])
+                {
                     continue;
                 }
                 if let Some(roman) = phonetics::api::render_typed_separators(
@@ -1004,7 +1069,11 @@ pub(crate) fn assemble_candidates(
                 // renders them; its Hanji and their khinsiann markers stay.
                 if let Some(hanji) = &cand.hanji {
                     if let std::borrow::Cow::Owned(rendered) =
-                        phonetics::api::syllable_joiner_in_hanji(hanji, joiner)
+                        phonetics::api::syllable_joiner_in_hanji_with_han_lo_space(
+                            hanji,
+                            joiner,
+                            han_lo_auto_space,
+                        )
                     {
                         cand.hanji = Some(rendered);
                     }
@@ -1041,19 +1110,12 @@ pub(crate) fn assemble_candidates(
         }
         if mode == phonetics::InputMode::Poj
             || syllable_joiner.is_some()
+            || han_lo_in_word_joiner.is_some()
             || roman_separators_rendered
             || leading_khinsiann != phonetics::api::LeadingKhinsiann::None
             || !hanji_leading_literal.is_empty()
         {
             dedupe_rendered_continuous(&mut candidates);
-        }
-        // Same-commit-Hanji visual dedupe — when every cell displays and
-        // commits plain Hanji alone (TPS layout/buffer or Hanji-first paired
-        // display with Annotate in Brackets off),
-        // collapse duplicate `(hanji, consumed_span)` rows keeping the
-        // highest-ranked first-seen row.
-        if dedupe_commit_hanji {
-            dedupe_same_commit_hanji(&mut candidates);
         }
         // A word's list: the Step 4d order within a tier, so the whole-input
         // rows (end == raw_len, which no row passes) read as in the sentence
@@ -1063,8 +1125,30 @@ pub(crate) fn assemble_candidates(
         // slot is pinned ahead of this sort; a dictionary word the walker
         // reaches over several edges (`hoogua` → 予我) is a whole-input row
         // and leads with its tier.
+        // Within one length the front words can also honour the tone a TPS space
+        // writes (§17 case 4), which the sort key leaves out of their tier;
+        // the user's picks already lead and stay (a listed custom word always covers
+        // the whole input).
+        // Before the same-Hanji dedupe below, which keeps the first row: 二十
+        // typed `ㆢㄧ`␣`ㄗㄚㆴ˙` keeps `ji-tsa̍p`, not the likelier `jī-tsa̍p`.
         if shape == ListShape::Word {
-            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.consumed_span.1));
+            candidates.sort_by_key(|candidate| {
+                let end = candidate.consumed_span.1;
+                let space_tone = if end == raw_len || candidate.user_weight > 0.0 {
+                    0
+                } else {
+                    candidate.space_tone_rank
+                };
+                (std::cmp::Reverse(end), space_tone)
+            });
+        }
+        // Same-commit-Hanji visual dedupe — when every cell displays and
+        // commits plain Hanji alone (TPS layout/buffer or Hanji-first paired
+        // display with Annotate in Brackets off),
+        // collapse duplicate `(hanji, consumed_span)` rows keeping the
+        // highest-ranked first-seen row.
+        if dedupe_commit_hanji {
+            dedupe_same_commit_hanji(&mut candidates);
         }
         Ok(Assembled {
             candidates,

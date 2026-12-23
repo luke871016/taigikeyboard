@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 //! Composing slice — Intent → Effect state machine for the v3.5.4 Rust core.
 //!
@@ -16,6 +17,7 @@ pub mod requests;
 pub mod syllabifier;
 
 mod affricate;
+mod auto_space;
 mod commit_text;
 mod continuous;
 mod conversion;

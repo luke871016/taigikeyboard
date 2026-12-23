@@ -47,7 +47,7 @@
       "values": { "hanji": "台語", "tailo": "Tâi-gí", "poj": "Tâi-gí", "en": "Taigi", "ja": "台湾語" }
     },
     "tpsMode": {
-      "comment": "Input-mode option: Taiwanese Phonetic Symbols (TPS). Also the iOS smartbar input-mode button a11y label (extension surface). Also the desktop Shortcuts pane header above the TPS switch and key panel (USER 2026-10-16). Also the TPS settings section header and the layout page's TPS section header (tpsSettingsSectionTitle / layout.taigiPhonetic merged 2026-09-20).",
+      "comment": "Input-mode option: Taiwanese Phonetic Symbols (TPS). Also the iOS smartbar input-mode button a11y label (extension surface). Also the desktop Shortcuts pane header above the TPS switch and key panel (USER 2026-10-16). Also the TPS settings section header (tpsSettingsSectionTitle merged 2026-09-20).",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
       "values": { "hanji": "方音符號", "tailo": "Hong-im-hû-hō", "poj": "Hong-im-hû-hō", "en": "Phonetic Symbols", "ja": "方音符号" }
     },
@@ -85,6 +85,11 @@
       "comment": "Secondary caption for the Annotate in Brackets toggle.",
       "scope": { "platforms": ["macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "漢字佮羅馬字做伙送出，像台語 (Tâi-gí)。", "tailo": "Hàn-jī kah lô-má-jī tsò-hué sàng-tshut, tshiūnn 台語 (Tâi-gí).", "poj": "Hàn-jī kah lô-má-jī chò-hóe sàng-chhut, chhiūⁿ 台語 (Tâi-gí).", "en": "Commits Hanji and romanization together, e.g. 台語 (Tâi-gí).", "ja": "漢字とローマ字を一緒に確定します（例：台語 (Tâi-gí)）。" }
+    },
+    "outputBothScriptsHelp": {
+      "comment": "Help text for the Annotate in Brackets toggle in mobile settings.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
+      "values": { "hanji": "拍開「括號標註」，漢字佮羅馬字會做伙送出，像台語 (Tâi-gí)。", "tailo": "Phah-khui “Kuat-hō phiau-tsù”, hàn-jī kah lô-má-jī ē tsò-hué sàng-tshut, tshiūnn 台語 (Tâi-gí).", "poj": "Phah-khui “Koat-hō phiau-chù”, hàn-jī kah lô-má-jī ē chò-hóe sàng-chhut, chhiūⁿ 台語 (Tâi-gí).", "en": "Turn on Annotate in Brackets to enter Hanji and romanization together, like 台語 (Tâi-gí).", "ja": "「括弧で併記」をオンにすると、漢字とローマ字を一緒に入力します。例：台語 (Tâi-gí)。" }
     },
     "inputScript": {
       "comment": "Desktop General pane: label of the TL / POJ picker (USER 2026-09-18: \"input/output script\"), paired with outputScript below. Mobile keeps inputMode (Input Mode) — its picker also holds TPS.",
@@ -182,19 +187,154 @@
       "values": { "hanji": "用 f 拍 -", "tailo": "Iōng f phah -", "poj": "Iōng f phah -", "en": "Type - with f", "ja": "f で - を入力" }
     },
     "tpsAutoCorrect": {
-      "comment": "Toggle label on the desktop General panes and web sidebar: TPS keystroke auto-correct (tps-auto-correct-rules.md Rules 1, 2, 2b, 3; Rule 4 combining tone-8 dot over a stop coda stays active when off because physical keyboards have no dedicated key for U+0307). On by default. Matches features.json tpsAutoCorrect title.",
+      "comment": "Toggle label on the desktop General panes and web sidebar: TPS keystroke auto-correct master switch (16 rules in tps-auto-correct-rules.md; nested per-rule switches unfold beneath it on web when active). On by default. Matches features.json tpsAutoCorrect title.",
       "scope": { "platforms": ["macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "方音符號自動校正", "tailo": "Hong-im-hû-hō tsū-tōng kàu-tsìng", "poj": "Hong-im-hû-hō chū-tōng kàu-chèng", "en": "Phonetic Symbol Correction", "ja": "方音符号の自動補正" }
+    },
+    "tpsAutoCorrectSectionPalatalization": {
+      "comment": "Section title for Rule 1 sibilant palatalization.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "舌尖前音顎化", "tailo": "Tsi̍h-tsiam tsîng-im go̍k-huà", "poj": "Chi̍h-chiam chêng-im go̍k-hòa", "en": "Sibilant Palatalization", "ja": "歯茎音の口蓋化" }
+    },
+    "tpsAutoCorrectSectionEntering": {
+      "comment": "Section title for Rules 2-1..2-4 entering-tone codas.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "入聲韻", "tailo": "Ji̍p-siann-ūn", "poj": "Ji̍p-siaⁿ-ūn", "en": "Entering-Tone Codas", "ja": "入声韻尾" }
+    },
+    "tpsAutoCorrectSectionNasal": {
+      "comment": "Section title for Rules 3-1..3-4 nasal codas.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "陽聲韻", "tailo": "Iông-siann-ūn", "poj": "Iông-siaⁿ-ūn", "en": "Nasal Codas", "ja": "陽声韻" }
+    },
+    "tpsAutoCorrectSectionSyllabic": {
+      "comment": "Section title for Rules 4-1..4-5 syllabic nasals.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "聲母韻化", "tailo": "Siann-bió ūn-huà", "poj": "Siaⁿ-bó ūn-hòa", "en": "Syllabic Nasals", "ja": "成音節鼻音" }
+    },
+    "tpsAutoCorrectSectionNasalized": {
+      "comment": "Section title for Rule 5 nasalized vowels.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "鼻化韻", "tailo": "Phīnn-huà-ūn", "poj": "Phīⁿ-hòa-ūn", "en": "Nasalized Vowels", "ja": "鼻母音" }
+    },
+    "tpsAutoCorrectSectionToneEight": {
+      "comment": "Section title for Rule 6 entering tone 8 dot.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "入聲第八調", "tailo": "Ji̍p-siann tē-peh tiāu", "poj": "Ji̍p-siaⁿ tē-peh tiāu", "en": "Entering Tone 8", "ja": "入声第8声" }
+    },
+    "tpsAutoCorrectRulePalatalization": {
+      "comment": "Rule 1 toggle label: A2 + ㄧ/ㆪ/ㆳ -> A3 + ㄧ/ㆪ/ㆳ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "ㄗㄘㄙㆡ（＋ㄧ/ㆪ）→ㄐㄑㄒㆢ", "tailo": "ㄗㄘㄙㆡ (+ ㄧ/ㆪ) → ㄐㄑㄒㆢ", "poj": "ㄗㄘㄙㆡ (+ ㄧ/ㆪ) → ㄐㄑㄒㆢ", "en": "ㄗㄘㄙㆡ (+ ㄧ/ㆪ) → ㄐㄑㄒㆢ", "ja": "ㄗㄘㄙㆡ（＋ㄧ／ㆪ）→ㄐㄑㄒㆢ" }
+    },
+    "tpsAutoCorrectRuleStopP": {
+      "comment": "Rule 2-1 toggle label: B1 + ㄅ -> B1 + ㆴ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄅ→ㆴ", "tailo": "(Kháu-khiunn guân-im +) ㄅ → ㆴ", "poj": "(Kháu-khiuⁿ goân-im +) ㄅ → ㆴ", "en": "(Oral vowel +) ㄅ → ㆴ", "ja": "（口音母音＋）ㄅ→ㆴ" }
+    },
+    "tpsAutoCorrectRuleStopT": {
+      "comment": "Rule 2-2 toggle label: B1 + ㄉ -> B1 + ㆵ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄉ→ㆵ", "tailo": "(Kháu-khiunn guân-im +) ㄉ → ㆵ", "poj": "(Kháu-khiuⁿ goân-im +) ㄉ → ㆵ", "en": "(Oral vowel +) ㄉ → ㆵ", "ja": "（口音母音＋）ㄉ→ㆵ" }
+    },
+    "tpsAutoCorrectRuleStopK": {
+      "comment": "Rule 2-3 toggle label: B1 + ㄍ -> B1 + ㆻ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄍ→ㆻ", "tailo": "(Kháu-khiunn guân-im +) ㄍ → ㆻ", "poj": "(Kháu-khiuⁿ goân-im +) ㄍ → ㆻ", "en": "(Oral vowel +) ㄍ → ㆻ", "ja": "（口音母音＋）ㄍ→ㆻ" }
+    },
+    "tpsAutoCorrectRuleStopH": {
+      "comment": "Rule 2-4 toggle label: B + ㄏ -> B + ㆷ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（舒聲韻母＋）ㄏ→ㆷ", "tailo": "(Su-siann ūn-bió +) ㄏ → ㆷ", "poj": "(Su-siaⁿ ūn-bó +) ㄏ → ㆷ", "en": "(Non-entering final +) ㄏ → ㆷ", "ja": "（舒声韻母＋）ㄏ→ㆷ" }
+    },
+    "tpsAutoCorrectRuleNasalM": {
+      "comment": "Rule 3-1 toggle label: B1 + ㄇ -> B1 + ㆬ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄇ→ㆬ", "tailo": "(Kháu-khiunn guân-im +) ㄇ → ㆬ", "poj": "(Kháu-khiuⁿ goân-im +) ㄇ → ㆬ", "en": "(Oral vowel +) ㄇ → ㆬ", "ja": "（口音母音＋）ㄇ→ㆬ" }
+    },
+    "tpsAutoCorrectRuleNasalN": {
+      "comment": "Rule 3-2 toggle label: B1 + ㄋ -> B1 + ㄣ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄋ→ㄣ", "tailo": "(Kháu-khiunn guân-im +) ㄋ → ㄣ", "poj": "(Kháu-khiuⁿ goân-im +) ㄋ → ㄣ", "en": "(Oral vowel +) ㄋ → ㄣ", "ja": "（口音母音＋）ㄋ→ㄣ" }
+    },
+    "tpsAutoCorrectRuleNasalNg": {
+      "comment": "Rule 3-3 toggle label: B1 + ㄫ -> B1 + ㄥ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㄫ→ㄥ", "tailo": "(Kháu-khiunn guân-im +) ㄫ → ㄥ", "poj": "(Kháu-khiuⁿ goân-im +) ㄫ → ㄥ", "en": "(Oral vowel +) ㄫ → ㄥ", "ja": "（口音母音＋）ㄫ→ㄥ" }
+    },
+    "tpsAutoCorrectRuleNasalSyllabicNg": {
+      "comment": "Rule 3-4 toggle label: B1 + ㆭ -> B1 + ㄥ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（口腔元音＋）ㆭ→ㄥ", "tailo": "(Kháu-khiunn guân-im +) ㆭ → ㄥ", "poj": "(Kháu-khiuⁿ goân-im +) ㆭ → ㄥ", "en": "(Oral vowel +) ㆭ → ㄥ", "ja": "（口音母音＋）ㆭ→ㄥ" }
+    },
+    "tpsAutoCorrectRuleSyllabicMAfterInitial": {
+      "comment": "Rule 4-1 toggle label: A + ㄇ -> A + ㆬ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（聲母＋）ㄇ→ㆬ", "tailo": "(Siann-bió +) ㄇ → ㆬ", "poj": "(Siaⁿ-bó +) ㄇ → ㆬ", "en": "(Initial +) ㄇ → ㆬ", "ja": "（声母＋）ㄇ→ㆬ" }
+    },
+    "tpsAutoCorrectRuleSyllabicNAfterInitial": {
+      "comment": "Rule 4-2 toggle label: A + ㄋ -> A + ㄣ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（聲母＋）ㄋ→ㄣ", "tailo": "(Siann-bió +) ㄋ → ㄣ", "poj": "(Siaⁿ-bó +) ㄋ → ㄣ", "en": "(Initial +) ㄋ → ㄣ", "ja": "（声母＋）ㄋ→ㄣ" }
+    },
+    "tpsAutoCorrectRuleSyllabicNgAfterInitial": {
+      "comment": "Rule 4-3 toggle label: A + ㄫ -> A + ㆭ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（聲母＋）ㄫ→ㆭ", "tailo": "(Siann-bió +) ㄫ → ㆭ", "poj": "(Siaⁿ-bó +) ㄫ → ㆭ", "en": "(Initial +) ㄫ → ㆭ", "ja": "（声母＋）ㄫ→ㆭ" }
+    },
+    "tpsAutoCorrectRuleSyllabicMBeforeTone": {
+      "comment": "Rule 4-4 toggle label: ㄇ + C -> ㆬ + C.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "ㄇ（＋聲調）→ㆬ", "tailo": "ㄇ (+ siann-tiāu) → ㆬ", "poj": "ㄇ (+ siaⁿ-tiāu) → ㆬ", "en": "ㄇ (+ tone) → ㆬ", "ja": "ㄇ（＋声調）→ㆬ" }
+    },
+    "tpsAutoCorrectRuleSyllabicNgBeforeTone": {
+      "comment": "Rule 4-5 toggle label: ㄫ + C -> ㆭ + C.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "ㄫ（＋聲調）→ㆭ", "tailo": "ㄫ (+ siann-tiāu) → ㆭ", "poj": "ㄫ (+ siaⁿ-tiāu) → ㆭ", "en": "ㄫ (+ tone) → ㆭ", "ja": "ㄫ（＋声調）→ㆭ" }
+    },
+    "tpsAutoCorrectRuleNasalizedDiphthong": {
+      "comment": "Rule 5 toggle label: ㄧ + ㆮ -> ㄧ + ㆯ.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "（ㄧ＋）ㆮ→ㆯ", "tailo": "(ㄧ +) ㆮ → ㆯ", "poj": "(ㄧ +) ㆮ → ㆯ", "en": "(ㄧ +) ㆮ → ㆯ", "ja": "（ㄧ＋）ㆮ→ㆯ" }
+    },
+    "tpsAutoCorrectRuleToneEightDot": {
+      "comment": "Rule 6 toggle label: ㆴㆵㆻㆷ + ˙ -> ㆴ̇ㆵ̇ㆻ̇ㆷ̇.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "ㆴㆵㆻㆷ（＋˙）→ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "tailo": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "poj": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "en": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "ja": "ㆴㆵㆻㆷ（＋˙）→ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇" }
     },
     "autoSpace": {
       "comment": "Toggle label: auto-insert a space after committing a word.",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "自動插入空白", "tailo": "Tsū-tōng tshah-ji̍p khàng-pe̍h", "poj": "Chū-tōng chhah-ji̍p khàng-pe̍h", "en": "Auto-Space", "ja": "自動スペース" }
+      "values": { "hanji": "羅馬字自動空白", "tailo": "Lô-má-jī tsū-tōng khàng-pe̍h", "poj": "Lô-má-jī chū-tōng khàng-pe̍h", "en": "Romanization Auto-Space", "ja": "ローマ字自動スペース" }
     },
     "autoSpaceInfo": {
       "comment": "Secondary caption for the Auto-Space toggle.",
       "scope": { "platforms": ["macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "送出羅馬字了後自動加空格。", "tailo": "Sàng-tshut lô-má-jī liáu-āu tsū-tōng ka khang-keh.", "poj": "Sàng-chhut lô-má-jī liáu-āu chū-tōng ka khang-keh.", "en": "Automatically inserts a space after committing romanization.", "ja": "ローマ字の確定後に自動でスペースを入れます。" }
+    },
+    "autoSpaceHelp": {
+      "comment": "Help text for the Auto-Space toggle in mobile settings.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
+      "values": { "hanji": "拍開「羅馬字自動空白」，送出羅馬字了後會自動加空格。", "tailo": "Phah-khui “Lô-má-jī tsū-tōng khàng-pe̍h”, sàng-tshut lô-má-jī liáu-āu ē tsū-tōng ka khang-keh.", "poj": "Phah-khui “Lô-má-jī chū-tōng khàng-pe̍h”, sàng-chhut lô-má-jī liáu-āu ē chū-tōng ka khang-keh.", "en": "Turn on Romanization Auto-Space to add a space after romanization automatically.", "ja": "「ローマ字自動スペース」をオンにすると、ローマ字の後に自動でスペースが入ります。" }
+    },
+    "hanLoAutoSpace": {
+      "comment": "Toggle label: automatically insert a space at Hanji–romanization boundaries.",
+      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "values": { "hanji": "漢羅自動空白", "tailo": "Hàn-Lô tsū-tōng khàng-pe̍h", "poj": "Hàn-Lô chū-tōng khàng-pe̍h", "en": "Han-Lo Auto-Space", "ja": "漢羅自動スペース" }
+    },
+    "hanLoAutoSpaceInfo": {
+      "comment": "Secondary caption for the Han-Lo Auto-Space toggle.",
+      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "values": { "hanji": "漢字佮羅馬字之間自動加空格，像我 guá、啥 mih。", "tailo": "Hàn-jī kah lô-má-jī tsi-kan tsū-tōng ka khang-keh, tshiūnn 我 guá、啥 mih.", "poj": "Hàn-jī kah lô-má-jī chi-kan chū-tōng ka khang-keh, chhiūⁿ 我 guá、啥 mih.", "en": "Automatically adds a space between Hanji and romanization, e.g. 我 guá, 啥 mih.", "ja": "漢字とローマ字の間に自動でスペースを入れます（例：我 guá、啥 mih）。" }
+    },
+    "hanLoInWordHyphen": {
+      "comment": "Toggle label: join in-word Hanji–romanization boundaries using Syllable Separator.",
+      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "values": { "hanji": "漢羅詞中連字符", "tailo": "Hàn-Lô sû-tiong liân-jī-hû", "poj": "Hàn-Lô sû-tiong liân-jī-hû", "en": "Han-Lo In-Word Hyphen", "ja": "漢羅語中ハイフン" }
+    },
+    "hanLoInWordHyphenInfo": {
+      "comment": "Secondary caption for the Han-Lo In-Word Hyphen toggle.",
+      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "values": { "hanji": "詞內的漢羅交界照音節分隔連接，像啥-mih。", "tailo": "Sû-lāi ê Hàn-Lô kau-kài tsiàu im-tsiat hun-keh liân-tsiap, tshiūnn 啥-mih.", "poj": "Sû-lāi ê Hàn-Lô kau-kài chiàu im-chiat hun-keh liân-chiap, chhiūⁿ 啥-mih.", "en": "Joins in-word Hanji–romanization boundaries using Syllable Separator, e.g. 啥-mih.", "ja": "語中の漢字とローマ字の境界を音節の区切りでつなぎます（例：啥-mih）。" }
     },
     "keyboardSectionTitle": {
       "comment": "Section header for keyboard-chrome settings.",
@@ -223,7 +363,7 @@
     },
     "spaceFlick": {
       "comment": "Toggle label (default off): a quick left or right flick on the space bar switches between English and the Taigi input mode used last. iOS only. TL/POJ reuse words of this file (空白 as in syllableSeparatorSpace, 揤鈕 and 切換 as in globeKey) plus 滑 and 英文.",
-      "scope": { "platforms": ["ios"], "surfaces": ["host"] },
+      "scope": { "platforms": ["ios"], "surfaces": ["host", "extension"] },
       "values": { "hanji": "空白揤鈕滑咧切換英文／台語", "tailo": "Khang-pe̍h tshi̍h-liú ku̍t leh tshiat-uānn Ing-bûn / Tâi-gí", "poj": "Khang-pe̍h chhi̍h-liú ku̍t leh chhiat-ōaⁿ Eng-bûn / Tâi-gí", "en": "Flick Space Bar to Switch EN / Taigi", "ja": "スペースキーのフリックで英語／台湾語を切替" }
     },
     "spaceFlickInfo": {

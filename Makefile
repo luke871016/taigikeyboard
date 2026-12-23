@@ -22,11 +22,11 @@ CARGO_TEST_FLAGS := $(if $(filter-out 0 false no,$(VERBOSE)),,-q)
 # with every toolchain installed (docs/BUILDING.md).
 .DEFAULT_GOAL := help
 
-.PHONY: build protos ios-libs android-libs macos-libs test test-crate test-changed doc dict dogfood e2e help \
+.PHONY: build protos ios-libs android-libs macos-libs ios-test test test-crate test-changed doc dict dogfood e2e help \
         fmt lint lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n lint-ci-tool-versions hooks scan-secrets scan-secrets-full scan-private scan-branch \
         i18n i18n-test contributors \
         desktop-release desktop-patch desktop-announce release-mobile version-mobile version-desktop \
-        windows-check windows-release desktop-check linux-check macos-rust-check web-check web-serve web-e2e \
+        windows-check windows-release desktop-check typing-soak linux-check macos-rust-check web-check web-serve web-e2e \
         update-submodules
 
 # Every generated artefact at once — platform bindings, then the iOS xcframework,
@@ -72,6 +72,16 @@ android-libs:
 macos-libs:
 	@echo "==> Building macOS xcframework"
 	cd $(ENGINE) && bash scripts/build-macos-xcframework.sh
+
+# Run the iOS simulator test suite through the crash-aware wrapper
+# (tools/ios-test.sh): disables scheme parallelism, rejects silent test-host
+# respawns in the xcresult action log, and fails on new TaigiKeyboard*.ips
+# crash reports.
+# Usage: make ios-test [IOS_SIMULATOR="iPhone 17"] [IOS_TEST_ARGS="-only-testing:..."]
+IOS_SIMULATOR ?=
+IOS_TEST_ARGS ?=
+ios-test:
+	$(if $(IOS_SIMULATOR),IOS_SIMULATOR="$(IOS_SIMULATOR)" )bash tools/ios-test.sh $(IOS_TEST_ARGS)
 
 test:
 	cd $(ENGINE) && cargo test $(CARGO_TEST_FLAGS) --workspace
@@ -167,6 +177,12 @@ windows-check:
 desktop-check:
 	$(MAKE) -C desktop check
 
+# Stateful, multi-persona desktop typing soak over `taigi-desktop-core::session`,
+# shipped dictionaries, and SQLite user-data stores.
+# Usage: make typing-soak [SECS=1800] [SEED=0x...] [OUT_DIR=...]
+typing-soak:
+	$(if $(SECS),TAIGI_SOAK_SECS=$(SECS) )$(if $(SEED),TAIGI_SOAK_SEED=$(SEED) )$(if $(OUT_DIR),TAIGI_SOAK_OUT_DIR=$(abspath $(OUT_DIR)) )cargo test --release --manifest-path desktop/Cargo.toml -p taigi-desktop-soak --test typing_soak typing_soak_run -- --ignored --nocapture
+
 # The macOS Cargo workspace (`macos/`: the `taigi-macos-ffi` archive the app
 # links): native tests + clippy + fmt, any host. Here, not in macos/Makefile,
 # which never builds Rust. The Swift suite is `make -C macos test`, after
@@ -232,11 +248,8 @@ desktop-announce:
 # desktop release the macOS package goes on (windows/scripts/release-app.sh;
 # procedure and one-time setup in docs/architecture/windows-release.md). It
 # announces nothing — `make desktop-announce` does, after a
-# person has tested and published. There is no certificate, so today the
-# operator types `make windows-release RELEASE_FLAGS=--skip-sign` — unsigned is
-# the Windows release channel (that doc's § Signing status), and the flag stays
-# explicit rather than defaulted so nothing publishes unsigned by accident.
-# --publish therefore does NOT refuse the skip flag.
+# person has tested and published. Releases are built and signed in CI; this is
+# the by-hand path, and needs WINDOWS_SIGNING_THUMBPRINT.
 windows-release:
 	bash windows/scripts/release-app.sh --force --publish $(RELEASE_FLAGS)
 
@@ -281,7 +294,8 @@ release-mobile:
 # Formatting & lint — apply across all stacks (`fmt`) or check (`lint`).
 # ---------------------------------------------------------------------------
 #   Rust    rustfmt over all six workspaces (fmt); clippy -D warnings over the
-#           engine, desktop-shared, macOS and web crates (lint). The Windows and
+#           engine, desktop-shared, macOS and web crates (lint); rustdoc -D
+#           warnings over the engine workspace (lint). The Windows and
 #           Linux workspaces are linted by `make windows-check` /
 #           `make linux-check`, which need their cross targets.
 #   Swift   SwiftFormat (Nick Lockwood) — config: .swiftformat (version: mise.toml).
@@ -312,7 +326,12 @@ fmt:
 lint: lint-ps1 lint-rust-toolchain lint-swiftui-literals lint-agent-rule-paths lint-doc-paths lint-i18n lint-ci-tool-versions
 	for ws in $(RUST_WORKSPACES); do cargo fmt --all --check --manifest-path $$ws/Cargo.toml || exit 1; done
 	cargo clippy --manifest-path $(ENGINE)/Cargo.toml --workspace --all-targets --locked -- -D warnings
-	cargo clippy --manifest-path desktop/Cargo.toml --workspace --all-targets --locked -- -D warnings
+	cargo clippy --manifest-path $(ENGINE)/Cargo.toml -p dispatch --features e2e-trace --lib --test e2e_trace --locked -- -D warnings
+	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path $(ENGINE)/Cargo.toml --no-deps --workspace --exclude android-jni --locked
+	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path $(ENGINE)/Cargo.toml --no-deps -p android-jni --locked
+	RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path $(ENGINE)/Cargo.toml --no-deps -p dispatch --features e2e-trace --locked
+	cargo clippy --manifest-path desktop/Cargo.toml --workspace --exclude taigi-desktop-soak --all-targets --locked -- -D warnings
+	cargo clippy --manifest-path desktop/Cargo.toml -p taigi-desktop-soak --all-targets --locked -- -D warnings
 	cargo clippy --manifest-path macos/Cargo.toml --workspace --all-targets --locked -- -D warnings
 	$(MAKE) -C web lint
 	swiftformat --lint ios   # one directory per call: `--lint ios macos` reads macos as --lint's value
@@ -354,14 +373,14 @@ hooks:
 # what CI runs — the coverage rules, the baseline checks and the exit-code
 # handling live there so the local gate and the CI gate cannot drift apart.
 #
-# scan-secrets covers everything .gitleaks-scanned's watermark does not already
-# vouch for (including the snapshotted jj `@` working copy when `.jj/` exists,
-# while keeping abandoned `refs/jj/*` snapshot refs excluded); on an 845 MB history
-# that is ~2 s against ~72 s, and rescanning immutable commits under the same rules
-# can only find what the recorded run already did. scan-secrets-full rescans
-# everything and prints the new baseline to write into .gitleaks-scanned — needed
-# after a gitleaks upgrade, a .gitleaks.toml or .gitleaksignore change, or a
-# history rewrite.
+# Routine local pre-PR and branch checks should use `make scan-branch` below, not
+# `make scan-secrets`. scan-secrets is the repo-wide watermark audit (and CI's
+# weekly/fallback sweep) covering every non-snapshot ref that .gitleaks-scanned's
+# watermark does not already vouch for (including the snapshotted jj `@` working
+# copy when `.jj/` exists, while keeping abandoned `refs/jj/*` snapshot refs
+# excluded). scan-secrets-full rescans everything and prints the new baseline to
+# write into .gitleaks-scanned — needed after a gitleaks upgrade, a
+# .gitleaks.toml or .gitleaksignore change, or a history rewrite.
 scan-secrets:
 	./tools/secret-scan/gitleaks-scan.sh
 
@@ -376,10 +395,10 @@ scan-secrets-full:
 scan-private:
 	./tools/secret-scan/private-denylist-scan.sh --tree
 
-# Unified local branch scan: gitleaks over the live branch (`jj trunk()..@` or
-# plain-Git `base..HEAD` + staged), tree denylist scan, and commit descriptions
-# against the private denylist. Run before opening a PR in jj workspaces (also
-# invoked automatically by .claude/hooks/lint-before-pr.sh).
+# Default local pre-PR and branch gate: gitleaks over the live branch
+# (`jj mutable() & ::@` or plain-Git `base..HEAD` + staged), tree denylist scan,
+# and commit descriptions against the private denylist. Run before opening a PR
+# (also invoked automatically by .claude/hooks/lint-before-pr.sh).
 scan-branch:
 	./tools/secret-scan/scan-branch.sh
 
@@ -403,7 +422,9 @@ help:
 	@echo "  make android-libs       Engine jniLibs for Android (cargo-ndk + NDK)"
 	@echo "  make macos-libs         Engine xcframework for the macOS input method (macOS host)"
 	@echo "  make build              All four above, in order (macOS host, every toolchain; no tests)"
+	@echo "  make ios-test           Run iOS simulator tests via tools/ios-test.sh (IOS_SIMULATOR, IOS_TEST_ARGS)"
 	@echo "  make desktop-check      Native gate for the desktop-shared crates (desktop/)"
+	@echo "  make typing-soak        Stateful desktop typing soak (SECS=1800 default; e.g. SECS=600)"
 	@echo "  make macos-rust-check   Native gate for the macOS Cargo workspace (macos/)"
 	@echo "  make linux-check        Host-side compile + test gate for the Linux input method"
 	@echo "  make windows-check      Host-side compile + test gate for the Windows input method"
@@ -421,19 +442,18 @@ help:
 	@echo ""
 	@echo "Quality and hooks"
 	@echo "  make fmt                Apply formatting: rustfmt (5 workspaces) + SwiftFormat + Spotless"
-	@echo "  make lint               Check it: rustfmt + clippy (engine, desktop, macos, web) + web typecheck/biome + SwiftFormat + SwiftUI literals + Spotless + i18n"
+	@echo "  make lint               Check it: rustfmt + clippy (engine, desktop, macos, web) + cargo doc (engine) + web typecheck/biome + SwiftFormat + SwiftUI literals + Spotless + i18n"
 	@echo "  make hooks              Activate the repo's git hooks in this clone (secret scan on commit)"
-	@echo "  make scan-secrets       Scan for credentials since the last clean full scan"
+	@echo "  make scan-branch        Default local pre-PR gate (live branch credentials, tree denylist, commit descriptions)"
+	@echo "  make scan-secrets       Repo-wide credential audit since .gitleaks-scanned"
 	@echo "  make scan-secrets-full  Rescan the whole history and re-baseline .gitleaks-scanned"
 	@echo "  make scan-private       Scan tracked files against the maintainer's private denylist"
-	@echo "  make scan-branch        Scan live branch (credentials, tree denylist, commit descriptions)"
 	@echo ""
 	@echo "Maintainer releases"
 	@echo "  make version-mobile 3.6.7   Set the mobile train's version (iOS + Android)"
 	@echo "  make release-mobile     Rebuild, tag mobile-<version> and push it (GitHub release follows)"
 	@echo "  make version-desktop 2026.12.0  Set the desktop train's CalVer version (macOS + Windows + Linux + ChromeOS + browser extension)"
 	@echo "  make windows-release    Build + package + stage the installer on the draft (on Windows)"
-	@echo "                          — add RELEASE_FLAGS=--skip-sign until a certificate exists"
 	@echo "  make desktop-release    Stage every desktop platform on the draft (hosted runners)"
 	@echo "  make desktop-patch PLATFORM=linux  Stage ONE platform's patch release on its own draft"
 	@echo "  make desktop-announce   Announce a published desktop release (website + appcasts)"

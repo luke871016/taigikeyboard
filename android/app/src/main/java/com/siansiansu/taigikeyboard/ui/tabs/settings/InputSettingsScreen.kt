@@ -1,6 +1,6 @@
 package com.siansiansu.taigikeyboard.ui.tabs.settings
 
-// Main Settings tab screen — input mode, typing, keyboard, POJ / TPS, feedback, diagnostics, reset.
+// Main Settings tab screen — input mode, typing, keyboard, POJ / TPS, GoodTaigi, feedback, diagnostics, reset.
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -31,10 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.core.view.ViewCompat
 import com.siansiansu.taigikeyboard.content.FeatureContentLoader
 import com.siansiansu.taigikeyboard.i18n.LocalDisplayLanguage
 import com.siansiansu.taigikeyboard.i18n.LocalSelectedDisplayLanguage
@@ -52,7 +50,6 @@ import com.siansiansu.taigikeyboard.ui.components.SwitchRow
 import com.siansiansu.taigikeyboard.ui.theme.AppStyle
 import com.siansiansu.taigikeyboard.ui.theme.SectionHeader
 
-private const val FEATURE_ID_TYPING_SETTINGS = "typingSettings"
 private const val FEATURE_ID_CASE_SWITCH = "caseSwitch"
 private const val DIAGNOSTIC_CLIP_LABEL = "TaigiKeyboard Diagnostic"
 private const val DIAGNOSTIC_MIME_TYPE = "text/plain"
@@ -233,7 +230,7 @@ fun InputSettingsScreen(
                     SwitchRow(
                         label = L10n.settingsOutputBothScripts,
                         checked = outputBoth,
-                        infoText = featureSummary(FEATURE_ID_TYPING_SETTINGS),
+                        infoText = L10n.settingsOutputBothScriptsHelp,
                         enabled = candidateDisplayMode.showsHanji,
                         onCheckedChange = {
                             outputBoth = it
@@ -288,7 +285,7 @@ fun InputSettingsScreen(
                     SwitchRow(
                         label = L10n.settingsAutoSpace,
                         checked = autoSpace,
-                        infoText = featureSummary(FEATURE_ID_TYPING_SETTINGS),
+                        infoText = L10n.settingsAutoSpaceHelp,
                         onCheckedChange = {
                             autoSpace = it
                             prefs.isAutoSpaceEnabled = it
@@ -387,6 +384,11 @@ fun InputSettingsScreen(
 
                 Spacer(Modifier.height(24.dp))
 
+                // GoodTaigi, after the other mode-specific settings.
+                GoodTaigiSettingsSection(prefs)
+
+                Spacer(Modifier.height(24.dp))
+
                 SectionHeader(L10n.settingsFeedbackSectionTitle)
                 SettingsCard {
                     SwitchRow(
@@ -430,7 +432,6 @@ fun InputSettingsScreen(
 @Composable
 private fun DiagnosticSection(viewModel: DiagnosticViewModel) {
     val context = LocalContext.current
-    val view = LocalView.current
     // Toast strings fire from onClick (outside Composition) — capture the live resolver here
     // (same seam as the R2a-2 dictionary screens).
     val stringResolver by rememberUpdatedState(LocalStringResolver.current)
@@ -440,7 +441,7 @@ private fun DiagnosticSection(viewModel: DiagnosticViewModel) {
             label = L10n.settingsDiagnosticCopy,
             icon = Icons.Outlined.ContentCopy,
             onClick = {
-                val info = viewModel.gather(ViewCompat.getRootWindowInsets(view))
+                val info = viewModel.gather()
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(
                     ClipData.newPlainText(DIAGNOSTIC_CLIP_LABEL, info.formatted()),
@@ -454,7 +455,7 @@ private fun DiagnosticSection(viewModel: DiagnosticViewModel) {
             icon = Icons.AutoMirrored.Outlined.OpenInNew,
             textColor = MaterialTheme.colorScheme.primary,
             onClick = {
-                val info = viewModel.gather(ViewCompat.getRootWindowInsets(view))
+                val info = viewModel.gather()
                 val sendIntent =
                     Intent().apply {
                         action = Intent.ACTION_SEND
@@ -470,7 +471,7 @@ private fun DiagnosticSection(viewModel: DiagnosticViewModel) {
             icon = Icons.AutoMirrored.Outlined.OpenInNew,
             textColor = MaterialTheme.colorScheme.primary,
             onClick = {
-                val info = viewModel.gather(ViewCompat.getRootWindowInsets(view))
+                val info = viewModel.gather()
                 val subject = Uri.encode("TaigiKeyboard Bug Report (v${info.appVersion})")
                 val body = Uri.encode(info.formatted())
                 val uri = "mailto:$DIAGNOSTIC_EMAIL?subject=$subject&body=$body".toUri()

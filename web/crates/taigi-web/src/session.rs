@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use taigi_desktop_core::composing::{Clock, ContextToken};
 use taigi_desktop_core::keys::{
-    CandidateNavigation, ShiftTapTracker, ShortcutAction, VK_SHIFT_CODE,
+    CandidateNavigation, ComposingKeyBindings, ShiftTapTracker, ShortcutAction, VK_SHIFT_CODE,
 };
 use taigi_desktop_core::mode_indicator::ModeIndicator;
 use taigi_desktop_core::platform::DesktopPlatform;
@@ -16,9 +16,12 @@ use taigi_desktop_core::session::{
     process_key, refresh_composition, toggle_language_mode, tps_keyboard_press, Emit, EngineState,
     ListSelection,
 };
-use taigi_desktop_core::settings::SettingsProvider;
+use taigi_desktop_core::settings::{InputMode, SettingsProvider};
 
-use crate::key::{core_tier_snapshot, is_mac_core_tier, shift_index, BrowserKey, SHIFT_SCAN_CODES};
+use crate::key::{
+    core_tier_snapshot, is_mac_core_tier, shift_index, tps_punctuation_snapshot, BrowserKey,
+    SHIFT_SCAN_CODES,
+};
 use crate::layout::{page_lengths, PageListLayout, TextRuler};
 use crate::page_settings::PageSettings;
 use crate::reply::{
@@ -208,6 +211,26 @@ impl WebSession {
             Some((action, rewritten)) => (Some(action), rewritten),
             None => (as_pressed, snapshot),
         };
+        // The page's TPS punctuation chord (USER 2026-12-21): Ctrl on the
+        // number row, `/`, `-`, `=` types its Shift mark; ⌥ instead of ⌃ on a
+        // Mac. A chord the user recorded keeps its action, as the core reads
+        // bindings before its own chord (`ComposingKeyIntent::intent` tier 4).
+        let rewritten =
+            if action.is_none() && document.engine_settings().input_mode == InputMode::Tps {
+                tps_punctuation_snapshot(key, &snapshot, platform)
+            } else {
+                None
+            };
+        let snapshot = match rewritten {
+            Some(rewritten)
+                if ComposingKeyBindings::from_document(&document, platform)
+                    .action_for(&snapshot, platform)
+                    .is_none() =>
+            {
+                rewritten
+            }
+            _ => snapshot,
+        };
         // A toggle here, where the desktops open a window: a repeat would flip
         // it back. The core latches only its own toggles.
         if action == Some(ShortcutAction::OpenLastSettingsPane) && key.repeat {
@@ -318,8 +341,8 @@ impl WebSession {
     /// the caret unseen, so the arm cannot outlive the caret it was set at. A
     /// Shift-click is a click, not a tap.
     pub(crate) fn caret_moved(&mut self) {
-        self.state.armed_auto_space = false;
-        self.state.composing_auto_space = false;
+        // temporary, remove after Phase 3 (#1429): Web moves to full host_cursor reporting.
+        taigi_desktop_core::session::disarm_auto_space(&self.runtime, CONTEXT, &mut self.state);
         self.shift_tap.clear();
     }
 
@@ -1042,6 +1065,14 @@ mod tests {
         let moved_commit = parsed(session.key_down(&shift_enter));
         assert!(!emit_types(&moved_commit).contains(&"deleteSurrounding"));
 
+        // Plain letter (no leading `-`) also promotes `armed_auto_space` into `composing_auto_space`.
+        session.state.armed_auto_space = true;
+        session.key_down(&press("a", "KeyA"));
+        assert!(!session.state.armed_auto_space);
+        assert!(session.state.composing_auto_space);
+        session.key_down(&press("Escape", "Escape"));
+        assert!(!session.state.composing_auto_space);
+
         // Escape and Backspace-to-empty preserve preceding space and stay disarmed.
         session.state.armed_auto_space = true;
         session.key_down(&press("-", "Minus"));
@@ -1067,8 +1098,19 @@ mod tests {
         session
             .set_settings(r#"{"values":{"autoSpaceEnabled":true}}"#)
             .unwrap();
-        session.state.armed_auto_space = true;
+        let shift_enter = BrowserKey {
+            shift: true,
+            ..press("Enter", "Enter")
+        };
+        let arm_roman_space = |session: &mut WebSession| {
+            session.key_down(&press("t", "KeyT"));
+            session.key_down(&press("a", "KeyA"));
+            session.key_down(&press("i", "KeyI"));
+            let _ = session.key_down(&shift_enter);
+            assert!(session.state.armed_auto_space);
+        };
 
+        arm_roman_space(&mut session);
         let first = parsed(session.key_down(&press(" ", "Space")));
         assert_eq!(first["handled"], true);
         assert_eq!(emit_types(&first), Vec::<&str>::new());
@@ -1079,13 +1121,13 @@ mod tests {
         assert_eq!(emit_types(&second), Vec::<&str>::new());
 
         // Caret moving disarms before idle Space arrives.
-        session.state.armed_auto_space = true;
+        arm_roman_space(&mut session);
         session.caret_moved();
         let after_move = parsed(session.key_down(&press(" ", "Space")));
         assert_eq!(after_move["handled"], false);
 
         // Shift+Space is never swallowed and spends the arm.
-        session.state.armed_auto_space = true;
+        arm_roman_space(&mut session);
         let shift_space = parsed(session.key_down(&BrowserKey {
             shift: true,
             ..press(" ", "Space")
@@ -1215,15 +1257,186 @@ mod tests {
         }
 
         {
-            let mut rule4 = session();
-            rule4
+            let mut rule6_off = session();
+            rule6_off
                 .set_settings(r#"{"values":{"inputMode":"tps","tpsAutoCorrectEnabled":false}}"#)
                 .unwrap();
-            rule4.key_down(&press("e", "KeyE"));
-            rule4.key_down(&press("8", "Digit8"));
-            rule4.key_down(&press("g", "KeyG"));
-            let rule4_reply = parsed(rule4.key_down(&press("7", "Digit7")));
-            assert_eq!(preedit_text(rule4_reply), "ㄍㄚㆵ\u{0307}");
+            rule6_off.key_down(&press("e", "KeyE"));
+            rule6_off.key_down(&press("8", "Digit8"));
+            rule6_off.key_down(&press("g", "KeyG"));
+            let rule6_reply = parsed(rule6_off.key_down(&press("7", "Digit7")));
+            assert_eq!(preedit_text(rule6_reply), "ㄍㄚㆵ\u{02d9}");
+        }
+
+        {
+            let mut per_rule = session();
+            per_rule
+                .set_settings(
+                    r#"{"values":{"inputMode":"tps","tpsAutoCorrectStopTEnabled":false}}"#,
+                )
+                .unwrap();
+            per_rule.key_down(&press("y", "KeyY"));
+            per_rule.key_down(&press("u", "KeyU"));
+            per_rule.key_down(&press("8", "Digit8"));
+            let per_rule_reply = parsed(per_rule.key_down(&press("2", "Digit2")));
+            assert_eq!(preedit_text(per_rule_reply), "ㄐㄧㄚㄉ");
+        }
+    }
+
+    #[test]
+    fn tps_slash_types_ng_and_shifted_slash_types_ing() {
+        let preedit_text = |reply: Value| -> String {
+            reply["emits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .rfind(|emit| emit["type"] == "preedit")
+                .unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+
+        {
+            let mut bare = typing_tps();
+            let reply = parsed(bare.key_down(&press("/", "Slash")));
+            assert_eq!(preedit_text(reply), "ㆭ");
+        }
+
+        {
+            let mut shifted = typing_tps();
+            let reply = parsed(shifted.key_down(&BrowserKey {
+                shift: true,
+                ..press("?", "Slash")
+            }));
+            assert_eq!(preedit_text(reply), "ㄥ");
+        }
+    }
+
+    #[test]
+    fn tps_punctuation_chords_type_full_width_marks_on_web() {
+        let committed_text = |reply: &Value| -> Option<String> {
+            reply["emits"]
+                .as_array()?
+                .iter()
+                .find(|emit| emit["type"] == "commit")?["text"]
+                .as_str()
+                .map(str::to_owned)
+        };
+
+        // Non-Mac TPS: Ctrl on bare keys types their Shift mark; `;` stays `；`.
+        {
+            let mut session = typing_tps();
+            let cases = [
+                ("1", "Digit1", "！"),
+                ("2", "Digit2", "＠"),
+                ("3", "Digit3", "＃"),
+                ("4", "Digit4", "＄"),
+                ("5", "Digit5", "％"),
+                ("6", "Digit6", "……"),
+                ("7", "Digit7", "＆"),
+                ("8", "Digit8", "＊"),
+                ("9", "Digit9", "（"),
+                ("0", "Digit0", "）"),
+                ("/", "Slash", "？"),
+                ("-", "Minus", "——"),
+                ("=", "Equal", "＋"),
+                (";", "Semicolon", "；"),
+            ];
+            for (raw, code, expected) in cases {
+                let reply = parsed(session.key_down(&BrowserKey {
+                    ctrl: true,
+                    ..press(raw, code)
+                }));
+                assert_eq!(reply["handled"], true, "{raw}");
+                assert_eq!(committed_text(&reply).as_deref(), Some(expected), "{raw}");
+            }
+        }
+
+        // Mac TPS: Option replaces Control; Control on a mapped key passes through.
+        {
+            let session = session_for(DesktopPlatform::MacOS, Arc::default());
+            session
+                .set_settings(r#"{"values":{"inputMode":"tps"}}"#)
+                .unwrap();
+            let mut session = session;
+
+            let opt_one = parsed(session.key_down(&BrowserKey {
+                alt: true,
+                ..press("¡", "Digit1")
+            }));
+            assert_eq!(opt_one["handled"], true);
+            assert_eq!(committed_text(&opt_one).as_deref(), Some("！"));
+
+            let opt_comma = parsed(session.key_down(&BrowserKey {
+                alt: true,
+                ..press("≤", "Comma")
+            }));
+            assert_eq!(opt_comma["handled"], true);
+            assert_eq!(committed_text(&opt_comma).as_deref(), Some("，"));
+
+            let ctrl_comma = parsed(session.key_down(&BrowserKey {
+                ctrl: true,
+                ..press(",", "Comma")
+            }));
+            assert_eq!(ctrl_comma["handled"], false);
+            assert_eq!(committed_text(&ctrl_comma), None);
+        }
+
+        // TL mode: Ctrl+1 stays the host's.
+        {
+            let mut session = session();
+            let reply = parsed(session.key_down(&BrowserKey {
+                ctrl: true,
+                ..press("1", "Digit1")
+            }));
+            assert_eq!(reply["handled"], false);
+            assert_eq!(committed_text(&reply), None);
+        }
+    }
+
+    #[test]
+    fn a_recorded_composing_chord_is_not_rewritten_into_the_tps_mark() {
+        use taigi_desktop_core::keys::{
+            ChordField, ComposingAction, ComposingKeyChord, KeyModifiers,
+        };
+        let record = |platform: DesktopPlatform, key: &str| {
+            let stored = ComposingKeyChord {
+                key: key.into(),
+                modifiers: KeyModifiers::CONTROL,
+            }
+            .raw_value(platform);
+            let field = ComposingAction::CommitLiteral.settings_key_name(ChordField::First);
+            json!({"values": {"inputMode": "tps", field: stored}}).to_string()
+        };
+
+        {
+            // Off a Mac, Ctrl+1 recorded: with nothing composing the binding has
+            // nothing to do, and the press stays the host's instead of typing `！`.
+            let session = session();
+            session
+                .set_settings(&record(DesktopPlatform::Linux, "1"))
+                .unwrap();
+            let mut session = session;
+            let reply = parsed(session.key_down(&BrowserKey {
+                ctrl: true,
+                ..press("1", "Digit1")
+            }));
+            assert_eq!(reply["handled"], false);
+        }
+        {
+            // On a Mac, ⌃, recorded is not handed to the browser as ⌥,: the core
+            // reads it as the user's chord (here, idle, its own TPS mark).
+            let session = session_for(DesktopPlatform::MacOS, Arc::default());
+            session
+                .set_settings(&record(DesktopPlatform::MacOS, ","))
+                .unwrap();
+            let mut session = session;
+            let reply = parsed(session.key_down(&BrowserKey {
+                ctrl: true,
+                ..press(",", "Comma")
+            }));
+            assert_eq!(reply["handled"], true);
         }
     }
 }

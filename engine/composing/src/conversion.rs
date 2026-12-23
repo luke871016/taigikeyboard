@@ -86,6 +86,7 @@ pub struct ConvertedSegment {
     /// The word's canonical TL, the other half of its `(Hanji, canonical-TL)`
     /// identity; empty for a word the dictionary has none for.
     pub canonical_tl: String,
+    /// Number of TL syllables in this converted word (`0` for raw glyph stretches).
     pub syllable_count: u8,
 }
 
@@ -398,6 +399,7 @@ pub(crate) fn convert(
                 now_ms: 0,
                 custom: &user_rows.custom,
                 learned: &learned,
+                abbreviated_learned: &[],
                 prefix_index,
                 dict,
                 mode: InputMode::Tps,

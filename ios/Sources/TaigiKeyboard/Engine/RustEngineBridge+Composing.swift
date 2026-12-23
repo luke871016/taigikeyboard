@@ -19,7 +19,7 @@ public extension RustEngineBridge {
     /// Consumed by `ComposingManager` and its delegate.
     struct ComposingTransition: Equatable {
         public enum Effect: Equatable {
-            case updatePreedit(String)
+            case updatePreedit(String, caret: Int? = nil)
             case clearPreeditWithoutCommit
             case commitTextReplacingPreedit(String)
             case clearCandidates
@@ -221,11 +221,23 @@ public extension RustEngineBridge {
     }
 
     /// What a prediction tap writes into the document, as the engine resolved
-    /// it. `earnsAutoSpace` is the engine's §23 verdict; the live spacing gate
-    /// is the caller's.
+    /// it. `earnsAutoSpace` is the engine's §23 verdict; `swallowsPrecedingAutoSpace`
+    /// is true when the resolved text starts with ASCII `-`; the live spacing
+    /// gate is the caller's.
     struct PredictionCommit: Equatable {
         public let text: String
         public let earnsAutoSpace: Bool
+        public let swallowsPrecedingAutoSpace: Bool
+
+        public init(
+            text: String,
+            earnsAutoSpace: Bool,
+            swallowsPrecedingAutoSpace: Bool = false,
+        ) {
+            self.text = text
+            self.earnsAutoSpace = earnsAutoSpace
+            self.swallowsPrecedingAutoSpace = swallowsPrecedingAutoSpace
+        }
     }
 
     /// Read-query result for `composingFetchAtPos`. The `candidates` tri-state
@@ -352,6 +364,22 @@ public extension RustEngineBridge {
             op: "composingTpsCycle",
             generation: generation,
             nextWordContext: nextWordContext,
+            config: continuousAppConfig(settings),
+        )
+    }
+
+    internal static func composingMoveCaret(
+        _ direction: Taigi_Engine_CaretDirection,
+        settings: EngineSettings,
+        generation: UInt64,
+    ) -> ComposingTransition {
+        var move = Taigi_Engine_MoveCaret()
+        move.direction = direction
+        return composingDispatch(
+            method: .moveCaret(move),
+            op: "composingMoveCaret",
+            generation: generation,
+            nextWordContext: nil,
             config: continuousAppConfig(settings),
         )
     }
@@ -507,10 +535,14 @@ public extension RustEngineBridge {
             op: "composingCommitPrediction",
             generation: generation,
             config: continuousAppConfig(settings),
-        ), case let .finalized(earnsAutoSpace, _) = ContinuousCommitOutcome(payload.commit) else {
+        ), case let .finalized(earnsAutoSpace, swallowsPrecedingAutoSpace) = ContinuousCommitOutcome(payload.commit) else {
             return nil
         }
-        return PredictionCommit(text: payload.commit.documentText, earnsAutoSpace: earnsAutoSpace)
+        return PredictionCommit(
+            text: payload.commit.documentText,
+            earnsAutoSpace: earnsAutoSpace,
+            swallowsPrecedingAutoSpace: swallowsPrecedingAutoSpace,
+        )
     }
 
     // MARK: - Private dispatch (composing envelope)
@@ -677,7 +709,7 @@ public extension RustEngineBridge {
         let effects: [ComposingTransition.Effect] = proto.effect.compactMap { eff -> ComposingTransition.Effect? in
             guard let kind = eff.kind else { return nil }
             switch kind {
-            case let .updatePreedit(m): return .updatePreedit(m.display)
+            case let .updatePreedit(m): return .updatePreedit(m.display, caret: Int(m.caretUtf16) == m.display.utf16.count ? nil : Int(m.caretUtf16))
             case .clearPreeditWithoutCommit_p: return .clearPreeditWithoutCommit
             case let .commitTextReplacingPreedit(m): return .commitTextReplacingPreedit(m.text)
             case .clearCandidates_p: return .clearCandidates

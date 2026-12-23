@@ -20,13 +20,13 @@ use thiserror::Error;
 ///
 /// `caret` is the editing position inside the pending `raw`: a UTF-8 byte
 /// offset on a char boundary, `0..=raw.len()`. Every mutator edits there;
-/// only `Intent::MoveCaret` (desktop) moves it away from `raw.len()`, so on
-/// mobile it is always the end. Under a conversion it is never inside a
+/// only `Intent::MoveCaret` (desktop navigation or mobile flick input)
+/// moves it away from `raw.len()`. Under a conversion it is never inside a
 /// converted word. It lives beside `raw` rather than on
 /// `EngineState` so replacing the phase can never leave a stale offset.
 ///
 /// `conversion` is the Hanji conversion of the pending `raw`
-/// ([`crate::conversion`]), kept beside it for the same reason. Only a
+/// (`crate::conversion`), kept beside it for the same reason. Only a
 /// mutation whose `AppConfig` asks for one (`hanji_conversion`) on a TPS
 /// buffer stores it, so every TL / POJ and mobile composition carries `None`.
 /// A request that does not ask for it is shown the glyphs even while the
@@ -43,11 +43,17 @@ use thiserror::Error;
 /// whole region and drops all `nailed` (nothing was written).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Phase {
+    /// No active composition.
     Idle,
+    /// Active multi-segment continuous composition.
     Continuous {
+        /// Pending tail input not yet nailed into a segment.
         raw: String,
+        /// UTF-8 byte offset of the editing caret inside `raw` (`0..=raw.len()`).
         caret: usize,
+        /// Segments already committed into the marked composition region.
         nailed: Vec<NailedSegment>,
+        /// Optional Hanji conversion over `raw` for TPS desktop preedit display.
         conversion: Option<Conversion>,
     },
 }
@@ -56,9 +62,13 @@ pub enum Phase {
 /// start / end of the pending tail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaretDirection {
+    /// Move the caret one position to the left.
     Left,
+    /// Move the caret one position to the right.
     Right,
+    /// Jump to the start of the pending tail (`0`).
     Start,
+    /// Jump to the end of the pending tail (`raw.len()`).
     End,
 }
 
@@ -83,8 +93,11 @@ pub enum CommitScript {
 /// Hanji when the pick carried one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Usage {
+    /// Canonical display text used as the frequency identity key.
     pub display_text: String,
+    /// Canonical TL reading of the picked candidate.
     pub canonical_tl: String,
+    /// Optional Hanji text when the pick carried Hanji.
     pub hanji: Option<String>,
     /// The pick was a whole-buffer abbreviation row (`si` → 所以), counted
     /// apart from the word's reading picks ([`ListedAbbreviations`]).
@@ -93,7 +106,7 @@ pub struct Usage {
 
 /// What a `FetchAtPos` list was built from: the pending tail, the segments
 /// nailed before it and where the list starts
-/// ([`crate::conversion::word_list_start`]). Not the whole [`Phase`]: the
+/// (`crate::conversion::word_list_start`). Not the whole [`Phase`]: the
 /// caret moves without a refetch (desktop `MoveCaret` keeps the list on
 /// screen), and it only changes what is listed through `word_list_start`
 /// — never outside a conversion, at every word boundary under one.
@@ -241,11 +254,11 @@ impl Phase {
     /// when both meeting edges are romanization (or `output_both_scripts`
     /// annotates every pick in brackets); Hanji, Bopomofo, and Hanji↔roman
     /// script transitions join with no separator. See
-    /// [`has_word_space_boundary`] / [`nailed_prefix`]. This is the exact
+    /// [`has_word_space_boundary_with_han_lo`] / [`nailed_prefix`]. This is the exact
     /// string a hard finalize (Enter / final-commit) writes to the
     /// document, so the separator policy applies identically there.
     ///
-    /// [`has_word_space_boundary`]: crate::nailed::has_word_space_boundary
+    /// [`has_word_space_boundary_with_han_lo`]: crate::nailed::has_word_space_boundary_with_han_lo
     /// [`nailed_prefix`]: crate::nailed::nailed_prefix
     ///
     /// Public only for `tests/raw_input_pending_tail.rs`.
@@ -261,12 +274,18 @@ impl Phase {
 /// Engine state — the platform no longer shadows this.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineState {
+    /// Current composition phase (`Idle` or `Continuous`).
     pub phase: Phase,
+    /// Two-slot auto-space provenance FSM state (D9).
+    pub(crate) auto_space: crate::auto_space::AutoSpaceState,
 }
 
 impl Default for EngineState {
     fn default() -> Self {
-        Self { phase: Phase::Idle }
+        Self {
+            phase: Phase::Idle,
+            auto_space: crate::auto_space::AutoSpaceState::default(),
+        }
     }
 }
 
@@ -289,6 +308,11 @@ pub struct UserRows {
     /// The learned phrases (§50) matching the buffer, most-learned first —
     /// the order decides which of two separator forms of one reading wins.
     pub learned: Vec<lexicon::LearnedEntry>,
+    /// The learned phrases (§50) whose abbreviation face (§46) is the whole
+    /// buffer (`kkhl` → 記起來 `kì--khí-lâi`) and that `learned` does not
+    /// already hold, most-learned first: the abbreviation block's only
+    /// (Step 4c), never a reading's row or a walker edge.
+    pub abbreviated_learned: Vec<lexicon::LearnedEntry>,
     /// The custom-dictionary entries filed under an edge of the buffer's
     /// sentence walk that `custom` does not already hold (`m̄知影` inside
     /// `guamtsaiiann`): the walker's edge pick only, never a listed row — a
@@ -306,6 +330,7 @@ pub struct UserRows {
 /// create a learned phrase or increment frequency on an existing entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LearnedComposition {
+    /// Assembled `(hanji, canonical_tl)` phrase eligible for learning.
     pub entry: lexicon::LearnedEntry,
     /// The composition holds a word picked in romanization (Hàn-Lô lām,
     /// `我` + `tsia̍h`): when learned as a new phrase, count it once as
@@ -322,7 +347,9 @@ pub struct LearnedComposition {
 /// composition, the assembled composition (§50).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ComposingLearning {
+    /// Multi-segment composition emitted when a composition finalizes.
     pub composition: Option<LearnedComposition>,
+    /// Individual segment pick emitted for user-frequency counting.
     pub usage: Option<Usage>,
 }
 
@@ -332,7 +359,9 @@ pub struct ComposingLearning {
 /// `user_data::learning`); neither crosses the FFI.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Applied {
+    /// Composing response encoded back to the platform.
     pub response: ComposingResponse,
+    /// Learning side-effects extracted for the user-data stores.
     pub learning: ComposingLearning,
 }
 
@@ -349,12 +378,19 @@ impl From<ComposingResponse> for Applied {
 /// same fetched candidate as an ordinary `CommitContinuous` pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ContinuousPick {
+    /// Canonical display text of the candidate (`hanji` or romanization).
     pub canonical_text: String,
+    /// Canonical TL reading used for NextWord association learning.
     pub association_tl: String,
+    /// Optional Hanji text carried by the candidate.
     pub hanji: Option<String>,
+    /// Number of bytes consumed from the pending raw tail.
     pub consumed_bytes: usize,
+    /// Number of syllables represented by the picked candidate.
     pub syllable_count: u8,
+    /// Target script selected for committing this pick (`None` ignores commit).
     pub script: Option<CommitScript>,
+    /// Display romanization of the candidate.
     pub roman: String,
 }
 
@@ -362,28 +398,40 @@ pub struct ContinuousPick {
 /// `protos::engine::ComposingRequest::method` inside `requests::handle`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Intent {
+    /// Begin a new continuous composition with initial raw `text`.
     Start {
+        /// Initial raw text to place in the composition buffer.
         text: String,
     },
+    /// Insert keystroke `ch` at the caret in the active composition.
     Append {
+        /// Raw text chunk (character or key string) to insert.
         ch: String,
     },
+    /// Append a syllable hyphen `-` at the caret.
     AppendHyphen,
+    /// Delete one character or unnail/delete backward from the caret.
     DeleteBackward,
+    /// Commit the raw typed composition as-is and return to `Idle`.
     CommitRaw,
+    /// Commit the current preedit, then insert literal external `text`.
     CommitPreeditThenInsertExternal {
+        /// Literal external text (such as punctuation or space) to insert after the preedit.
         text: String,
     },
     /// Accept a highlighted candidate (when present), finish the composition
     /// as shown and append the literal with its auto space in one write.
     ConfirmCompositionThenInsert {
+        /// Optional highlighted continuous candidate to accept before inserting `text`.
         candidate: Option<ContinuousPick>,
+        /// Literal text to append after confirming the composition.
         text: String,
         /// Spacing for the composition written as shown.
         auto_space_enabled: bool,
         /// Spacing for a pick that finalizes the composition.
         candidate_spacing_enabled: bool,
     },
+    /// Abort the active composition and return to `Idle` without committing.
     Reset,
     /// v3.5.8 Phase 6 — pure read of span-local continuous-input
     /// candidates for the current `Phase::Continuous { raw }` starting
@@ -409,8 +457,11 @@ pub enum Intent {
     /// only the §34 forced prepend, not the natural roman candidates. Full
     /// wire/sentinel contract: the `FetchAtPos` proto comment.
     FetchAtPos {
+        /// Platform wall clock in Unix epoch milliseconds used for recency decay.
         now_ms: i64,
+        /// Suppresses the §34 forced prepend of the preedit-literal roman candidate.
         literal_roman_candidate_disabled: bool,
+        /// User frequency, custom dictionary, and learned-phrase rows for ranking.
         user_rows: UserRows,
         /// The previous word's continuations, user-learned and bundled
         /// (`dispatch::context`), ranked into the candidate order (§56).
@@ -427,17 +478,19 @@ pub enum Intent {
     /// syllable boundaries returned by the syllabifier. The engine resolves
     /// what the pick writes itself (R5, `commit_text::resolve_commit_text`).
     CommitContinuous {
-        // v3.5.8 Phase 9 Bug 1 (Option A): canonical key for freq/NextWord.
-        // Empty → the commit is ignored.
+        /// v3.5.8 Phase 9 Bug 1 (Option A): canonical key for freq/NextWord.
+        /// Empty → the commit is ignored.
         canonical_text: String,
-        // v3.6.1 R2: canonical TL of the committed candidate. Becomes the
-        // NextWord `roman` arg (→ `prev_tl`/`next_tl`); empty → engine
-        // falls back to the raw committed slice (TPS-OOV).
+        /// v3.6.1 R2: canonical TL of the committed candidate. Becomes the
+        /// NextWord `roman` arg (→ `prev_tl`/`next_tl`); empty → engine
+        /// falls back to the raw committed slice (TPS-OOV).
         association_tl: String,
-        // Learned phrases (§50): the picked candidate's hanji, `None` when
-        // the pick carried none (contract on the `CommitContinuous` proto).
+        /// Learned phrases (§50): the picked candidate's hanji, `None` when
+        /// the pick carried none (contract on the `CommitContinuous` proto).
         hanji: Option<String>,
+        /// Bytes consumed from the pending raw tail by this pick.
         consumed_bytes: usize,
+        /// Number of syllables represented by the picked candidate.
         syllable_count: u8,
         /// Which rendering of the pick the document gets; `None` (the wire's
         /// `UNSPECIFIED`, or a script newer than this engine) ignores the
@@ -464,18 +517,21 @@ pub enum Intent {
     /// to the pending tail (`telex::apply_telex_key`). Unknown keys and
     /// edits that change nothing answer with a no-op.
     TelexKey {
+        /// Typed desktop Telex tone key.
         key: String,
     },
     /// One TPS key at the caret — auto-correct, replacement and insertion in
     /// one step, or the Space separator; see the `TpsKey` proto comment.
     TpsKey {
+        /// Typed TPS symbol or separator key.
         key: String,
     },
     /// Mobile ↻ key, one ring per board key; see the `TpsCycle` proto comment.
     TpsCycle {
+        /// Key-ring sequences used to cycle the glyph before the caret.
         rings: Vec<Vec<String>>,
     },
-    /// Desktop caret — step one char inside the pending tail, one word over
+    /// Composing caret — step one char inside the pending tail, one word over
     /// a converted word, or jump to the tail's start / end; see the
     /// `MoveCaret` proto comment for the contract (no refetch, a move the
     /// caret cannot make = no effects unless a conversion is rebuilt, re-open
@@ -483,6 +539,7 @@ pub enum Intent {
     /// `None` is a wire direction the engine does not know (unspecified or
     /// newer than this build) and steps nowhere.
     MoveCaret {
+        /// Caret step or jump direction (`None` is a no-op).
         direction: Option<CaretDirection>,
     },
     /// Desktop, under a Hanji conversion — commit the composition as the
@@ -491,6 +548,15 @@ pub enum Intent {
     /// Desktop, under a Hanji conversion — commit the glyphs of the whole
     /// composition as typed; see the `CommitAsTyped` proto comment.
     CommitAsTyped,
+    /// Ask the engine how an idle key interacts with `idle_arm` and `host_cursor`.
+    ResolveIdleKey(protos::engine::ResolveIdleKey),
+    /// Clear both `idle_arm` and `composing_arm` on caret jump, reset, focus loss, or mode switch.
+    DisarmAutoSpace,
+    /// Notify the engine after an external commit so `idle_arm` updates cleanly.
+    RecordExternalCommit {
+        /// Text written externally to the host document.
+        text: String,
+    },
 }
 
 impl Intent {
@@ -504,8 +570,10 @@ impl Intent {
     }
 }
 
+/// Errors produced while decoding or dispatching a composing request.
 #[derive(Debug, Error)]
 pub enum ComposingError {
+    /// Request arrived without a `method` oneof set.
     #[error("composing request missing method")]
     MissingMethod,
 }
@@ -522,6 +590,7 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// Creates a composing engine in `Phase::Idle`.
     pub fn new() -> Self {
         Self::default()
     }
@@ -542,11 +611,11 @@ impl Engine {
     }
 
     /// What a `FetchAtPos` ranks against (`PendingSnapshot`): the text it
-    /// lists ([`crate::WordListStart::listed`] — part of the pending tail, or
+    /// lists (`crate::WordListStart::listed` — part of the pending tail, or
     /// the last nailed segment's raw text followed by the tail) and the word
     /// that text follows — the converted word ending where it starts, else the
     /// segment nailed before it — when that is a word
-    /// ([`NailedSegment::context_word`]). With no segment before it, the list
+    /// (`NailedSegment::context_word`). With no segment before it, the list
     /// starts the composition and follows the committed context (§56);
     /// anything else before it — glyphs — cuts the context.
     pub fn pending_snapshot(&self, config: &AppConfig) -> PendingSnapshot {
@@ -639,12 +708,25 @@ impl Engine {
         config: &AppConfig,
         frequency: Option<&dyn ConversionFrequency>,
     ) -> Applied {
+        self.apply_ranked_with_cursor(intent, config, frequency, None)
+    }
+
+    /// [`apply_ranked`](Self::apply_ranked), forwarding platform-supplied
+    /// [`protos::engine::HostCursorContext`] to the auto-space provenance FSM.
+    pub fn apply_ranked_with_cursor(
+        &mut self,
+        intent: Intent,
+        config: &AppConfig,
+        frequency: Option<&dyn ConversionFrequency>,
+        host_cursor: Option<&protos::engine::HostCursorContext>,
+    ) -> Applied {
         let mut applied = crate::transition::apply(
             &mut self.state,
             intent,
             config,
             frequency,
             self.listed.as_ref(),
+            host_cursor,
         );
         crate::transition::mark_taught_next_word(&mut applied.response);
         applied

@@ -18,7 +18,6 @@ use protos::engine::{AppConfig, CandidateDisplayMode, CommitOutcome, CommitResol
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 use crate::api::CommitScript;
-use crate::nailed::NailedSegment;
 
 /// One pick's document text, and whether writing it puts romanization in
 /// the document — the verdict the auto-space gate reads (§23).
@@ -26,6 +25,7 @@ use crate::nailed::NailedSegment;
 pub(crate) struct ResolvedCommit {
     pub(crate) text: String,
     pub(crate) wrote_romanization: bool,
+    pub(crate) is_bracketed: bool,
 }
 
 impl ResolvedCommit {
@@ -33,6 +33,15 @@ impl ResolvedCommit {
         Self {
             text: text.into(),
             wrote_romanization: true,
+            is_bracketed: false,
+        }
+    }
+
+    fn bracketed(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            wrote_romanization: true,
+            is_bracketed: true,
         }
     }
 
@@ -42,6 +51,7 @@ impl ResolvedCommit {
         Self {
             text,
             wrote_romanization,
+            is_bracketed: false,
         }
     }
 
@@ -50,6 +60,7 @@ impl ResolvedCommit {
         Self {
             text: text.into(),
             wrote_romanization: false,
+            is_bracketed: false,
         }
     }
 }
@@ -182,11 +193,17 @@ pub(crate) fn resolve_commit_text(
     config: &AppConfig,
 ) -> Option<ResolvedCommit> {
     let scripts = OutputScripts::of(config);
-    let hanji = hanji.filter(|hanji| !hanji.is_empty());
+    let formatted_hanji = hanji.filter(|hanji| !hanji.is_empty()).map(|h| {
+        match config.effective_han_lo_in_word_joiner() {
+            Some(joiner) => phonetics::api::format_han_lo_boundaries(h, None, joiner),
+            None => std::borrow::Cow::Borrowed(h),
+        }
+    });
+    let hanji = formatted_hanji.as_deref();
     match (script, hanji) {
         (CommitScript::Hanji, Some(hanji)) => {
             Some(if scripts.annotate_in_brackets && !roman.is_empty() {
-                ResolvedCommit::romanization(format!("{hanji} ({roman})"))
+                ResolvedCommit::bracketed(format!("{hanji} ({roman})"))
             } else {
                 ResolvedCommit::hanji(hanji)
             })
@@ -229,7 +246,7 @@ fn lead(roman: &str, hanji: Option<&str>, scripts: &OutputScripts) -> ResolvedCo
         } else {
             format!("{bracket_roman} ({hanji})")
         };
-        return ResolvedCommit::romanization(text);
+        return ResolvedCommit::bracketed(text);
     }
     if scripts.hanji_leads {
         ResolvedCommit::hanji(hanji)
@@ -247,43 +264,12 @@ pub(crate) fn should_append_space(text: &str) -> bool {
     !text.is_empty() && !text.ends_with('-')
 }
 
-/// Whether the composition's first raw segment starts with an ASCII hyphen
-/// (`-`, `--`, TPS `=`, or idle `f` expanded via `f_types_hyphen`).
-pub(crate) fn composition_opens_with_hyphen(nailed: &[NailedSegment], raw: &str) -> bool {
-    nailed
-        .iter()
-        .find(|segment| !segment.raw_text.is_empty())
-        .map_or(raw, |segment| segment.raw_text.as_str())
-        .starts_with('-')
-}
-
-/// Whether finalizing a composition with `document_text` should swallow an
-/// auto-inserted space immediately preceding the composition (§23).
-///
-/// Requires `opens_with_hyphen` (if the user deleted a leading `-` before
-/// committing, the composition keeps the preceding space) and non-empty text:
-/// - Literal `-`-prefixed outputs (`--ah`, `-siann`, `--轉-去`, `-`, `--`, or
-///   raw Enter under any Syllable Separator) always swallow.
-/// - Under TPS (`input_mode = "tps"` or a Bopomofo neutral mark `˙`), non-`-`
-///   Bopomofo forms (`˙ㄚㆷ`) keep the space, matching `聽著 (ㄊㄧㆩ ˙ㄉㄧㄛㆷ̇)`.
-/// - Under `SyllableSeparator::Space`, non-`-` rendered romanization (`·ah`,
-///   `siann`) preserves the preceding space (matching §49 `hōo ·guá` / `tâi uân`
-///   and mobile `joinerReplacesAutoSpace`), whereas `Hyphen` and `None` swallow.
-pub(crate) fn should_swallow_preceding_space(
-    opens_with_hyphen: bool,
-    document_text: &str,
-    config: &AppConfig,
-) -> bool {
-    if !opens_with_hyphen || document_text.is_empty() {
-        return false;
-    }
-    if document_text.starts_with('-') {
-        return true;
-    }
-    if config.is_tps_layout() || document_text.starts_with('\u{02d9}') {
-        return false;
-    }
-    config.rendered_syllable_joiner() != Some(" ")
+/// Whether finalizing a commit with `document_text` should swallow an
+/// auto-inserted space immediately preceding it (§23): true iff the
+/// committed document text starts with an ASCII hyphen `'-'` (`-`, `--`,
+/// `-siann`, `--ah`, `--轉-去`, `--tńg-khì`, etc.).
+pub(crate) fn should_swallow_preceding_space(document_text: &str) -> bool {
+    document_text.starts_with('-')
 }
 
 /// The resolution of a commit that finalized the whole composition as the
@@ -292,19 +278,16 @@ pub(crate) fn should_swallow_preceding_space(
 /// the TPS layout drew it.
 pub(crate) fn finalized_composition_resolution(
     text: String,
-    opens_with_hyphen: bool,
     config: &AppConfig,
 ) -> CommitResolution {
-    let mut resolution = commit_resolution(
+    commit_resolution(
         CommitOutcome::Finalized,
         Some(ResolvedCommit {
             text,
             wrote_romanization: !config.is_tps_layout(),
+            is_bracketed: false,
         }),
-    );
-    resolution.swallows_preceding_auto_space =
-        should_swallow_preceding_space(opens_with_hyphen, &resolution.document_text, config);
-    resolution
+    )
 }
 
 /// The wire answer for an R5 commit: `resolved` is what the pick wrote,
@@ -321,9 +304,11 @@ pub(crate) fn commit_resolution(
             ..CommitResolution::default()
         };
     };
-    let earns_auto_space = outcome == CommitOutcome::Finalized
-        && resolved.wrote_romanization
-        && should_append_space(&resolved.text);
+    let is_finalized = outcome == CommitOutcome::Finalized;
+    let earns_auto_space =
+        is_finalized && resolved.wrote_romanization && should_append_space(&resolved.text);
+    let swallows_preceding_auto_space =
+        is_finalized && should_swallow_preceding_space(&resolved.text);
     CommitResolution {
         outcome: outcome as i32,
         document_text: resolved.text,
@@ -332,7 +317,10 @@ pub(crate) fn commit_resolution(
         leaves_trailing_auto_space: false,
         // Set from the effects once the transition is built (`Engine::apply_ranked`).
         taught_next_word: false,
-        swallows_preceding_auto_space: false,
+        swallows_preceding_auto_space,
+        prepends_leading_space: false,
+        appends_trailing_space: false,
+        next_arm: protos::engine::AutoSpaceArmKind::AutoSpaceArmNone as i32,
     }
 }
 
@@ -523,6 +511,7 @@ mod tests {
             Some(ResolvedCommit {
                 text: text.to_owned(),
                 wrote_romanization,
+                is_bracketed: false,
             })
         };
         let finalized = commit_resolution(CommitOutcome::Finalized, pick("tâi-gí", true));
@@ -532,6 +521,21 @@ mod tests {
         assert!(!commit_resolution(CommitOutcome::Nailed, pick("tâi-gí", true)).earns_auto_space);
         assert!(!commit_resolution(CommitOutcome::Finalized, pick("台語", false)).earns_auto_space);
         assert!(!commit_resolution(CommitOutcome::Finalized, pick("tâi-", true)).earns_auto_space);
+        assert!(!finalized.swallows_preceding_auto_space);
+        for text in ["-siann", "--ah", "--轉-去"] {
+            let swallowed = commit_resolution(CommitOutcome::Finalized, pick(text, true));
+            assert!(swallowed.swallows_preceding_auto_space, "{text}");
+            assert!(
+                !commit_resolution(CommitOutcome::Nailed, pick(text, true))
+                    .swallows_preceding_auto_space,
+                "nailed {text}"
+            );
+            assert!(
+                !commit_resolution(CommitOutcome::Ignored, pick(text, true))
+                    .swallows_preceding_auto_space,
+                "ignored {text}"
+            );
+        }
         let ignored = commit_resolution(CommitOutcome::Ignored, pick("tâi-gí", true));
         assert_eq!(
             ignored,
@@ -598,49 +602,12 @@ mod tests {
     }
 
     #[test]
-    fn leading_hyphen_swallow_follows_opening_separator_and_mode() {
-        use protos::engine::SyllableSeparator::{Hyphen, None, Space};
-        let with_sep = |mode: &str, sep| AppConfig {
-            input_mode: mode.into(),
-            syllable_separator: sep as i32,
-            ..Default::default()
-        };
-
-        // Hyphen separator: all leading-hyphen finalized outputs swallow.
-        let tl_hyphen = with_sep("tl", Hyphen);
-        assert!(should_swallow_preceding_space(true, "--ah", &tl_hyphen));
-        assert!(should_swallow_preceding_space(true, "-siann", &tl_hyphen));
-        assert!(should_swallow_preceding_space(true, "--轉-去", &tl_hyphen));
-        assert!(should_swallow_preceding_space(true, "-", &tl_hyphen));
-        assert!(should_swallow_preceding_space(true, "--", &tl_hyphen));
-
-        // None separator: rendered `·ah` and stripped `-siann` (`siann`) swallow.
-        let tl_none = with_sep("tl", None);
-        assert!(should_swallow_preceding_space(true, "·ah", &tl_none));
-        assert!(should_swallow_preceding_space(true, "siann", &tl_none));
-        assert!(should_swallow_preceding_space(true, "--ah", &tl_none));
-
-        // Space separator: `·ah` and `siann` keep the preceding space (§49), while
-        // literal `-`-prefixed forms (`--轉-去`, raw `--ah`, `-`) still swallow.
-        let tl_space = with_sep("tl", Space);
-        assert!(!should_swallow_preceding_space(true, "·ah", &tl_space));
-        assert!(!should_swallow_preceding_space(true, "siann", &tl_space));
-        assert!(should_swallow_preceding_space(true, "--ah", &tl_space));
-        assert!(should_swallow_preceding_space(true, "--轉-去", &tl_space));
-
-        // TPS: literal `-` / `--轉-去` swallows, while Hanji-less Bopomofo (`˙ㄚㆷ`) keeps the space.
-        let tps = with_sep("tps", Hyphen);
-        assert!(should_swallow_preceding_space(true, "--轉-去", &tps));
-        assert!(should_swallow_preceding_space(true, "-", &tps));
-        assert!(!should_swallow_preceding_space(true, "\u{02d9}ㄚㆷ", &tps));
-        assert!(!should_swallow_preceding_space(
-            true,
-            "\u{02d9}ㄚㆷ",
-            &tl_hyphen
-        ));
-
-        // Deleting the leading hyphen or empty text never swallows.
-        assert!(!should_swallow_preceding_space(false, "--ah", &tl_hyphen));
-        assert!(!should_swallow_preceding_space(true, "", &tl_hyphen));
+    fn leading_hyphen_swallow_checks_only_opening_ascii_hyphen() {
+        for text in ["-", "--", "-siann", "--ah", "--轉-去", "--tńg-khì"] {
+            assert!(should_swallow_preceding_space(text), "{text:?}");
+        }
+        for text in ["", "tai", "·ah", "siánn", "\u{02d9}ㄚㆷ", "台語"] {
+            assert!(!should_swallow_preceding_space(text), "{text:?}");
+        }
     }
 }

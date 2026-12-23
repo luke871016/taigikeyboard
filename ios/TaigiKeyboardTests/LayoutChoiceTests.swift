@@ -15,6 +15,17 @@ final class LayoutChoiceTests: XCTestCase {
         settings = SharedSettings(userDefaults: defaults)
     }
 
+    func testGoodTaigiScriptCardsAndReturnToLinearLayout() {
+        XCTAssertEqual(LayoutChoice.shelves.map(\.goodTaigiMode), [nil, .tl, .poj, .tps])
+        for mode in [InputMode.tl, .poj, .tps, .tl] {
+            settings.selectGoodTaigi(mode)
+            XCTAssertEqual(settings.inputMode, mode)
+            XCTAssertTrue(defaults.bool(forKey: "goodTaigi"))
+        }
+        settings.keyboardLayoutType = .qwerty
+        XCTAssertFalse(defaults.bool(forKey: "goodTaigi"))
+    }
+
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
@@ -27,7 +38,7 @@ final class LayoutChoiceTests: XCTestCase {
         let shelves = LayoutChoice.shelves.map { shelf in
             (shelf.titleKey, shelf.choices.map { "\($0.layout.rawValue)/\($0.script.map { "\($0)" } ?? "-")" })
         }
-        XCTAssertEqual(shelves.map(\.0), [.layoutCommonLayoutsSection, .settingsTlMode, .settingsPojMode, .settingsTpsMode])
+        XCTAssertEqual(shelves.map(\.0), [.layoutCommonLayoutsSection, .layoutTlLayoutsSection, .layoutPojLayoutsSection, .layoutTpsLayoutsSection])
         XCTAssertEqual(shelves.map(\.1), [
             ["phahTaigi/-"],
             ["qwerty/tl", "moe1/tl", "moe2/tl"],

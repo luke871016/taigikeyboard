@@ -104,6 +104,60 @@ pub const IS_TPS_AUTO_CORRECT_ENABLED: SettingsKey<bool> = SettingsKey::new(
     "tpsAutoCorrectEnabled",
     ENGINE_DEFAULTS.is_tps_auto_correct_enabled,
 );
+/// Per-rule TPS keystroke auto-correct toggles (`EngineSettings::tps_auto_correct_rules`).
+/// All default ON. macOS keeps Swift twins in `SettingsStore.Keys`.
+const TPS_RULES: super::engine_settings::TpsAutoCorrectRules =
+    ENGINE_DEFAULTS.tps_auto_correct_rules;
+pub const IS_TPS_AC_PALATALIZATION_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectPalatalizationEnabled",
+    TPS_RULES.palatalization,
+);
+pub const IS_TPS_AC_STOP_P_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectStopPEnabled", TPS_RULES.stop_p);
+pub const IS_TPS_AC_STOP_T_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectStopTEnabled", TPS_RULES.stop_t);
+pub const IS_TPS_AC_STOP_K_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectStopKEnabled", TPS_RULES.stop_k);
+pub const IS_TPS_AC_STOP_H_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectStopHEnabled", TPS_RULES.stop_h);
+pub const IS_TPS_AC_NASAL_M_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectNasalMEnabled", TPS_RULES.nasal_m);
+pub const IS_TPS_AC_NASAL_N_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectNasalNEnabled", TPS_RULES.nasal_n);
+pub const IS_TPS_AC_NASAL_NG_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("tpsAutoCorrectNasalNgEnabled", TPS_RULES.nasal_ng);
+pub const IS_TPS_AC_NASAL_SYLLABIC_NG_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectNasalSyllabicNgEnabled",
+    TPS_RULES.nasal_syllabic_ng,
+);
+pub const IS_TPS_AC_SYLLABIC_M_AFTER_INITIAL_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectSyllabicMAfterInitialEnabled",
+    TPS_RULES.syllabic_m_after_initial,
+);
+pub const IS_TPS_AC_SYLLABIC_N_AFTER_INITIAL_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectSyllabicNAfterInitialEnabled",
+    TPS_RULES.syllabic_n_after_initial,
+);
+pub const IS_TPS_AC_SYLLABIC_NG_AFTER_INITIAL_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectSyllabicNgAfterInitialEnabled",
+    TPS_RULES.syllabic_ng_after_initial,
+);
+pub const IS_TPS_AC_SYLLABIC_M_BEFORE_TONE_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectSyllabicMBeforeToneEnabled",
+    TPS_RULES.syllabic_m_before_tone,
+);
+pub const IS_TPS_AC_SYLLABIC_NG_BEFORE_TONE_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectSyllabicNgBeforeToneEnabled",
+    TPS_RULES.syllabic_ng_before_tone,
+);
+pub const IS_TPS_AC_NASALIZED_DIPHTHONG_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectNasalizedDiphthongEnabled",
+    TPS_RULES.nasalized_diphthong,
+);
+pub const IS_TPS_AC_TONE_EIGHT_DOT_ENABLED: SettingsKey<bool> = SettingsKey::new(
+    "tpsAutoCorrectToneEightDotEnabled",
+    TPS_RULES.tone_eight_dot,
+);
 // RETIRED 2026-09-30: `frequencyRecordingEnabled`. No platform has a UI for it
 // and the engine counts every pick now. A hand-edited `false` in an existing
 // `settings.json` is inert; spelling reserved.
@@ -125,6 +179,20 @@ pub const IS_CUSTOM_DICT_ENABLED: SettingsKey<bool> =
 pub const IS_AUTO_SPACE_ENABLED: SettingsKey<bool> = SettingsKey::new("autoSpaceEnabled", false);
 // Pinned at compile time so a silent flip back to ON is loud.
 const _: () = assert!(!IS_AUTO_SPACE_ENABLED.default);
+
+/// Han-Lo Auto-Space (child of `IS_AUTO_SPACE_ENABLED`, roadmap D1/D4):
+/// automatically inserts a space at Hanji–romanization boundaries. Ships OFF;
+/// masked off under TPS or when Romanization Auto-Space is off.
+pub const IS_HAN_LO_AUTO_SPACE_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("hanLoAutoSpaceEnabled", false);
+const _: () = assert!(!IS_HAN_LO_AUTO_SPACE_ENABLED.default);
+
+/// Han-Lo In-Word Hyphen (child of `IS_HAN_LO_AUTO_SPACE_ENABLED`, roadmap
+/// D1/D4/D7): joins in-word Hanji–romanization boundaries using Syllable
+/// Separator. Ships OFF; masked off under TPS or when either parent is off.
+pub const IS_HAN_LO_IN_WORD_HYPHEN_ENABLED: SettingsKey<bool> =
+    SettingsKey::new("hanLoInWordHyphenEnabled", false);
+const _: () = assert!(!IS_HAN_LO_IN_WORD_HYPHEN_ENABLED.default);
 
 // RETIRED 2026-09-05 (USER): `shiftTogglesEnglishEnabled`. The Shift tap now
 // switches Chinese/English unconditionally — the General pane is a 1:1 mirror of the Mac's,
@@ -481,7 +549,7 @@ pub(crate) const CLEARED_COMPOSING_CHORD: &str = "";
 /// Swift twin: `SettingsStore.swift` `resetGeneralSettings`. The input mode
 /// takes the romanization TPS returns to and the TPS key panel with it; the
 /// Telex guide's wish resets beside them.
-pub(crate) const GENERAL_KEYS: [&str; 18] = [
+pub(crate) const GENERAL_KEYS: [&str; 36] = [
     INPUT_MODE.name,
     KEYBOARD_LAYOUT.name,
     LAST_ROMANIZATION_MODE.name,
@@ -492,9 +560,27 @@ pub(crate) const GENERAL_KEYS: [&str; 18] = [
     IS_C_AFFRICATE_ENABLED.name,
     IS_F_HYPHEN_ENABLED.name,
     IS_TPS_AUTO_CORRECT_ENABLED.name,
+    IS_TPS_AC_PALATALIZATION_ENABLED.name,
+    IS_TPS_AC_STOP_P_ENABLED.name,
+    IS_TPS_AC_STOP_T_ENABLED.name,
+    IS_TPS_AC_STOP_K_ENABLED.name,
+    IS_TPS_AC_STOP_H_ENABLED.name,
+    IS_TPS_AC_NASAL_M_ENABLED.name,
+    IS_TPS_AC_NASAL_N_ENABLED.name,
+    IS_TPS_AC_NASAL_NG_ENABLED.name,
+    IS_TPS_AC_NASAL_SYLLABIC_NG_ENABLED.name,
+    IS_TPS_AC_SYLLABIC_M_AFTER_INITIAL_ENABLED.name,
+    IS_TPS_AC_SYLLABIC_N_AFTER_INITIAL_ENABLED.name,
+    IS_TPS_AC_SYLLABIC_NG_AFTER_INITIAL_ENABLED.name,
+    IS_TPS_AC_SYLLABIC_M_BEFORE_TONE_ENABLED.name,
+    IS_TPS_AC_SYLLABIC_NG_BEFORE_TONE_ENABLED.name,
+    IS_TPS_AC_NASALIZED_DIPHTHONG_ENABLED.name,
+    IS_TPS_AC_TONE_EIGHT_DOT_ENABLED.name,
     IS_HANJI_FIRST.name,
     OUTPUT_BOTH_SCRIPTS.name,
     IS_AUTO_SPACE_ENABLED.name,
+    IS_HAN_LO_AUTO_SPACE_ENABLED.name,
+    IS_HAN_LO_IN_WORD_HYPHEN_ENABLED.name,
     IS_CANDIDATE_WINDOW_ENABLED.name,
     IS_LITERAL_ROMAN_CANDIDATE_ENABLED.name,
     SYLLABLE_SEPARATOR.name,

@@ -845,11 +845,11 @@ public  final class AppConfig extends
   private boolean tpsAutoCorrectDisabled_;
   /**
    * <pre>
-   * TPS keystroke auto-correct OFF: skips the consonant and vowel
-   * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-   * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-   * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-   * un-wired sender keeps auto-correct on.
+   * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+   * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+   * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+   * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+   * auto-correct on.
    * </pre>
    *
    * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -861,11 +861,11 @@ public  final class AppConfig extends
   }
   /**
    * <pre>
-   * TPS keystroke auto-correct OFF: skips the consonant and vowel
-   * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-   * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-   * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-   * un-wired sender keeps auto-correct on.
+   * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+   * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+   * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+   * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+   * auto-correct on.
    * </pre>
    *
    * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -877,11 +877,11 @@ public  final class AppConfig extends
   }
   /**
    * <pre>
-   * TPS keystroke auto-correct OFF: skips the consonant and vowel
-   * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-   * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-   * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-   * un-wired sender keeps auto-correct on.
+   * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+   * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+   * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+   * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+   * auto-correct on.
    * </pre>
    *
    * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -889,6 +889,171 @@ public  final class AppConfig extends
   private void clearTpsAutoCorrectDisabled() {
 
     tpsAutoCorrectDisabled_ = false;
+  }
+
+  public static final int TPS_AUTO_CORRECT_RULES_FIELD_NUMBER = 22;
+  private com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules tpsAutoCorrectRules_;
+  /**
+   * <pre>
+   * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+   * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+   * </pre>
+   *
+   * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+   */
+  @java.lang.Override
+  public boolean hasTpsAutoCorrectRules() {
+    return ((bitField0_ & 0x00000004) != 0);
+  }
+  /**
+   * <pre>
+   * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+   * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+   * </pre>
+   *
+   * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+   */
+  @java.lang.Override
+  public com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules getTpsAutoCorrectRules() {
+    return tpsAutoCorrectRules_ == null ? com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules.getDefaultInstance() : tpsAutoCorrectRules_;
+  }
+  /**
+   * <pre>
+   * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+   * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+   * </pre>
+   *
+   * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+   */
+  private void setTpsAutoCorrectRules(com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules value) {
+    java.util.Objects.requireNonNull(value);
+    tpsAutoCorrectRules_ = value;
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+   * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+   * </pre>
+   *
+   * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeTpsAutoCorrectRules(com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules value) {
+    java.util.Objects.requireNonNull(value);
+    if (tpsAutoCorrectRules_ != null &&
+        tpsAutoCorrectRules_ != com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules.getDefaultInstance()) {
+      tpsAutoCorrectRules_ =
+        com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules.newBuilder(tpsAutoCorrectRules_).mergeFrom(value).buildPartial();
+    } else {
+      tpsAutoCorrectRules_ = value;
+    }
+    bitField0_ |= 0x00000004;
+  }
+  /**
+   * <pre>
+   * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+   * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+   * </pre>
+   *
+   * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+   */
+  private void clearTpsAutoCorrectRules() {
+    tpsAutoCorrectRules_ = null;
+    bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int AUTO_SPACE_ENABLED_FIELD_NUMBER = 23;
+  private boolean autoSpaceEnabled_;
+  /**
+   * <pre>
+   * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+   * All three default to false; TPS mode ignores all three.
+   * </pre>
+   *
+   * <code>bool auto_space_enabled = 23;</code>
+   * @return The autoSpaceEnabled.
+   */
+  @java.lang.Override
+  public boolean getAutoSpaceEnabled() {
+    return autoSpaceEnabled_;
+  }
+  /**
+   * <pre>
+   * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+   * All three default to false; TPS mode ignores all three.
+   * </pre>
+   *
+   * <code>bool auto_space_enabled = 23;</code>
+   * @param value The autoSpaceEnabled to set.
+   */
+  private void setAutoSpaceEnabled(boolean value) {
+
+    autoSpaceEnabled_ = value;
+  }
+  /**
+   * <pre>
+   * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+   * All three default to false; TPS mode ignores all three.
+   * </pre>
+   *
+   * <code>bool auto_space_enabled = 23;</code>
+   */
+  private void clearAutoSpaceEnabled() {
+
+    autoSpaceEnabled_ = false;
+  }
+
+  public static final int HAN_LO_AUTO_SPACE_ENABLED_FIELD_NUMBER = 24;
+  private boolean hanLoAutoSpaceEnabled_;
+  /**
+   * <code>bool han_lo_auto_space_enabled = 24;</code>
+   * @return The hanLoAutoSpaceEnabled.
+   */
+  @java.lang.Override
+  public boolean getHanLoAutoSpaceEnabled() {
+    return hanLoAutoSpaceEnabled_;
+  }
+  /**
+   * <code>bool han_lo_auto_space_enabled = 24;</code>
+   * @param value The hanLoAutoSpaceEnabled to set.
+   */
+  private void setHanLoAutoSpaceEnabled(boolean value) {
+
+    hanLoAutoSpaceEnabled_ = value;
+  }
+  /**
+   * <code>bool han_lo_auto_space_enabled = 24;</code>
+   */
+  private void clearHanLoAutoSpaceEnabled() {
+
+    hanLoAutoSpaceEnabled_ = false;
+  }
+
+  public static final int HAN_LO_IN_WORD_HYPHEN_ENABLED_FIELD_NUMBER = 25;
+  private boolean hanLoInWordHyphenEnabled_;
+  /**
+   * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+   * @return The hanLoInWordHyphenEnabled.
+   */
+  @java.lang.Override
+  public boolean getHanLoInWordHyphenEnabled() {
+    return hanLoInWordHyphenEnabled_;
+  }
+  /**
+   * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+   * @param value The hanLoInWordHyphenEnabled to set.
+   */
+  private void setHanLoInWordHyphenEnabled(boolean value) {
+
+    hanLoInWordHyphenEnabled_ = value;
+  }
+  /**
+   * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+   */
+  private void clearHanLoInWordHyphenEnabled() {
+
+    hanLoInWordHyphenEnabled_ = false;
   }
 
   public static com.siansiansu.taigikeyboard.engine.proto.AppConfig parseFrom(
@@ -1860,11 +2025,11 @@ public  final class AppConfig extends
 
     /**
      * <pre>
-     * TPS keystroke auto-correct OFF: skips the consonant and vowel
-     * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-     * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-     * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-     * un-wired sender keeps auto-correct on.
+     * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+     * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+     * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+     * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+     * auto-correct on.
      * </pre>
      *
      * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -1876,11 +2041,11 @@ public  final class AppConfig extends
     }
     /**
      * <pre>
-     * TPS keystroke auto-correct OFF: skips the consonant and vowel
-     * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-     * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-     * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-     * un-wired sender keeps auto-correct on.
+     * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+     * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+     * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+     * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+     * auto-correct on.
      * </pre>
      *
      * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -1894,11 +2059,11 @@ public  final class AppConfig extends
     }
     /**
      * <pre>
-     * TPS keystroke auto-correct OFF: skips the consonant and vowel
-     * substitutions (`tps-auto-correct-rules.md` Rules 1, 2, 2b, 3 in
-     * `engine/phonetics/src/tps_adjust.rs`) while keeping Rule 4 (the combining
-     * tone-8 dot over a stop coda) and the tone-9 digit. Negative, so an
-     * un-wired sender keeps auto-correct on.
+     * TPS keystroke auto-correct OFF: when true, skips ALL 16 TPS auto-correct
+     * rules (`tps-auto-correct-rules.md` Rules 1, 2-1..2-4, 3-1..3-4, 4-1..4-5,
+     * 5, and 6 in `engine/phonetics/src/tps_adjust.rs`), while keeping the
+     * tone-9 digit normalization active. Negative, so an un-wired sender keeps
+     * auto-correct on.
      * </pre>
      *
      * <code>bool tps_auto_correct_disabled = 21;</code>
@@ -1907,6 +2072,182 @@ public  final class AppConfig extends
     public Builder clearTpsAutoCorrectDisabled() {
       copyOnWrite();
       instance.clearTpsAutoCorrectDisabled();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    @java.lang.Override
+    public boolean hasTpsAutoCorrectRules() {
+      return instance.hasTpsAutoCorrectRules();
+    }
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    @java.lang.Override
+    public com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules getTpsAutoCorrectRules() {
+      return instance.getTpsAutoCorrectRules();
+    }
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    public Builder setTpsAutoCorrectRules(com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules value) {
+      copyOnWrite();
+      instance.setTpsAutoCorrectRules(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    public Builder setTpsAutoCorrectRules(
+        com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules.Builder builderForValue) {
+      copyOnWrite();
+      instance.setTpsAutoCorrectRules(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    public Builder mergeTpsAutoCorrectRules(com.siansiansu.taigikeyboard.engine.proto.TpsAutoCorrectRules value) {
+      copyOnWrite();
+      instance.mergeTpsAutoCorrectRules(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Per-rule toggles for the 16 TPS keystroke auto-correct rules. Absent =
+     * all 16 rules enabled (unless `tps_auto_correct_disabled` is true).
+     * </pre>
+     *
+     * <code>.taigi.engine.TpsAutoCorrectRules tps_auto_correct_rules = 22;</code>
+     */
+    public Builder clearTpsAutoCorrectRules() {  copyOnWrite();
+      instance.clearTpsAutoCorrectRules();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+     * All three default to false; TPS mode ignores all three.
+     * </pre>
+     *
+     * <code>bool auto_space_enabled = 23;</code>
+     * @return The autoSpaceEnabled.
+     */
+    @java.lang.Override
+    public boolean getAutoSpaceEnabled() {
+      return instance.getAutoSpaceEnabled();
+    }
+    /**
+     * <pre>
+     * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+     * All three default to false; TPS mode ignores all three.
+     * </pre>
+     *
+     * <code>bool auto_space_enabled = 23;</code>
+     * @param value The autoSpaceEnabled to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAutoSpaceEnabled(boolean value) {
+      copyOnWrite();
+      instance.setAutoSpaceEnabled(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Auto-space and Han-Lo spacing cascade (auto-space-revamp-roadmap.md D1–D5).
+     * All three default to false; TPS mode ignores all three.
+     * </pre>
+     *
+     * <code>bool auto_space_enabled = 23;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAutoSpaceEnabled() {
+      copyOnWrite();
+      instance.clearAutoSpaceEnabled();
+      return this;
+    }
+
+    /**
+     * <code>bool han_lo_auto_space_enabled = 24;</code>
+     * @return The hanLoAutoSpaceEnabled.
+     */
+    @java.lang.Override
+    public boolean getHanLoAutoSpaceEnabled() {
+      return instance.getHanLoAutoSpaceEnabled();
+    }
+    /**
+     * <code>bool han_lo_auto_space_enabled = 24;</code>
+     * @param value The hanLoAutoSpaceEnabled to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHanLoAutoSpaceEnabled(boolean value) {
+      copyOnWrite();
+      instance.setHanLoAutoSpaceEnabled(value);
+      return this;
+    }
+    /**
+     * <code>bool han_lo_auto_space_enabled = 24;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHanLoAutoSpaceEnabled() {
+      copyOnWrite();
+      instance.clearHanLoAutoSpaceEnabled();
+      return this;
+    }
+
+    /**
+     * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+     * @return The hanLoInWordHyphenEnabled.
+     */
+    @java.lang.Override
+    public boolean getHanLoInWordHyphenEnabled() {
+      return instance.getHanLoInWordHyphenEnabled();
+    }
+    /**
+     * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+     * @param value The hanLoInWordHyphenEnabled to set.
+     * @return This builder for chaining.
+     */
+    public Builder setHanLoInWordHyphenEnabled(boolean value) {
+      copyOnWrite();
+      instance.setHanLoInWordHyphenEnabled(value);
+      return this;
+    }
+    /**
+     * <code>bool han_lo_in_word_hyphen_enabled = 25;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearHanLoInWordHyphenEnabled() {
+      copyOnWrite();
+      instance.clearHanLoInWordHyphenEnabled();
       return this;
     }
 
@@ -1944,12 +2285,16 @@ public  final class AppConfig extends
             "khinsiannInHanji_",
             "hanLoMixed_",
             "tpsAutoCorrectDisabled_",
+            "tpsAutoCorrectRules_",
+            "autoSpaceEnabled_",
+            "hanLoAutoSpaceEnabled_",
+            "hanLoInWordHyphenEnabled_",
           };
           java.lang.String info =
-              "\u0000\u0011\u0000\u0001\u0002\u0015\u0011\u0000\u0000\u0000\u0002\u0208\u0003\u0007" +
+              "\u0000\u0015\u0000\u0001\u0002\u0019\u0015\u0000\u0000\u0000\u0002\u0208\u0003\u0007" +
               "\u0004\u0007\u0005\u0007\b\u0007\t\f\u000b\u0007\f\u0007\r\u1009\u0000\u000e\f\u000f" +
               "\u1009\u0001\u0010\u0007\u0011\u0007\u0012\u0007\u0013\u0007\u0014\u0007\u0015\u0007" +
-              "";
+              "\u0016\u1009\u0002\u0017\u0007\u0018\u0007\u0019\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

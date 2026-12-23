@@ -55,6 +55,7 @@ pub enum ListContext {
     Cut,
 }
 
+/// Synchronized handle wrapping `Mutex<Engine>` and the last seen envelope generation; use [`EngineHandle::instance`] for the process-wide singleton.
 pub struct EngineHandle {
     composing: Mutex<Engine>,
     // Only compared and stored; atomic so a stale read-only request can be
@@ -63,6 +64,7 @@ pub struct EngineHandle {
 }
 
 impl EngineHandle {
+    /// Creates a fresh handle initialized at generation `0`.
     pub fn new() -> Self {
         Self {
             composing: Mutex::new(Engine::new()),
@@ -125,7 +127,7 @@ impl EngineHandle {
             engine.reset();
             self.last_generation.store(generation, Ordering::Release);
         }
-        Ok(engine.apply_ranked(intent, config, frequency))
+        Ok(engine.apply_ranked_with_cursor(intent, config, frequency, req.host_cursor.as_ref()))
     }
 
     /// Answers a read-only intent (`Intent::is_read_only`) — a `FetchAtPos`

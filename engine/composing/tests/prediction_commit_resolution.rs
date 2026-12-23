@@ -60,6 +60,16 @@ fn written(text: &str, roman: bool, space: bool) -> CommitResolution {
     }
 }
 
+/// A bracketed prediction commit appends a trailing space and arms
+/// `AutoSpaceArmBracketSpace` under D11 even when `auto_space_enabled` is off.
+fn written_bracketed(text: &str) -> CommitResolution {
+    CommitResolution {
+        appends_trailing_space: true,
+        next_arm: protos::engine::AutoSpaceArmKind::AutoSpaceArmBracketSpace as i32,
+        ..written(text, true, true)
+    }
+}
+
 #[test]
 fn a_prediction_tap_writes_what_the_phones_wrote() {
     use CandidateDisplayMode::{Combined, RomanOnly, SideBySide};
@@ -72,8 +82,8 @@ fn a_prediction_tap_writes_what_the_phones_wrote() {
         (Lead, false, false, SideBySide, TL, written(TL, true, true)),
         (Lead, true, false, SideBySide, TL, written(HANJI, false, false)),
         // Annotate in Brackets writes the pair either way round (§23).
-        (Lead, true, true, SideBySide, TL, written("台語 (tâi-gí)", true, true)),
-        (Lead, false, true, SideBySide, TL, written("tâi-gí (台語)", true, true)),
+        (Lead, true, true, SideBySide, TL, written_bracketed("台語 (tâi-gí)")),
+        (Lead, false, true, SideBySide, TL, written_bracketed("tâi-gí (台語)")),
         // Was `台語 ()` + a space on both phones (the bracket arm only checked
         // the Hanji); the engine writes no empty brackets.
         (Lead, true, true, SideBySide, "", written(HANJI, false, false)),
@@ -87,9 +97,9 @@ fn a_prediction_tap_writes_what_the_phones_wrote() {
         (Lead, false, false, SideBySide, "tâi-", written("tâi-", true, false)),
         // trace: markedCellCommit / resolveMarkedCellCommit — §42 split cells.
         (Hanji, true, false, Combined, TL, written(HANJI, false, false)),
-        (Hanji, true, true, Combined, TL, written("台語 (tâi-gí)", true, true)),
+        (Hanji, true, true, Combined, TL, written_bracketed("台語 (tâi-gí)")),
         (Hanji, true, true, Combined, "", written(HANJI, false, false)),
-        (Roman, true, true, Combined, TL, written(TL, true, true)),
+        (Roman, true, true, Combined, TL, written_bracketed(TL)),
         // A split cell whose own script is missing commits the lead, as the
         // phones' `defectiveMarkers_failOpenToTheUnmarkedPath` does.
         (Roman, true, false, Combined, "", written(HANJI, false, false)),
@@ -284,4 +294,40 @@ fn a_prediction_tap_on_a_new_generation_resets_the_composition_first() {
         .expect("composing request");
     assert_eq!(applied.response.commit, Some(written(TL, true, true)));
     assert!(!applied.response.is_composing);
+}
+
+// INVARIANT_AUTO_SPACE_SWALLOW_LEADING_HYPHEN (behavioral-invariants.md §23)
+#[test]
+fn a_prediction_tap_swallows_preceding_space_iff_document_text_starts_with_hyphen() {
+    use CandidateDisplayMode::SideBySide;
+    use CommitScript::Lead;
+
+    let roman_led = config(false, false, SideBySide);
+    let hanji_led = config(true, false, SideBySide);
+    let tps = AppConfig {
+        input_mode: "tps".into(),
+        ..config(false, false, SideBySide)
+    };
+
+    for (roman, hanji, canonical_text, cfg, expected_text, expected_swallow) in [
+        ("--ah", "", "--ah", &roman_led, "--ah", true),
+        ("-siann", "", "-siann", &roman_led, "-siann", true),
+        ("--tńg-khì", "--轉-去", "轉去", &hanji_led, "--轉-去", true),
+        (TL, HANJI, HANJI, &roman_led, TL, false),
+        (TL, HANJI, HANJI, &hanji_led, HANJI, false),
+        ("·ah", "", "·ah", &roman_led, "·ah", false),
+        ("--ah", "", "--ah", &tps, "\u{02d9}ㄚㆷ", false),
+    ] {
+        let applied = send(
+            &EngineHandle::new(),
+            tap_shown(Lead, roman, hanji, canonical_text),
+            cfg,
+        );
+        let commit = applied.response.commit.expect("prediction commit");
+        assert_eq!(commit.document_text, expected_text, "{roman:?} {hanji:?}");
+        assert_eq!(
+            commit.swallows_preceding_auto_space, expected_swallow,
+            "{roman:?} {hanji:?}"
+        );
+    }
 }

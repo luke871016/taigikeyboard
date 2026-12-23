@@ -16,6 +16,7 @@ use ranking::{
 /// One ordered piece of the typed buffer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BufferPiece {
+    /// Slice of the typed buffer belonging to this piece.
     pub text: String,
     /// A stretch the cut did not take (an unfinished onset, a trailing hyphen).
     pub gap: bool,
@@ -26,13 +27,16 @@ pub struct BufferPiece {
 pub struct WordPiece {
     /// The letters the user typed for this word.
     pub text: String,
+    /// Chosen Hanji for this word (`None` for gap or reading-only stretches).
     pub hanji: Option<String>,
+    /// Display romanization for this word (empty for uncovered gaps).
     pub roman: String,
     /// `dictionary`, `custom`, `reading` or `gap`.
     pub kind: &'static str,
     /// A word the user saved or learned sits on this stretch, so the walk
     /// prices it as one word.
     pub user_row: bool,
+    /// Recorded user selection count (`0` when never picked).
     pub picks: i32,
     /// Decayed selection weight, `0.0` when this word was never picked.
     pub weight: f64,
@@ -41,11 +45,15 @@ pub struct WordPiece {
 /// One candidate row and the reason it sits where it does.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CandidatePiece {
+    /// Candidate Hanji text (`None` for romanization-only candidates).
     pub hanji: Option<String>,
+    /// Candidate display romanization.
     pub roman: String,
     /// Typed text before / inside / after the span this row would commit.
     pub before: String,
+    /// Typed slice covered by this candidate.
     pub head: String,
+    /// Remaining typed text after the covered span.
     pub rest: String,
     /// `sentence`, `literal` or `word`.
     pub role: &'static str,
@@ -60,22 +68,30 @@ pub struct CandidatePiece {
     pub preference: &'static str,
     /// `full`, `prefix` or `abbreviation`.
     pub coverage: &'static str,
+    /// [`RawCandidate::space_tone_rank`] as the sort key reads it: `0` for a
+    /// word covering only the front of the input.
+    pub space_tone: u8,
     /// `learned`, `bundled` or `none` — whether it continues the previous word.
     pub context: &'static str,
+    /// Recorded user selection count (`0` when never picked).
     pub picks: i32,
     /// Syllables in this row's reading. The front slot can be taken only by a
     /// prefix of at least two.
     pub syllables: u8,
+    /// Decayed user-selection weight (`0.0` when never picked).
     pub weight: f64,
     /// `0` when the word was never picked.
     pub last_used_ms: i64,
     /// `whole` when the span reaches the end of the buffer the list orders,
     /// otherwise `front`. The same test as [`ranking::CandidateSortKey`]'s tier.
     pub tier: &'static str,
+    /// Continuous-ranking score (`0.0` if non-finite).
     pub score: f32,
+    /// Raw dictionary frequency.
     pub frequency: u32,
     /// `None` when the corpus does not price this row.
     pub walker_cost: Option<u16>,
+    /// Byte length of the typed span covered by this candidate.
     pub coverage_bytes: u32,
     /// [`ranking::source_tier_rank`].
     pub source_rank: u8,
@@ -133,8 +149,11 @@ pub struct Mechanism {
     pub raw: String,
     /// `walker`, `syllables` or `none`.
     pub cut_by: &'static str,
+    /// Ordered syllable pieces segmented from `raw`.
     pub syllables: Vec<BufferPiece>,
+    /// Ordered word pieces along the sentence cut.
     pub words: Vec<WordPiece>,
+    /// Ordered candidate rows with ranking explanations.
     pub candidates: Vec<CandidatePiece>,
 }
 
@@ -169,6 +188,8 @@ pub fn mechanism(
             config.khinsiann_in_hanji,
             listed.prev_in_neutral,
             listed.at_buffer_start,
+            config.effective_han_lo_auto_space(),
+            config.effective_han_lo_in_word_joiner(),
         )
     };
     if listed.shift > 0 {
@@ -215,7 +236,11 @@ fn explain_mechanism(
         // The row as listed: Step 5 renders the Syllable Separator (§49) on
         // its romanized words and recases its nasal markers (§53).
         let joined = match config.rendered_syllable_joiner() {
-            Some(joiner) => phonetics::api::syllable_joiner_in_hanji(hanji, joiner),
+            Some(joiner) => phonetics::api::syllable_joiner_in_hanji_with_han_lo_space(
+                hanji,
+                joiner,
+                config.effective_han_lo_auto_space(),
+            ),
             None => std::borrow::Cow::Borrowed(hanji),
         };
         phonetics::case_transform::apply_nasal_marker_case(
@@ -226,7 +251,7 @@ fn explain_mechanism(
     });
     // One word is still the walker's path, but it is ranked with the rest
     // (`continuous::assemble` Step 4), so it is an ordinary row: tagging it
-    // `sentence` would pull it back out of the twelve stages. A path of
+    // `sentence` would pull it back out of the thirteen stages. A path of
     // several words stays a sentence, and so does a one-word path the Step 4d
     // post-pass moved ahead of one-syllable prefix picks — no sort field
     // placed it, so it reads `path_over_prefix_pick` and the picks it passed
@@ -315,6 +340,11 @@ fn explain_mechanism(
                     COVERAGE_KIND_PARTIAL_PREFIX => "prefix",
                     COVERAGE_KIND_ABBREV => "abbreviation",
                     _ => "full",
+                },
+                space_tone: if end == raw_len {
+                    candidate.space_tone_rank
+                } else {
+                    0
                 },
                 context: match candidate.context_rank {
                     CONTEXT_RANK_USER => "learned",

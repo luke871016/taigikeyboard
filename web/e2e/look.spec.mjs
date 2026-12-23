@@ -112,6 +112,20 @@ test("the drawer's values stay readable at a large text size", async ({
       )
       .toEqual([]);
   }
+  // Only a select stacks: a switch or a key stays beside its label.
+  const stacked = await page.evaluate(() =>
+    [...document.querySelectorAll(".setting:not([hidden], :has(> select))")]
+      .filter((row) => {
+        const label = /** @type {Element} */ (row.firstElementChild);
+        const control = /** @type {Element} */ (row.lastElementChild);
+        return (
+          control.getBoundingClientRect().top >=
+          label.getBoundingClientRect().bottom
+        );
+      })
+      .map((row) => row.textContent?.trim()),
+  );
+  expect(stacked).toEqual([]);
 });
 
 test("every section starts folded and unfolds on a click", async ({ page }) => {
@@ -318,7 +332,7 @@ test("/ moves into the editor from anywhere but a text field", async ({
   await page.keyboard.press("/");
   await expect(editor).toBeFocused();
   await expectText(editor, "");
-  await page.getByLabel("Auto-Space").focus();
+  await page.getByLabel("Romanization Auto-Space").focus();
   await page.keyboard.press("/");
   await expect(editor).toBeFocused();
   await inputMode(page).focus();
@@ -601,23 +615,47 @@ test("TPS auto-correct toggle greys outside TPS and keeps value", async ({
 }) => {
   await open(page);
   const tpsAutoCorrect = page.locator('input[name="tpsAutoCorrectEnabled"]');
+  const tpsRule = page.locator(
+    'input[name="tpsAutoCorrectPalatalizationEnabled"]',
+  );
+  const tpsHeading = page.locator(
+    '[data-i18n="settings.tpsAutoCorrectSectionPalatalization"]',
+  );
   await expect(tpsAutoCorrect).toBeDisabled();
   await expect(tpsAutoCorrect).toBeChecked();
+  await expect(tpsHeading).toBeHidden();
+  await expect(tpsRule).toBeHidden();
 
   await inputMode(page).selectOption("tps");
   await expect(tpsAutoCorrect).toBeEnabled();
   await expect(tpsAutoCorrect).toBeChecked();
+  await expect(tpsHeading).toBeVisible();
+  await expect(tpsRule).toBeVisible();
+  await expect(tpsRule).toBeEnabled();
+  await expect(tpsRule).toBeChecked();
+
+  await tpsRule.uncheck();
+  await expect(tpsRule).not.toBeChecked();
 
   await tpsAutoCorrect.uncheck();
   await expect(tpsAutoCorrect).not.toBeChecked();
+  await expect(tpsHeading).toBeHidden();
+  await expect(tpsRule).toBeHidden();
 
   await inputMode(page).selectOption("tl");
   await expect(tpsAutoCorrect).toBeDisabled();
   await expect(tpsAutoCorrect).not.toBeChecked();
+  await expect(tpsRule).toBeHidden();
 
   await inputMode(page).selectOption("tps");
   await expect(tpsAutoCorrect).toBeEnabled();
   await expect(tpsAutoCorrect).not.toBeChecked();
+  await expect(tpsRule).toBeHidden();
+
+  await tpsAutoCorrect.check();
+  await expect(tpsHeading).toBeVisible();
+  await expect(tpsRule).toBeVisible();
+  await expect(tpsRule).not.toBeChecked();
 });
 
 test("a dictionary row keeps its default and its value", async ({ page }) => {

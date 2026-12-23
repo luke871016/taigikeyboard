@@ -5,9 +5,10 @@
 //! them next to their primary consumer keeps `tables.rs` focused on
 //! cross-module shared data (TL / tone diacritics).
 
+use crate::tables::{TL_FINALS, TL_INITIALS};
 use once_cell::sync::Lazy;
 use regex::Regex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 // Lookup tables — ported 1:1 from `taigi-converter/src/zhuyin.js`. Order is
 // significant: longer keys appear first so `tsh` matches before `t`.
@@ -177,7 +178,7 @@ pub(crate) fn is_zhuyin(text: &str) -> bool {
 
 /// True when `ch` lies in the Bopomofo (U+3100–U+312F) or Bopomofo
 /// Extended (U+31A0–U+31BF) block — the same range `ZHUYIN_RE` scans.
-/// Single-`char` companion to [`is_zhuyin`] for callers that walk a
+/// Single-`char` companion to `is_zhuyin` for callers that walk a
 /// stream char-by-char (the composing TPS syllabifier) and must not
 /// allocate a `&str` per code point.
 pub fn is_tps_char(ch: char) -> bool {
@@ -211,7 +212,7 @@ pub fn is_tps_tone_mark(ch: char) -> bool {
 }
 
 /// The numeric tone a standalone TPS tone mark writes (`ˋ` → `'2'`, `˙` /
-/// `U+0307` → `'8'`), read back from [`ZHUYIN_TONES`]; `None` for any other
+/// `U+0307` → `'8'`), read back from `ZHUYIN_TONES`; `None` for any other
 /// char. Only a row encoding the mark alone matches — the coda-carrying
 /// `p4` / `p8` rows hold a final plus a mark, and tone 1's space is a
 /// separator, not a mark.
@@ -246,7 +247,7 @@ pub fn fold_tps_glyph_alias(ch: char) -> char {
 /// [`fold_tps_glyph_alias`], plus the tone-8 dot — platform keyboards type
 /// the standalone modifier-letter dot `U+02D9` (˙), but the build pipeline
 /// stores tone-8 as the combining dot above `U+0307` in every `tps:<tps_num>`
-/// FST key (see [`ZHUYIN_TONES`] vs [`ZHUYIN_TONES_ENCODE_SAFE`]), so map
+/// FST key (see `ZHUYIN_TONES` vs `ZHUYIN_TONES_ENCODE_SAFE`), so map
 /// `U+02D9 → U+0307`. Every other char (including the already-combining
 /// `U+0307`) passes through.
 ///
@@ -264,6 +265,71 @@ pub fn normalize_tps_lookup_scalar(ch: char) -> char {
         '\u{0307}'
     } else {
         fold_tps_glyph_alias(ch)
+    }
+}
+
+static VALID_TPS_SYLLABLE_BODIES: Lazy<HashSet<String>> = Lazy::new(|| {
+    let mut set = HashSet::new();
+    for &initial in TL_INITIALS.iter() {
+        for &final_str in TL_FINALS.iter() {
+            let tone = if crate::syllable::is_stop_tone(final_str) {
+                "4"
+            } else {
+                "1"
+            };
+            let numeric = format!("{initial}{final_str}{tone}");
+            let primary = tps_notone_from_numeric_token(&numeric);
+            if !primary.is_empty() {
+                let variant = tps_notone_or_variant(&primary);
+                if !variant.is_empty() {
+                    set.insert(variant);
+                }
+                set.insert(primary);
+            }
+        }
+    }
+    set
+});
+
+/// True when `token` is a single phonotactically valid canonical TPS syllable
+/// (toneless or carrying one trailing TPS tone mark).
+///
+/// Backed by `VALID_TPS_SYLLABLE_BODIES`, derived from the authoritative
+/// `TL_INITIALS × TL_FINALS` tables via `tps_notone_from_numeric_token` plus
+/// its `ㄜ → ㄛ` dialect variant ([`tps_notone_or_variant`]), with duplicate
+/// `ㆳ` folded onto `ㆪ` ([`fold_tps_glyph_alias`]).
+///
+/// - Do **not** implement via `is_valid_syllable(&from_zhuyin(token))`:
+///   `from_zhuyin` concatenates consecutive `REV_VOWELS` tokens into one
+///   romanized string, which falsely accepts 2-syllable TPS bodies such as
+///   `ㄉㄚㄧ` (`ta` + `i` → `"tai"`, whereas 1-syllable `tai` is `ㄉㄞ`),
+///   `ㄉㄚㄨ` (`ta` + `u`), `ㄍㄚㆬ` (`ka` + `m` → `"kam"`, whereas 1-syllable
+///   `kam` is `ㄍㆰ`), and `ㄍㄚㄥ` (`ka` + `ng` → `"kang"`, whereas 1-syllable
+///   `kang` is `ㄍㄤ`).
+/// - Do **not** fold §35 ambiguity (`fold_tps_ambiguity`) into the table:
+///   keeping canonical TPS syllable bodies ensures explicit 2-syllable
+///   sequences like Shift-converted `ㆬㄞ` (`毋愛` `m̄-ài`) or `ㄌㄧㆭ`
+///   (`李黃` `lí-n̂g`) are recognized as multi-syllable, while non-canonical
+///   §35 single-syllable bodies (e.g. interior edge `ㆵㄨㄢ˫` after Rule 2-2
+///   `ㄉ → ㆵ`, or auto-correct-off `ㄇ˫` / `ㄍㄚㄉ˙`) safely take the
+///   toneless key + `TonePin::TpsTyped`, which `TpsKeyPattern` expands and
+///   `TonePin` filters to the exact typed tone.
+pub fn is_valid_tps_syllable(token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    let body = match token.chars().next_back() {
+        Some(last) if is_tps_tone_mark(last) => &token[..token.len() - last.len_utf8()],
+        _ => token,
+    };
+    if body.is_empty() {
+        return false;
+    }
+    if body.contains('\u{31b3}') {
+        let folded: String = body.chars().map(fold_tps_glyph_alias).collect();
+        VALID_TPS_SYLLABLE_BODIES.contains(folded.as_str())
+    } else {
+        VALID_TPS_SYLLABLE_BODIES.contains(body)
     }
 }
 
@@ -438,7 +504,7 @@ fn tps_notone_from_numeric_token(numeric_token: &str) -> String {
 /// answers "which syllable does each close end on, and what is its tone".
 ///
 /// Accepts the C-3a or→er dialect variant of the accumulated prefix for
-/// the same reason [`matches_continuous_tps_toneless_key`] does: a user
+/// the same reason `matches_continuous_tps_toneless_key` does: a user
 /// typing the ㄛ form reaches the row through `tps_notone_var`, so a
 /// primary-only comparison would reject a legitimate hit.
 pub fn tps_notone_boundary_tones(
@@ -1073,5 +1139,71 @@ mod tests {
         assert!(canonicalize_tps_syllable("\u{3105}\u{02eb}\u{02ca}").is_none());
         // `ㄅˋㄉˊ` — internal tone-2 followed by Bopomofo then tone-5.
         assert!(canonicalize_tps_syllable("\u{3105}\u{02cb}\u{3109}\u{02ca}").is_none());
+    }
+
+    #[test]
+    fn is_valid_tps_syllable_accepts_canonical_single_syllables() {
+        let valid = [
+            // Open rime / diphthongs, toneless and tone-marked.
+            "ㄉㄞ",
+            "ㄉㄞˊ",
+            "ㄉㄞ˫",
+            // Stop coda (tone 4 and both tone-8 dot forms).
+            "ㄍㄚㆵ",
+            "ㄍㄚㆵ\u{0307}",
+            "ㄍㄚㆵ\u{02d9}",
+            "ㄐㄧㆵ",
+            // Syllabic nasals.
+            "ㆬ",
+            "ㆭ",
+            "ㄏㆬ",
+            "ㄇㆭ",
+            "ㄇㆭㆷ",
+            // Dialectal vowels (ir, er, or-variant, ee).
+            "ㄉㆨ",
+            "ㄉㄜ",
+            "ㄉㄛ",
+            "ㄉㄝ",
+            // Duplicate `ㆳ` glyph alias folded onto `ㆪ`.
+            "ㄊ\u{31b3}",
+            "ㄊ\u{31b3}ˊ",
+        ];
+        for tok in valid {
+            assert!(
+                is_valid_tps_syllable(tok),
+                "{tok:?} should be a valid single TPS syllable"
+            );
+        }
+    }
+
+    #[test]
+    fn is_valid_tps_syllable_rejects_multi_syllable_and_malformed() {
+        let invalid = [
+            // Fused multi-syllable TPS bodies (including leading tone-1/4).
+            "ㄐㄧㆵㆤ",
+            "ㄊㆦㄎㄨㄧ",
+            "ㄍㄠㄉㄞ",
+            // Vowel / nasal concatenations that `from_zhuyin` falsely merges.
+            "ㄉㄚㄧ",
+            "ㄉㄚㄨ",
+            "ㄍㄚㆬ",
+            "ㄍㄚㄥ",
+            // Explicit syllabic-nasal + next-syllable sequences (no §35 fold).
+            "ㆬㄞ",
+            "ㄌㄧㆭ",
+            // Empty, orphan mark, double mark, bare initial, non-TPS.
+            "",
+            "ˊ",
+            "ㄉㄞˊˊ",
+            "ㄅ",
+            "ㄎ",
+            "tai",
+        ];
+        for tok in invalid {
+            assert!(
+                !is_valid_tps_syllable(tok),
+                "{tok:?} must NOT be accepted as a single TPS syllable"
+            );
+        }
     }
 }

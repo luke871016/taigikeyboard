@@ -7,9 +7,16 @@ import com.siansiansu.taigikeyboard.i18n.generated.StringKey
 import com.siansiansu.taigikeyboard.ime.text.layout.KeyboardLayoutOptions
 import com.siansiansu.taigikeyboard.ime.text.layout.LayoutScript
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LayoutChoiceTest {
+    @Test
+    fun goodTaigiHasOneCardPerScript() {
+        assertEquals(listOf(null, "tl", "poj", "tps"), layoutShelves.map { it.goodTaigiMode })
+        assertEquals(setOf("tl", "poj", "tps"), KeyboardLayoutOptions.goodTaigiPreviews.keys)
+    }
+
     private fun choice(
         key: String,
         script: LayoutScript?,
@@ -24,9 +31,9 @@ class LayoutChoiceTest {
         assertEquals(
             listOf(
                 StringKey.LAYOUT_COMMON_LAYOUTS_SECTION,
-                StringKey.SETTINGS_TL_MODE,
-                StringKey.SETTINGS_POJ_MODE,
-                StringKey.SETTINGS_TPS_MODE,
+                StringKey.LAYOUT_TL_LAYOUTS_SECTION,
+                StringKey.LAYOUT_POJ_LAYOUTS_SECTION,
+                StringKey.LAYOUT_TPS_LAYOUTS_SECTION,
             ),
             layoutShelves.map { it.titleKey },
         )
@@ -68,5 +75,15 @@ class LayoutChoiceTest {
                 layoutChoice.isSelected(state.first, state.second),
             )
         }
+    }
+
+    // The romanization row also shows in English mode, which has no grid of its own.
+    @Test
+    fun romanizationGoodTaigiCard_everyInputMode_hasAScreenshot() {
+        for (mode in listOf("tl", "poj", "english", "tps")) {
+            assertTrue(mode, KeyboardLayoutOptions.goodTaigiRomanization(mode) in KeyboardLayoutOptions.goodTaigiPreviews)
+        }
+        assertEquals("poj", KeyboardLayoutOptions.goodTaigiRomanization("poj"))
+        assertEquals("tl", KeyboardLayoutOptions.goodTaigiRomanization("english"))
     }
 }

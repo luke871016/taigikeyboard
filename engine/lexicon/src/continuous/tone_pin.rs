@@ -5,6 +5,8 @@ use std::borrow::Cow;
 
 use phonetics::KeyFamily;
 
+use super::toneless_match::tps_matched_body;
+
 /// Post-lookup tone constraint on the readings one continuous lookup
 /// returns. The FST only has two romanization key families per record —
 /// the fused toneless one and the fully-toned one
@@ -30,11 +32,17 @@ pub enum TonePin {
     /// the close names. `ㄉㄞ˫ㄨㄢ` keeps 大員 `tāi-uân` and drops 台灣
     /// `tâi-uân`; `ㄌㄧˋㄫ` drops 靈 `lîng` (no syllable ends after ㄧ);
     /// `ㄒㄧ`␣ keeps 詩 si1 and drops 是 sī. `body` is the fused
-    /// `tps_notone` body of the span / buffer, which the whole-buffer
-    /// sources align against; the exact / walker / partial-prefix paths
-    /// align against the MATCHED key instead (a §35 substituted reading
-    /// reconstructs to the matched key, never the typed one).
-    TpsTyped { body: String, closes: Vec<TpsClose> },
+    /// `tps_notone` body of the span / buffer. The exact / walker /
+    /// partial-prefix paths align against the MATCHED key instead (a §35
+    /// substituted reading reconstructs to the matched key, never the typed
+    /// one), and a user row against its own glyphs for the typed body
+    /// (`admits_tps_user_row`).
+    TpsTyped {
+        /// Fused `tps_notone` body of the span or buffer.
+        body: String,
+        /// Ordered syllable close points and their tone requirements.
+        closes: Vec<TpsClose>,
+    },
     /// §17 case 3 — a TL/POJ span carrying at least one ASCII tone digit:
     /// the hyphenless typed body with its digits (`teng5sek`) and the
     /// mode whose numeric-tone face it is read against. Every syllable
@@ -52,9 +60,13 @@ pub enum TonePin {
     /// syllable strictly inside one, so `ai-` keeps 愛 `ài` and drops 阿姨
     /// `a-î`, both under the key `ai`.
     TypedTones {
+        /// Active input mode (`Tl`, `Poj`, or `English`) whose numeric-tone face is checked.
         mode: phonetics::InputMode,
+        /// Hyphenless typed body including typed ASCII tone digits.
         typed: String,
+        /// Byte offsets into `typed` where the user typed `-` or `--`.
         boundaries: Vec<TypedBoundary>,
+        /// `(start, end)` ranges of `typed` closed as single inventory syllables.
         one_syllable_stretches: Vec<(usize, usize)>,
     },
 }
@@ -67,7 +79,9 @@ pub enum TonePin {
 /// a typed `-` does the reverse (a dictionary space counts as plain).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TypedBoundary {
+    /// Byte offset into `typed` where the separator sits.
     pub at: usize,
+    /// `true` when the typed separator run was `--` (or more); `false` for a single `-`.
     pub khinsiann: bool,
 }
 
@@ -76,7 +90,9 @@ pub struct TypedBoundary {
 /// closed syllable ends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TpsClose {
+    /// Byte offset into the toneless TPS body where this syllable ends.
     pub body_end: usize,
+    /// Tone or boundary constraint imposed at `body_end`.
     pub kind: TpsCloseKind,
 }
 
@@ -88,8 +104,9 @@ pub enum TpsCloseKind {
     /// The keyboard space closing the span's unmarked last syllable (§41):
     /// tone 1 on an open rime, 4 on a stop coda.
     SpaceClosed,
-    /// A space inside the span: a syllable boundary of any tone, never a
-    /// tone-1 instruction (§31 `ㄍㄠ`␣`ㄉㄞ˪` 交代, §35 `ㄇ`␣`ㄒㄧ` 毋是).
+    /// A space inside the span: a syllable boundary that admits any tone
+    /// (§31 `ㄍㄠ`␣`ㄉㄞ˪` 交代, §35 `ㄇ`␣`ㄒㄧ` 毋是). In a span with a typed
+    /// mark it orders tones 1 / 4 first (`TonePin::space_tone_rank`).
     Boundary,
 }
 
@@ -99,9 +116,9 @@ impl TonePin {
     /// satisfy this pin? `matched_key` is the FST key the reading came
     /// back under on the exact / walker / partial-prefix paths (for a
     /// strict-prefix extension it runs past the typed text — only the TPS
-    /// pin reads it, cut at each close); the custom and learned merges
-    /// pass `None` and the pin aligns against its own carried body, since
-    /// a custom entry has no key at all.
+    /// pin reads it, cut at each close). A user row has no such key: under
+    /// the TPS pin the custom and learned merges pass the row's own reading
+    /// of the typed body instead (`admits_tps_user_row`), otherwise `None`.
     pub fn admits(&self, matched_key: Option<&str>, reading: &str) -> bool {
         match self {
             TonePin::None => true,
@@ -123,6 +140,46 @@ impl TonePin {
         }
     }
 
+    /// The `CandidateSortKey` `space_tone` rank of an admitted `reading`: `1`
+    /// when a syllable the user closed with an interior space carries a tone
+    /// TPS would have written with a mark, `0` otherwise. The space is how a
+    /// TPS user writes tones 1 and 4, so `ㄍㆲ`␣`ㄍㄛ˪` lists 公告 `kong-kò`
+    /// before 廣告 `kóng-kò`; it orders and never drops a reading (§17 case 4).
+    /// Read only in a span with a typed mark: without one the user is not
+    /// typing tones, and `ㄉㄞ`␣`ㄍㄧ` keeps its order. `matched_key` as in
+    /// [`TonePin::admits`].
+    pub(super) fn space_tone_rank(&self, matched_key: Option<&str>, reading: &str) -> u8 {
+        let TonePin::TpsTyped { body, closes } = self else {
+            return 0;
+        };
+        let types_tones = closes
+            .iter()
+            .any(|close| matches!(close.kind, TpsCloseKind::Marked(_)));
+        let has_interior_space = closes
+            .iter()
+            .any(|close| close.kind == TpsCloseKind::Boundary);
+        if !types_tones || !has_interior_space {
+            return 0;
+        }
+        let tones = tps_close_tones(matched_key.unwrap_or(body), closes, reading);
+        u8::from(tones.is_some_and(|tones| {
+            closes.iter().zip(tones).any(|(close, tone)| {
+                close.kind == TpsCloseKind::Boundary && !is_unmarked_tps_tone(tone)
+            })
+        }))
+    }
+
+    /// [`TonePin::space_tone_rank`] of a custom or learned row, aligned on the
+    /// row's own glyphs as `admits_tps_user_row` aligns it.
+    pub(super) fn space_tone_rank_user_row(&self, roman: &str) -> u8 {
+        let TonePin::TpsTyped { body, .. } = self else {
+            return 0;
+        };
+        let reading = phonetics::api::custom_tps_reading(roman);
+        let matched_body = tps_matched_body(&reading, body);
+        self.space_tone_rank(matched_body.as_deref(), &reading)
+    }
+
     /// [`TonePin::admits`] for a `custom_dictionary.db` entry: custom
     /// entries are synthesized whole-buffer (no matched key), and their
     /// roman may be stored in the user's native POJ form, so it is folded
@@ -130,19 +187,30 @@ impl TonePin {
     /// applies for the identity key. TPS mode's identity fold leaves the
     /// Latin roman as stored, so there the pin reads the same
     /// [`phonetics::api::custom_tps_reading`] the TPS search keys and
-    /// [`custom_reach`] are derived from. The fold is skipped when nothing
+    /// `custom_reach` are derived from. The fold is skipped when nothing
     /// is pinned, including for a stored roman opening with `--`.
-    ///
-    /// [`custom_reach`]: super::reach::custom_reach
     pub fn admits_custom(&self, roman: &str, mode: phonetics::InputMode) -> bool {
         if matches!(self, TonePin::None) {
             return true;
         }
-        let reading = match mode {
-            phonetics::InputMode::Tps => phonetics::api::custom_tps_reading(roman),
-            _ => phonetics::api::canonical_tl_form(roman, mode),
+        match mode {
+            phonetics::InputMode::Tps => self.admits_tps_user_row(roman),
+            _ => self.admits(None, &phonetics::api::canonical_tl_form(roman, mode)),
+        }
+    }
+
+    /// The pin for a user row under TPS: its typed body aligns against the
+    /// row's own glyphs ([`tps_matched_body`]), as it aligns against a
+    /// dictionary row's matched key. Every close must be a syllable end of the
+    /// reading, so the glyph before it is a final without a separate
+    /// Final-only check.
+    fn admits_tps_user_row(&self, roman: &str) -> bool {
+        let reading = phonetics::api::custom_tps_reading(roman);
+        let matched_body = match self {
+            TonePin::TpsTyped { body, .. } => tps_matched_body(&reading, body),
+            _ => None,
         };
-        self.admits(None, &reading)
+        self.admits(matched_body.as_deref(), &reading)
     }
 
     /// [`TonePin::admits`] for a `learned_phrases.db` row, whose reading is
@@ -152,9 +220,7 @@ impl TonePin {
     pub fn admits_learned(&self, canonical_tl: &str, mode: phonetics::InputMode) -> bool {
         match self {
             TonePin::None => true,
-            _ if mode == phonetics::InputMode::Tps => {
-                self.admits(None, &phonetics::api::custom_tps_reading(canonical_tl))
-            }
+            _ if mode == phonetics::InputMode::Tps => self.admits_tps_user_row(canonical_tl),
             _ => self.admits(None, canonical_tl),
         }
     }
@@ -228,8 +294,8 @@ fn is_unmarked_tps_tone(tone: char) -> bool {
 /// the exact / walker / partial-prefix dictionary paths, since §35
 /// substitutions reconstruct to the matched form and the literal query key
 /// would reject legitimate ambiguity-family hits — or a bare body, which is
-/// the shape the whole-buffer sources (custom entries, the walker's custom
-/// override) carry. Its tone marks are stripped before aligning (a
+/// what a user row's own glyphs for the typed keys are
+/// (`TonePin::admits_tps_user_row`). Its tone marks are stripped before aligning (a
 /// fully-toned span matched the verbatim toned key; every §35 substitution
 /// is byte-length preserving), and it may run past the last close (a
 /// partial-prefix extension's later syllables). A key in any other family
@@ -244,13 +310,29 @@ fn is_unmarked_tps_tone(tone: char) -> bool {
 /// dictionary hit, the TPS reading of a custom or learned row
 /// ([`phonetics::api::custom_tps_reading`]) for a user row.
 fn reading_passes_tps_closes(tps_body: &str, closes: &[TpsClose], reading: &str) -> bool {
-    let body = match tps_body.strip_prefix(KeyFamily::Tps.prefix()) {
-        Some(body) => body,
-        // Bare body — the whole-buffer form, TPS by construction.
-        None if !tps_body.contains(':') => tps_body,
-        // Another FST family (`tl:` / `poj:` / `hanzi:`) — never pinned.
-        None => return true,
-    };
+    // Another FST family (`tl:` / `poj:` / `hanzi:`) — never pinned.
+    if !tps_body.starts_with(KeyFamily::Tps.prefix()) && tps_body.contains(':') {
+        return true;
+    }
+    tps_close_tones(tps_body, closes, reading).is_some_and(|tones| {
+        closes
+            .iter()
+            .zip(tones)
+            .all(|(close, tone)| match close.kind {
+                TpsCloseKind::Marked(typed) => tone == typed,
+                TpsCloseKind::SpaceClosed => is_unmarked_tps_tone(tone),
+                TpsCloseKind::Boundary => true,
+            })
+    })
+}
+
+/// The tone `reading` carries at each of `closes`, or `None` when it runs
+/// through one mid-syllable. `tps_body` as in [`reading_passes_tps_closes`].
+fn tps_close_tones(tps_body: &str, closes: &[TpsClose], reading: &str) -> Option<Vec<char>> {
+    // A bare body is the whole-buffer form, TPS by construction.
+    let body = tps_body
+        .strip_prefix(KeyFamily::Tps.prefix())
+        .unwrap_or(tps_body);
     // A partial-tone span keys the toneless body, so most matched keys
     // carry no mark and need no copy.
     let toneless: Cow<str> = if body.chars().any(phonetics::is_tps_tone_mark) {
@@ -263,16 +345,7 @@ fn reading_passes_tps_closes(tps_body: &str, closes: &[TpsClose], reading: &str)
         Cow::Borrowed(body)
     };
     let ends = closes.iter().map(|close| close.body_end);
-    phonetics::tps_notone_boundary_tones(reading, &toneless, ends).is_some_and(|tones| {
-        closes
-            .iter()
-            .zip(tones)
-            .all(|(close, tone)| match close.kind {
-                TpsCloseKind::Marked(typed) => tone == typed,
-                TpsCloseKind::SpaceClosed => is_unmarked_tps_tone(tone),
-                TpsCloseKind::Boundary => true,
-            })
-    })
+    phonetics::tps_notone_boundary_tones(reading, &toneless, ends)
 }
 
 #[cfg(test)]
@@ -693,6 +766,41 @@ mod tps_close_pin_tests {
             &[close(4, Boundary)],
             "tāi"
         ));
+    }
+
+    fn pin(body: &str, closes: &[TpsClose]) -> super::TonePin {
+        super::TonePin::TpsTyped {
+            body: body.to_owned(),
+            closes: closes.to_vec(),
+        }
+    }
+
+    // trace: `ㄍㆲ`␣`ㄍㄛ˪` — space at 6, ˪ = 3 at 12. 公告 kong1-ko3 is what
+    // the space writes; 廣告 kong2-ko3 stays admitted, one rank behind.
+    #[test]
+    fn an_interior_space_ranks_unmarked_tones_first_and_drops_nothing() {
+        let spaced = pin("ㄍㆲㄍㄛ", &[close(6, Boundary), close(12, Marked('3'))]);
+        assert!(spaced.admits(Some("tps:ㄍㆲㄍㄛ"), "kóng-kò"));
+        assert_eq!(spaced.space_tone_rank(Some("tps:ㄍㆲㄍㄛ"), "kong-kò"), 0);
+        assert_eq!(spaced.space_tone_rank(Some("tps:ㄍㆲㄍㄛ"), "kóng-kò"), 1);
+        // A user row aligns on its own glyphs.
+        assert_eq!(spaced.space_tone_rank_user_row("kong-kò"), 0);
+        assert_eq!(spaced.space_tone_rank_user_row("kóng-kò"), 1);
+        // A stop coda: tone 4 is the unmarked one, tone 8 is not.
+        let stop = pin("ㄐㄧㆵㆤ", &[close(9, Boundary), close(12, Marked('5'))]);
+        assert_eq!(stop.space_tone_rank(None, "tsit-ê"), 0);
+        assert_eq!(stop.space_tone_rank(None, "tsi̍t-ê"), 1);
+    }
+
+    #[test]
+    fn no_space_or_no_mark_ranks_nothing() {
+        // No space: `ㄐㄧㆵㆤ˫` 一下 keeps its order (#1419).
+        let marked = pin("ㄍㆲㄍㄛ", &[close(12, Marked('3'))]);
+        assert_eq!(marked.space_tone_rank(None, "kóng-kò"), 0);
+        // No mark: the user is not typing tones (§31 `ㄉㄞ`␣`ㄍㄧ`).
+        let spaced = pin("ㄍㆲㄍㄛ", &[close(6, Boundary)]);
+        assert_eq!(spaced.space_tone_rank(None, "kóng-kò"), 0);
+        assert_eq!(super::TonePin::None.space_tone_rank(None, "kóng-kò"), 0);
     }
 
     #[test]

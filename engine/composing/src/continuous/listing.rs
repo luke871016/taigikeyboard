@@ -192,6 +192,7 @@ pub(crate) fn listed_candidates(
         now_ms,
         &user_rows.custom,
         &learned,
+        &first_learned_per_reading(&user_rows.abbreviated_learned, roman_twins),
         (
             &user_rows.edge_custom,
             &first_learned_per_reading(&user_rows.edge_learned, roman_twins),
@@ -381,6 +382,7 @@ fn literal_roman_candidate(
         bitmask: 0,
         user_weight: 0.0,
         context_rank: ranking::CONTEXT_RANK_NONE,
+        space_tone_rank: 0,
         coverage_kind: COVERAGE_KIND_FULL,
         is_custom: false,
     })
@@ -499,6 +501,7 @@ pub(crate) mod tests {
             bitmask: 0,
             user_weight: 0.0,
             context_rank: ranking::CONTEXT_RANK_NONE,
+            space_tone_rank: 0,
             coverage_kind: lexicon::COVERAGE_KIND_FULL,
             is_custom: false,
         }
@@ -553,6 +556,10 @@ pub(crate) mod tests {
             khinsiann_in_hanji: false,
             han_lo_mixed: false,
             tps_auto_correct_disabled: false,
+            tps_auto_correct_rules: None,
+            auto_space_enabled: false,
+            han_lo_auto_space_enabled: false,
+            han_lo_in_word_hyphen_enabled: false,
         }
     }
 

@@ -73,18 +73,6 @@ public  final class ComposingResponse extends
      * @return The caretUtf16.
      */
     int getCaretUtf16();
-
-    /**
-     * <pre>
-     * True when the composition's first raw segment starts with ASCII `-`
-     * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-     * False when Idle or once the user edits away the leading `-`.
-     * </pre>
-     *
-     * <code>bool opens_with_hyphen = 4;</code>
-     * @return The opensWithHyphen.
-     */
-    boolean getOpensWithHyphen();
   }
   /**
    * Protobuf type {@code taigi.engine.ComposingResponse.Preedit}
@@ -277,50 +265,6 @@ public  final class ComposingResponse extends
     private void clearCaretUtf16() {
 
       caretUtf16_ = 0;
-    }
-
-    public static final int OPENS_WITH_HYPHEN_FIELD_NUMBER = 4;
-    private boolean opensWithHyphen_;
-    /**
-     * <pre>
-     * True when the composition's first raw segment starts with ASCII `-`
-     * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-     * False when Idle or once the user edits away the leading `-`.
-     * </pre>
-     *
-     * <code>bool opens_with_hyphen = 4;</code>
-     * @return The opensWithHyphen.
-     */
-    @java.lang.Override
-    public boolean getOpensWithHyphen() {
-      return opensWithHyphen_;
-    }
-    /**
-     * <pre>
-     * True when the composition's first raw segment starts with ASCII `-`
-     * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-     * False when Idle or once the user edits away the leading `-`.
-     * </pre>
-     *
-     * <code>bool opens_with_hyphen = 4;</code>
-     * @param value The opensWithHyphen to set.
-     */
-    private void setOpensWithHyphen(boolean value) {
-
-      opensWithHyphen_ = value;
-    }
-    /**
-     * <pre>
-     * True when the composition's first raw segment starts with ASCII `-`
-     * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-     * False when Idle or once the user edits away the leading `-`.
-     * </pre>
-     *
-     * <code>bool opens_with_hyphen = 4;</code>
-     */
-    private void clearOpensWithHyphen() {
-
-      opensWithHyphen_ = false;
     }
 
     public static com.siansiansu.taigikeyboard.engine.proto.ComposingResponse.Preedit parseFrom(
@@ -607,52 +551,6 @@ public  final class ComposingResponse extends
         return this;
       }
 
-      /**
-       * <pre>
-       * True when the composition's first raw segment starts with ASCII `-`
-       * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-       * False when Idle or once the user edits away the leading `-`.
-       * </pre>
-       *
-       * <code>bool opens_with_hyphen = 4;</code>
-       * @return The opensWithHyphen.
-       */
-      @java.lang.Override
-      public boolean getOpensWithHyphen() {
-        return instance.getOpensWithHyphen();
-      }
-      /**
-       * <pre>
-       * True when the composition's first raw segment starts with ASCII `-`
-       * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-       * False when Idle or once the user edits away the leading `-`.
-       * </pre>
-       *
-       * <code>bool opens_with_hyphen = 4;</code>
-       * @param value The opensWithHyphen to set.
-       * @return This builder for chaining.
-       */
-      public Builder setOpensWithHyphen(boolean value) {
-        copyOnWrite();
-        instance.setOpensWithHyphen(value);
-        return this;
-      }
-      /**
-       * <pre>
-       * True when the composition's first raw segment starts with ASCII `-`
-       * (`-`, `--`, `---`, idle `f` when `f_types_hyphen` is on, or TPS `=`).
-       * False when Idle or once the user edits away the leading `-`.
-       * </pre>
-       *
-       * <code>bool opens_with_hyphen = 4;</code>
-       * @return This builder for chaining.
-       */
-      public Builder clearOpensWithHyphen() {
-        copyOnWrite();
-        instance.clearOpensWithHyphen();
-        return this;
-      }
-
       // @@protoc_insertion_point(builder_scope:taigi.engine.ComposingResponse.Preedit)
     }
     @java.lang.Override
@@ -672,11 +570,10 @@ public  final class ComposingResponse extends
               "rawInput_",
               "displayText_",
               "caretUtf16_",
-              "opensWithHyphen_",
             };
             java.lang.String info =
-                "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
-                "\u0003\u000b\u0004\u0007";
+                "\u0000\u0003\u0000\u0000\u0001\u0003\u0003\u0000\u0000\u0000\u0001\u0208\u0002\u0208" +
+                "\u0003\u000b";
             return newMessageInfo(DEFAULT_INSTANCE, info, objects);
         }
         case GET_DEFAULT_INSTANCE: {
@@ -1127,6 +1024,73 @@ public  final class ComposingResponse extends
   private void clearCommit() {
     commit_ = null;
     bitField0_ = (bitField0_ & ~0x00000004);
+  }
+
+  public static final int IDLE_AUTO_SPACE_FIELD_NUMBER = 7;
+  private com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution idleAutoSpace_;
+  /**
+   * <pre>
+   * Set by `ResolveIdleKey`; absent for every other request.
+   * </pre>
+   *
+   * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+   */
+  @java.lang.Override
+  public boolean hasIdleAutoSpace() {
+    return ((bitField0_ & 0x00000008) != 0);
+  }
+  /**
+   * <pre>
+   * Set by `ResolveIdleKey`; absent for every other request.
+   * </pre>
+   *
+   * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+   */
+  @java.lang.Override
+  public com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution getIdleAutoSpace() {
+    return idleAutoSpace_ == null ? com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution.getDefaultInstance() : idleAutoSpace_;
+  }
+  /**
+   * <pre>
+   * Set by `ResolveIdleKey`; absent for every other request.
+   * </pre>
+   *
+   * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+   */
+  private void setIdleAutoSpace(com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution value) {
+    java.util.Objects.requireNonNull(value);
+    idleAutoSpace_ = value;
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * Set by `ResolveIdleKey`; absent for every other request.
+   * </pre>
+   *
+   * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+   */
+  @java.lang.SuppressWarnings("ReferenceEquality")
+  private void mergeIdleAutoSpace(com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution value) {
+    java.util.Objects.requireNonNull(value);
+    if (idleAutoSpace_ != null &&
+        idleAutoSpace_ != com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution.getDefaultInstance()) {
+      idleAutoSpace_ =
+        com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution.newBuilder(idleAutoSpace_).mergeFrom(value).buildPartial();
+    } else {
+      idleAutoSpace_ = value;
+    }
+    bitField0_ |= 0x00000008;
+  }
+  /**
+   * <pre>
+   * Set by `ResolveIdleKey`; absent for every other request.
+   * </pre>
+   *
+   * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+   */
+  private void clearIdleAutoSpace() {
+    idleAutoSpace_ = null;
+    bitField0_ = (bitField0_ & ~0x00000008);
   }
 
   public static com.siansiansu.taigikeyboard.engine.proto.ComposingResponse parseFrom(
@@ -1653,6 +1617,77 @@ public  final class ComposingResponse extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    @java.lang.Override
+    public boolean hasIdleAutoSpace() {
+      return instance.hasIdleAutoSpace();
+    }
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    @java.lang.Override
+    public com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution getIdleAutoSpace() {
+      return instance.getIdleAutoSpace();
+    }
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    public Builder setIdleAutoSpace(com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution value) {
+      copyOnWrite();
+      instance.setIdleAutoSpace(value);
+      return this;
+      }
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    public Builder setIdleAutoSpace(
+        com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution.Builder builderForValue) {
+      copyOnWrite();
+      instance.setIdleAutoSpace(builderForValue.build());
+      return this;
+    }
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    public Builder mergeIdleAutoSpace(com.siansiansu.taigikeyboard.engine.proto.IdleAutoSpaceResolution value) {
+      copyOnWrite();
+      instance.mergeIdleAutoSpace(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Set by `ResolveIdleKey`; absent for every other request.
+     * </pre>
+     *
+     * <code>optional .taigi.engine.IdleAutoSpaceResolution idle_auto_space = 7;</code>
+     */
+    public Builder clearIdleAutoSpace() {  copyOnWrite();
+      instance.clearIdleAutoSpace();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:taigi.engine.ComposingResponse)
   }
   @java.lang.Override
@@ -1676,10 +1711,11 @@ public  final class ComposingResponse extends
             "isComposing_",
             "continuous_",
             "commit_",
+            "idleAutoSpace_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0001\u0001\u0006\u0005\u0000\u0001\u0000\u0001\u1009\u0000\u0002" +
-              "\u001b\u0004\u0007\u0005\u1009\u0001\u0006\u1009\u0002";
+              "\u0000\u0006\u0000\u0001\u0001\u0007\u0006\u0000\u0001\u0000\u0001\u1009\u0000\u0002" +
+              "\u001b\u0004\u0007\u0005\u1009\u0001\u0006\u1009\u0002\u0007\u1009\u0003";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

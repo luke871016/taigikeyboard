@@ -360,10 +360,48 @@ object L10n {
         @Composable get() = stringRes(StringKey.KEYBOARD_ONE_HANDED_SWAP_SIDE)
     val keyboardSplitKeyboard: String
         @Composable get() = stringRes(StringKey.KEYBOARD_SPLIT_KEYBOARD)
+    val layoutGridDigits: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_DIGITS)
+    val layoutGridWheel: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_WHEEL)
+    val layoutGridOpen: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_OPEN)
+    val layoutGridStopped: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_STOPPED)
+    val layoutGridRing: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_RING)
+    val layoutGridToneRing: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_TONE_RING)
+    val layoutGridDot: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_DOT)
+    val layoutGoodTaigi: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GOOD_TAIGI)
+    val layoutGridHints: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_HINTS)
+    val layoutGridDialect: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_DIALECT)
+    val layoutGridLetters: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_LETTERS)
+    val layoutGridMarks: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_MARKS)
+    val layoutGridTriangle: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_TRIANGLE)
+    val layoutGridTriples: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_TRIPLES)
+    val layoutGridNg: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_NG)
+    val layoutGridFlick: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_FLICK)
+    val layoutGridHoldFlick: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_HOLD_FLICK)
+    val layoutGridQuick: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_QUICK)
     val layoutRomanizationKeyboard: String
         @Composable get() = stringRes(StringKey.LAYOUT_ROMANIZATION_KEYBOARD)
     val layoutCustomLayoutsSection: String
         @Composable get() = stringRes(StringKey.LAYOUT_CUSTOM_LAYOUTS_SECTION)
+    val layoutRegularKeyboard: String
+        @Composable get() = stringRes(StringKey.LAYOUT_REGULAR_KEYBOARD)
     val layoutCreateNewLayout: String
         @Composable get() = stringRes(StringKey.LAYOUT_CREATE_NEW_LAYOUT)
     val layoutEditorTitleNew: String
@@ -380,6 +418,12 @@ object L10n {
         @Composable get() = stringRes(StringKey.LAYOUT_TRAY_TONES)
     val layoutCommonLayoutsSection: String
         @Composable get() = stringRes(StringKey.LAYOUT_COMMON_LAYOUTS_SECTION)
+    val layoutTlLayoutsSection: String
+        @Composable get() = stringRes(StringKey.LAYOUT_TL_LAYOUTS_SECTION)
+    val layoutPojLayoutsSection: String
+        @Composable get() = stringRes(StringKey.LAYOUT_POJ_LAYOUTS_SECTION)
+    val layoutTpsLayoutsSection: String
+        @Composable get() = stringRes(StringKey.LAYOUT_TPS_LAYOUTS_SECTION)
     val layoutStandardLayout: String
         @Composable get() = stringRes(StringKey.LAYOUT_STANDARD_LAYOUT)
     val layoutPhahTaigiLayout: String
@@ -426,6 +470,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_CANDIDATE_DISPLAY_MODE_ROMAN_ONLY)
     val settingsOutputBothScripts: String
         @Composable get() = stringRes(StringKey.SETTINGS_OUTPUT_BOTH_SCRIPTS)
+    val settingsOutputBothScriptsHelp: String
+        @Composable get() = stringRes(StringKey.SETTINGS_OUTPUT_BOTH_SCRIPTS_HELP)
     val settingsSyllableSeparator: String
         @Composable get() = stringRes(StringKey.SETTINGS_SYLLABLE_SEPARATOR)
     val settingsSyllableSeparatorSpace: String
@@ -442,6 +488,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_AUTO_CAPITALIZATION)
     val settingsAutoSpace: String
         @Composable get() = stringRes(StringKey.SETTINGS_AUTO_SPACE)
+    val settingsAutoSpaceHelp: String
+        @Composable get() = stringRes(StringKey.SETTINGS_AUTO_SPACE_HELP)
     val settingsKeyboardSectionTitle: String
         @Composable get() = stringRes(StringKey.SETTINGS_KEYBOARD_SECTION_TITLE)
     val settingsToolbarAutoCollapse: String
@@ -582,6 +630,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.THEME_COLOR_CANDIDATE_TEXT)
     val themeColorCandidateHighlight: String
         @Composable get() = stringRes(StringKey.THEME_COLOR_CANDIDATE_HIGHLIGHT)
+    val themeColorGoodTaigiHighlight: String
+        @Composable get() = stringRes(StringKey.THEME_COLOR_GOOD_TAIGI_HIGHLIGHT)
     val themeKeyHeight: String
         @Composable get() = stringRes(StringKey.THEME_KEY_HEIGHT)
     val themeKeyFontSize: String
@@ -596,8 +646,6 @@ object L10n {
         @Composable get() = stringRes(StringKey.THEME_KEY_SHADOW)
     val themeEditorTitleNew: String
         @Composable get() = stringRes(StringKey.THEME_EDITOR_TITLE_NEW)
-    val themeEditorTitleEdit: String
-        @Composable get() = stringRes(StringKey.THEME_EDITOR_TITLE_EDIT)
     val themeNameHeader: String
         @Composable get() = stringRes(StringKey.THEME_NAME_HEADER)
     val themeNamePlaceholder: String
@@ -624,4 +672,22 @@ object L10n {
         @Composable get() = stringRes(StringKey.THEME_COLOR_GREEN)
     val themeColorBlue: String
         @Composable get() = stringRes(StringKey.THEME_COLOR_BLUE)
+    val webOtherResources: String
+        @Composable get() = stringRes(StringKey.WEB_OTHER_RESOURCES)
+    val webConverter: String
+        @Composable get() = stringRes(StringKey.WEB_CONVERTER)
+    val webDesktopApp: String
+        @Composable get() = stringRes(StringKey.WEB_DESKTOP_APP)
+    val webNotepad: String
+        @Composable get() = stringRes(StringKey.WEB_NOTEPAD)
+    val webKautianMirror: String
+        @Composable get() = stringRes(StringKey.WEB_KAUTIAN_MIRROR)
+    val webKautianSearchExtension: String
+        @Composable get() = stringRes(StringKey.WEB_KAUTIAN_SEARCH_EXTENSION)
+    val webCommunityDictionary: String
+        @Composable get() = stringRes(StringKey.WEB_COMMUNITY_DICTIONARY)
+    val webLayoutShare: String
+        @Composable get() = stringRes(StringKey.WEB_LAYOUT_SHARE)
+    val webTranslateProject: String
+        @Composable get() = stringRes(StringKey.WEB_TRANSLATE_PROJECT)
 }

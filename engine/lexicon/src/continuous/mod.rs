@@ -76,7 +76,9 @@ mod toneless_match;
 
 use reach::{custom_abbreviation_matches, custom_reach, fused_custom_typed_key, CustomReach};
 
-pub use abbrev::fetch_abbrev_candidates;
+pub use abbrev::{
+    fetch_abbrev_candidates, AbbrevLeadingBoundary, AbbrevQuery, AbbrevSegment, AbbrevSegments,
+};
 pub use compound::{compound_hanji_exists, find_dictionary_reading, reading_is_dictionary_word};
 pub use edge::{best_candidate_for_key_with_barriers, homophone_words_for_key, EdgeBest};
 pub use exact::fetch_candidates_for_keys_with_barriers;
@@ -171,12 +173,12 @@ pub struct RawCandidate {
     pub hanji: Option<String>,
     /// v3.6.1 R2 — canonical TL romanization, the identity sidechannel
     /// for the `(hanji, canonical-TL)` word-identity pair (Core
-    /// Principle #6). Unlike [`roman`] (the DISPLAY romanization that
+    /// Principle #6). Unlike [`roman`](Self::roman) (the DISPLAY romanization that
     /// `requests::handle_fetch_at_pos` recases per typed segment and
     /// rewrites TL→POJ in POJ mode), this stays the canonical TL:
-    /// `DictionaryRecord.tl` for `dict.bin` hits ([`record_to_candidate`]),
+    /// `DictionaryRecord.tl` for `dict.bin` hits (`record_to_candidate`),
     /// `phonetics::api::canonical_tl_form(roman, mode)` for custom
-    /// ([`custom_entry_to_candidate`](candidate::custom_entry_to_candidate)) and walker-synth candidates.
+    /// (`custom_entry_to_candidate`) and walker-synth candidates.
     /// Emitted on `CandidateMessage.canonical_tl`; the platform
     /// round-trips it back into `CommitContinuous.association_tl` so the
     /// NextWord association learns the same TL a normal candidate commit
@@ -184,8 +186,6 @@ pub struct RawCandidate {
     /// only when no canonical TL is recoverable (TPS-OOV hanji-absent) —
     /// platform omits `association_tl` and the engine falls back to the
     /// raw committed slice. NEVER consulted for the document commit.
-    ///
-    /// [`record_to_candidate`]: candidate::record_to_candidate
     pub canonical_tl: String,
     /// Result of [`ranking::calculate_continuous_score`].
     pub score: f32,
@@ -229,6 +229,10 @@ pub struct RawCandidate {
     /// candidate, and from which layer (`ranking::CONTEXT_RANK_*`): the
     /// `CandidateSortKey` dimension below `user_weight` and above `score` (§56).
     pub context_rank: u8,
+    /// `1` when the reading gives a syllable the user closed with an interior
+    /// TPS space a tone other than 1 / 4 in a span with a typed tone mark, else
+    /// `0` (§17 case 4): the `CandidateSortKey` dimension above `context_rank`.
+    pub space_tone_rank: u8,
     /// v3.5.8 Phase 9 Item 10 — coverage kind for the new partial-prefix
     /// path. [`COVERAGE_KIND_FULL`] for the existing
     /// `fetch_candidates_for_keys_with_barriers` lookup-exact path;
@@ -246,8 +250,8 @@ pub struct RawCandidate {
     /// [`CandidateSortKey`]: ranking::CandidateSortKey
     pub coverage_kind: u8,
     /// v3.5.8 Phase 9 Item 12 — `true` for candidates synthesized from
-    /// a `custom_dictionary.db` entry ([`custom_entry_to_candidate`](candidate::custom_entry_to_candidate)),
-    /// `false` for `dict.bin` FST hits ([`record_to_candidate`]). Read
+    /// a `custom_dictionary.db` entry (`custom_entry_to_candidate`),
+    /// `false` for `dict.bin` FST hits (`record_to_candidate`). Read
     /// by [`CandidateSortKey::new`] (`preference_class` places a
     /// never-selected custom word after the selected words and before the
     /// rest; `source_tier_rank(bitmask, is_custom)` returns rank `0` when
@@ -257,11 +261,10 @@ pub struct RawCandidate {
     /// duplicate `(canonical_tl, hanji)` identity the lowest `source_tier_rank`
     /// survivor wins, so a custom entry always beats a `dict.bin`
     /// duplicate. Internal axis only — NOT emitted on
-    /// `CandidateMessage` (same pattern as [`coverage_kind`] /
+    /// `CandidateMessage` (same pattern as [`coverage_kind`](Self::coverage_kind) /
     /// `user_weight`).
     ///
     /// [`CandidateSortKey::new`]: ranking::CandidateSortKey::new
-    /// [`record_to_candidate`]: candidate::record_to_candidate
     pub is_custom: bool,
 }
 
@@ -275,6 +278,7 @@ impl RawCandidate {
             consumed_span: self.consumed_span,
             user_weight: self.user_weight,
             context_rank: self.context_rank,
+            space_tone_rank: self.space_tone_rank,
             walker_cost: self.walker_cost,
             score: self.score,
             frequency: self.frequency,
@@ -294,7 +298,9 @@ impl RawCandidate {
 /// `DictionaryRecord.hanji` / `RawCandidate.hanji` `Option` semantics).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CustomEntry {
+    /// Stored romanization as entered by the user (TL or POJ display form).
     pub roman: String,
+    /// Optional Hanji text (`None` for romanization-only entries).
     pub hanji: Option<String>,
 }
 
@@ -309,7 +315,9 @@ pub struct CustomEntry {
 /// [`CandidateSortKey`]: ranking::CandidateSortKey
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LearnedEntry {
+    /// Canonical Hanji text of the learned phrase.
     pub hanji: String,
+    /// Canonical TL reading of the learned phrase.
     pub canonical_tl: String,
 }
 
@@ -346,12 +354,17 @@ pub struct ContinuousFetchCtx<'a> {
     /// exactly against the raw buffer; merged as `(0, raw_len)` rows like
     /// `custom`. Empty slice = feature off / un-wired.
     pub learned: &'a [LearnedEntry],
+    /// Learned phrases whose abbreviation face the store matched against the
+    /// whole buffer (`kkhl` → 記起來); merged into the abbreviation block only
+    /// ([`fetch_abbrev_candidates`]), never the phonetic fetches. Empty
+    /// slice = none.
+    pub abbreviated_learned: &'a [LearnedEntry],
     /// FST prefix index reader.
     pub prefix_index: &'a PrefixIndex,
     /// Dictionary record reader (mmap-backed).
     pub dict: &'a DictionaryReader,
     /// v3.5.9 B-4 — active input mode for the fetch. Threaded through
-    /// so [`custom_entry_to_candidate`](candidate::custom_entry_to_candidate) can canonicalize
+    /// so `custom_entry_to_candidate` can canonicalize
     /// hanji-absent `display_text` to TL form via
     /// [`phonetics::api::canonical_tl_form`], keeping the
     /// `user_frequency.db` commit key mode-invariant. Lattice / FST
@@ -372,7 +385,7 @@ pub struct ContinuousFetchCtx<'a> {
     /// The whole typed buffer's partial-prefix key (`tl:tankiant`) — what a
     /// `custom_dictionary.db` entry is measured against on the exact
     /// span-local path, which has no whole-buffer key of its own
-    /// ([`custom_reach`]). `None` admits no custom entry there: there is
+    /// (`custom_reach`). `None` admits no custom entry there: there is
     /// nothing typed to match it to.
     pub whole_buffer_key: Option<String>,
     /// Whether opt-in neutral-tone markers (`--` / `-`) are rendered in Hanji
@@ -381,7 +394,7 @@ pub struct ContinuousFetchCtx<'a> {
     pub khinsiann_in_hanji: bool,
     /// Hàn-Lô lām (`AppConfig::lists_roman_twins`, and the fetch's mode is
     /// TL / POJ): every reading also offers its romanization as a word of its
-    /// own ([`han_lo`]). `false` = the dictionary rows as stored.
+    /// own (`han_lo`). `false` = the dictionary rows as stored.
     pub roman_twins: bool,
 }
 

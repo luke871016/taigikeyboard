@@ -97,17 +97,57 @@ public interface CommitResolutionOrBuilder extends
 
   /**
    * <pre>
-   * True when FINALIZED from a composition whose first raw segment opened
-   * with `-` and whose committed document text attaches directly to the
-   * preceding word (§21/§23): platforms with an active composition-scoped
+   * True when FINALIZED and the committed document text starts with ASCII `-`
+   * (`-`, `--`, `-siann`, `--ah`, `--轉-去`, `--tńg-khì`, etc.; §23), for both
+   * composition commits and NextWord predictions: platforms with an active
    * auto-space arm swallow the preceding auto-inserted space once on finalize.
-   * False under SyllableSeparator=Space when the rendered leading separator
-   * already uses spaces (e.g. `·ah` / `siann`), and for TPS Bopomofo (`˙ㄚㆷ`),
-   * while literal `-`-prefixed outputs (`--ah`, `--轉-去`, `-`) stay true.
+   * False for text that does not start with `-` (e.g. `·ah` / `siánn` under
+   * SyllableSeparator=Space/None, or TPS Bopomofo `˙ㄚㆷ`).
    * </pre>
    *
    * <code>bool swallows_preceding_auto_space = 7;</code>
    * @return The swallowsPrecedingAutoSpace.
    */
   boolean getSwallowsPrecedingAutoSpace();
+
+  /**
+   * <pre>
+   * True when the host should prepend a leading ASCII space before the
+   * committed text (non-destructive Han-Lo boundary prepend, D10).
+   * </pre>
+   *
+   * <code>bool prepends_leading_space = 8;</code>
+   * @return The prependsLeadingSpace.
+   */
+  boolean getPrependsLeadingSpace();
+
+  /**
+   * <pre>
+   * True when the host should append a trailing ASCII space after the
+   * committed text (Roman-ending commit or Annotate in Brackets, D1/D10/D11).
+   * </pre>
+   *
+   * <code>bool appends_trailing_space = 9;</code>
+   * @return The appendsTrailingSpace.
+   */
+  boolean getAppendsTrailingSpace();
+
+  /**
+   * <pre>
+   * Provenance arm left behind after this commit.
+   * </pre>
+   *
+   * <code>.taigi.engine.AutoSpaceArmKind next_arm = 10;</code>
+   * @return The enum numeric value on the wire for nextArm.
+   */
+  int getNextArmValue();
+  /**
+   * <pre>
+   * Provenance arm left behind after this commit.
+   * </pre>
+   *
+   * <code>.taigi.engine.AutoSpaceArmKind next_arm = 10;</code>
+   * @return The nextArm.
+   */
+  com.siansiansu.taigikeyboard.engine.proto.AutoSpaceArmKind getNextArm();
 }

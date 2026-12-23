@@ -1,13 +1,15 @@
 //! The words the user added themselves, and the keys that make them findable
 //! from any romanization. Port of the former Swift `CustomDictionaryStore`;
-//! SQL byte-identical apart from the keystroke order (`KEYSTROKE_ORDER`) and
-//! the restored times (#1032).
+//! SQL byte-identical apart from the keystroke order (`KEYSTROKE_ORDER`), the
+//! restored times (#1032) and the other readings of a TPS key
+//! (`push_other_readings`).
 
 use crate::database::{
     has_column, immediate_transaction, is_taken_over, mark_taken_over, user_version, JournalMode,
     StoreSchema, UserDataDatabase, UserDataDatabaseError,
 };
 use crate::timestamp::{utc_timestamp_now, RESTORED_TIMESTAMP_SQL};
+use crate::tps_readings::{exact_patterns, is_not_literal_sql, prefix_patterns, KeyPattern};
 use phonetics::api::{CustomSearchKey, InputMode};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
@@ -41,12 +43,19 @@ pub enum CustomDictionaryError {
     /// The dictionary already holds `limit` words and this would be one
     /// more. Editing an entry that is already there is never refused.
     #[error("custom dictionary is full (max {limit} entries)")]
-    CapacityReached { limit: usize },
+    CapacityReached {
+        /// Maximum number of entries allowed in the dictionary.
+        limit: usize,
+    },
     /// The engine could not derive the search keys. The row is not written:
     /// an entry with no side keys is visible in the list and unreachable
     /// from the keyboard, which is worse than a refusal.
     #[error("could not derive search keys for {roman}")]
-    SearchKeyDerivationFailed { roman: String },
+    SearchKeyDerivationFailed {
+        /// Romanization whose search keys could not be derived.
+        roman: String,
+    },
+    /// Underlying SQLite store failure.
     #[error(transparent)]
     Database(#[from] UserDataDatabaseError),
 }
@@ -61,7 +70,9 @@ impl From<rusqlite::Error> for CustomDictionaryError {
 /// and a rejected row all land in one bucket, as on iOS and Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CustomDictionaryImportResult {
+    /// Entries newly inserted by the import.
     pub imported: usize,
+    /// Entries skipped because they were duplicates, invalid, or exceeded the cap.
     pub skipped: usize,
 }
 
@@ -69,7 +80,9 @@ pub struct CustomDictionaryImportResult {
 /// the same way (a file has no ids).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CustomDictionaryIdentity {
+    /// Stored romanization spelling.
     pub roman: String,
+    /// Stored Hanji spelling (empty for romanization-only entries).
     pub hanji: String,
 }
 
@@ -91,13 +104,18 @@ pub struct CustomDictionaryRow {
     /// Stable across edits so the side table can be replaced rather than
     /// accumulated — a UUID, because editing either column keeps identity.
     pub id: String,
+    /// Romanization as given; persisted in Unicode NFC with tone marks (`stored_roman`).
     pub roman: String,
+    /// Hanji text as given; empty when romanization-only once persisted (`stored_hanji`).
     pub hanji: String,
+    /// Creation timestamp (`yyyy-MM-dd HH:mm:ss` UTC).
     pub created_at: String,
+    /// Last-update timestamp (`yyyy-MM-dd HH:mm:ss` UTC).
     pub updated_at: String,
 }
 
 impl CustomDictionaryRow {
+    /// Creates a row with a freshly generated uppercase UUIDv4 identifier and current UTC timestamps.
     pub fn new(roman: &str, hanji: &str) -> Self {
         Self::with_id(
             &uuid::Uuid::new_v4().to_string().to_uppercase(),
@@ -106,6 +124,7 @@ impl CustomDictionaryRow {
         )
     }
 
+    /// Creates a row with an explicit `id` and current UTC timestamps.
     pub fn with_id(id: &str, roman: &str, hanji: &str) -> Self {
         let now = utc_timestamp_now();
         Self {
@@ -117,6 +136,7 @@ impl CustomDictionaryRow {
         }
     }
 
+    /// Returns this row's `(roman, hanji)` import-dedup identity.
     pub fn identity(&self) -> CustomDictionaryIdentity {
         CustomDictionaryIdentity {
             roman: self.roman.clone(),
@@ -137,6 +157,53 @@ pub struct CustomDictionaryStore {
 /// the per-device UUID, so homophones keep their order across a `.taigi`
 /// restore, which carries `createdAt` but mints new ids (#1032).
 const KEYSTROKE_ORDER: &str = "entry.roman, entry.created_at, entry.hanzi, entry.id";
+
+/// Appends the entries with a `form` key under one of `patterns`, the other
+/// readings of the TPS `query_key` (§35), that `seen` does not hold yet:
+/// shortest key first, at most `limit` new ones per pattern.
+fn push_other_readings(
+    connection: &Connection,
+    query_key: &CustomSearchKey,
+    form: &str,
+    patterns: &[KeyPattern],
+    limit: usize,
+    seen: &mut HashSet<String>,
+    rows: &mut Vec<CustomDictionaryRow>,
+) -> rusqlite::Result<()> {
+    if patterns.is_empty() {
+        return Ok(());
+    }
+    // `|| ''` keeps SQLite from re-planning the statement on every bind.
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT entry.id, entry.roman, entry.hanzi, entry.created_at, entry.updated_at\nFROM {TABLE_NAME} AS entry\nJOIN {SEARCH_KEY_TABLE_NAME} AS search_key ON search_key.entry_id = entry.id\nWHERE search_key.family = ?1 AND search_key.form = ?2\n  AND search_key.key >= ?3 AND search_key.key < ?4\n  AND search_key.key GLOB (?5 || '')\n  AND {}\nGROUP BY entry.id\nORDER BY MIN(length(search_key.key)), {KEYSTROKE_ORDER};",
+        is_not_literal_sql("search_key.key", "?6")
+    ))?;
+    for pattern in patterns {
+        let matched = statement.query_map(
+            params![
+                query_key.family,
+                form,
+                pattern.range_start,
+                pattern.range_end,
+                pattern.glob,
+                query_key.key
+            ],
+            decode_row,
+        )?;
+        let mut added = 0;
+        for row in matched {
+            if added == limit {
+                break;
+            }
+            let row = row?;
+            if seen.insert(row.id.clone()) {
+                rows.push(row);
+                added += 1;
+            }
+        }
+    }
+    Ok(())
+}
 
 /// Newest edit first; `id` breaks ties (an import stamps thousands of rows with
 /// one second), so pages cut by offset never skip or repeat a row.
@@ -173,14 +240,17 @@ impl CustomDictionaryStore {
         }
     }
 
+    /// True once the database file is open and its schema has been applied.
     pub fn is_ready(&self) -> bool {
         self.database.is_ready()
     }
 
+    /// Enqueues opening the database and applying its schema on the background worker.
     pub fn open(&self) {
         self.database.open();
     }
 
+    /// Opens the database synchronously, blocking until the schema is ready.
     pub fn open_blocking(&self) {
         self.database.open_blocking();
     }
@@ -197,6 +267,11 @@ impl CustomDictionaryStore {
     /// several side rows, shortest matched key first so `limit` is spent on
     /// the words nearest the typed input before the long extensions the
     /// engine drops — that narrows the starvation, it cannot rule it out.
+    ///
+    /// A TPS key's other readings (§35, `ㄍㄠㆵㄞ` → `ㄍㄠㄉㄞ`) follow, words
+    /// and then abbreviations, each under its own `limit`: the store does not
+    /// know where a typed space closed a syllable, so readings the engine
+    /// will reject must not cost the literal key's words their place.
     pub fn keystroke_rows(
         &self,
         query_key: &CustomSearchKey,
@@ -207,11 +282,22 @@ impl CustomDictionaryStore {
                 let mut statement = connection.prepare_cached(&format!(
                     "SELECT entry.id, entry.roman, entry.hanzi, entry.created_at, entry.updated_at\nFROM {TABLE_NAME} AS entry\nJOIN {SEARCH_KEY_TABLE_NAME} AS search_key ON search_key.entry_id = entry.id\nWHERE search_key.family = ?1\n  AND ((search_key.form = ?2 AND search_key.key LIKE ?3 || '%')\n    OR (search_key.form = 'abbrev' AND search_key.key = ?3))\nGROUP BY entry.id\nORDER BY MIN(length(search_key.key)), {KEYSTROKE_ORDER}\nLIMIT ?4;"
                 ))?;
-                let rows = statement.query_map(
-                    params![query_key.family, query_key.form, query_key.key, limit as i64],
-                    decode_row,
+                let mut rows = statement
+                    .query_map(
+                        params![query_key.family, query_key.form, query_key.key, limit as i64],
+                        decode_row,
+                    )?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let words = prefix_patterns(query_key);
+                let abbreviations = exact_patterns(query_key);
+                let mut seen = rows.iter().map(|row| row.id.clone()).collect();
+                push_other_readings(
+                    connection, query_key, query_key.form, &words, limit, &mut seen, &mut rows,
                 )?;
-                rows.collect()
+                push_other_readings(
+                    connection, query_key, "abbrev", &abbreviations, limit, &mut seen, &mut rows,
+                )?;
+                Ok(rows)
             })
             .unwrap_or_default()
     }
@@ -221,8 +307,9 @@ impl CustomDictionaryStore {
     /// a TPS conversion walk, a TL / POJ fetch's sentence walk), so a custom
     /// word anywhere in
     /// the walked text meets its edge — at most `limit` per key, each entry
-    /// once, in one read: the store answers every key or none. Best-effort
-    /// like [`keystroke_rows`](Self::keystroke_rows).
+    /// once, in one read: the store answers every key or none. A TPS key's
+    /// other readings follow its own rows. Best-effort like
+    /// [`keystroke_rows`](Self::keystroke_rows).
     pub fn rows_with_keys(
         &self,
         query_keys: &[CustomSearchKey],
@@ -246,6 +333,15 @@ impl CustomDictionaryStore {
                             rows.push(row);
                         }
                     }
+                    push_other_readings(
+                        connection,
+                        query_key,
+                        query_key.form,
+                        &exact_patterns(query_key),
+                        limit,
+                        &mut seen,
+                        &mut rows,
+                    )?;
                 }
                 Ok(rows)
             })
@@ -384,6 +480,7 @@ impl CustomDictionaryStore {
         })
     }
 
+    /// Returns the total number of custom-dictionary entries stored.
     pub fn count(&self) -> Result<usize, CustomDictionaryError> {
         self.database
             .perform::<_, CustomDictionaryError>(|connection| Ok(entry_count(connection)?))

@@ -133,11 +133,20 @@ final class DesktopCoreRuntimeTests: XCTestCase {
     /// stores, each with the default `SettingsStore` reads when it is absent.
     func testWhitelist_matchesSettingsStoreDefaults() throws {
         let booleans = [
-            Keys.isHanjiFirst, Keys.isAutoSpaceEnabled, Keys.isCandidateWindowEnabled,
+            Keys.isHanjiFirst, Keys.isAutoSpaceEnabled, Keys.isHanLoAutoSpaceEnabled,
+            Keys.isHanLoInWordHyphenEnabled, Keys.isCandidateWindowEnabled,
             Keys.isLiteralRomanCandidateEnabled, Keys.isNasalMarkerUppercaseEnabled,
             Keys.isKhinsiannInHanjiEnabled, Keys.isHanLoMixedEnabled, Keys.isOutputBothScripts,
             Keys.isCustomDictEnabled,
             Keys.isCAffricateEnabled, Keys.isFHyphenEnabled, Keys.isTpsAutoCorrectEnabled,
+            Keys.isTpsAcPalatalizationEnabled, Keys.isTpsAcStopPEnabled,
+            Keys.isTpsAcStopTEnabled, Keys.isTpsAcStopKEnabled, Keys.isTpsAcStopHEnabled,
+            Keys.isTpsAcNasalMEnabled, Keys.isTpsAcNasalNEnabled, Keys.isTpsAcNasalNgEnabled,
+            Keys.isTpsAcNasalSyllabicNgEnabled,
+            Keys.isTpsAcSyllabicMAfterInitialEnabled, Keys.isTpsAcSyllabicNAfterInitialEnabled,
+            Keys.isTpsAcSyllabicNgAfterInitialEnabled,
+            Keys.isTpsAcSyllabicMBeforeToneEnabled, Keys.isTpsAcSyllabicNgBeforeToneEnabled,
+            Keys.isTpsAcNasalizedDiphthongEnabled, Keys.isTpsAcToneEightDotEnabled,
             Keys.isKautianEnabled, Keys.isTaigitvEnabled, Keys.isItaigiEnabled, Keys.isSitbutEnabled,
             Keys.isTaihoaEnabled, Keys.isTaijitEnabled, Keys.isKunggeEnabled, Keys.isSttiEnabled,
             Keys.isKhpooEnabled, Keys.isVariantEnabled, Keys.isKhiinEnabled, Keys.isLkkEnabled,
