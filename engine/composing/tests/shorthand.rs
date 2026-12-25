@@ -50,11 +50,11 @@ fn continuous_sokphah_core_nasals_dialectals_and_boundaries() {
         ("tdgi", "台語"),
         ("td5gi2", "台語"),
         ("czh", "食"),
-        ("mm", "毋"),
-        ("yy", "黃"),
-        ("gy", "用"),
-        ("zu", "妖"),
-        ("xi", "歪"),
+        (";m", "毋"),
+        (";y", "黃"),
+        (";gy", "用"),
+        (";zu", "妖"),
+        (";xi", "歪"),
     ] {
         let cells = fetch_sh(raw, false);
         assert!(
@@ -90,8 +90,8 @@ fn continuous_sokphah_core_nasals_dialectals_and_boundaries() {
     );
 
     // Explicit dialectal `<v>+r` resolves without panicking or dropping lookup.
-    let er_cells = fetch_sh("er", false);
-    assert!(!er_cells.is_empty(), "er should return candidates");
+    let er_cells = fetch_sh(";er", false);
+    assert!(!er_cells.is_empty(), ";er should return candidates");
 
     // Explicit `-` and `--` boundaries are honored.
     let plain_split = fetch_sh("td5-gi2", false);
@@ -99,12 +99,12 @@ fn continuous_sokphah_core_nasals_dialectals_and_boundaries() {
         has_hanji(&plain_split, "台語"),
         "td5-gi2 should keep 台語; got {plain_split:?}"
     );
-    let khinsiann_split = fetch_sh("di--ah", false);
+    let khinsiann_split = fetch_sh("di--;ah", false);
     assert!(
         khinsiann_split
             .iter()
             .any(|c| c.1.contains("--") && c.0.as_deref() == Some("去啊")),
-        "di--ah should keep 去啊 with --; got {khinsiann_split:?}"
+        "di--;ah should keep 去啊 with --; got {khinsiann_split:?}"
     );
 }
 
@@ -149,9 +149,88 @@ fn d7c_tl_vs_poj_output_and_d10_recasing() {
     // D10 recasing: per-syllable and all-caps.
     assert!(fetch_sh("Czh", false).iter().any(|c| c.1 == "Tsia̍h"));
     assert!(fetch_sh("CZH", false).iter().any(|c| c.1 == "TSIA̍H"));
-    assert!(fetch_sh("Tdxn", false).iter().any(|c| c.1 == "Tâi-uân"));
-    assert!(fetch_sh("TdXn", false).iter().any(|c| c.1 == "Tâi-Uân"));
-    assert!(fetch_sh("TdXn", true).iter().any(|c| c.1 == "Tâi-Oân"));
+    assert!(fetch_sh("Td;xn", false).iter().any(|c| c.1 == "Tâi-uân"));
+    assert!(fetch_sh("Td;Xn", false).iter().any(|c| c.1 == "Tâi-Uân"));
+    assert!(fetch_sh("Td;Xn", true).iter().any(|c| c.1 == "Tâi-Oân"));
+}
+
+#[test]
+fn zero_initial_disambiguation_and_custom_learned_rows() {
+    if !production_lexicon_ready() {
+        return;
+    }
+    let td_xn = fetch_sh("td;xn", false);
+    assert!(
+        has_hanji(&td_xn, "台灣"),
+        "td;xn should surface 台灣; got {td_xn:?}"
+    );
+    let beh_u = fetch_sh("beh;u", false);
+    assert!(
+        beh_u
+            .iter()
+            .any(|c| c.1.contains("beh") && c.1.contains("ū")),
+        "beh;u should parse as beh + u (zero-initial); got {beh_u:?}"
+    );
+    let behu = fetch_sh("behu", false);
+    assert!(
+        !behu.iter().any(|c| c.1 == "beh-ū"),
+        "behu must not split into zero-initial beh-ū without `;`; got {behu:?}"
+    );
+
+    let custom_cells = fetch_cells(
+        &sh_config(false),
+        "td;xn",
+        Fetch {
+            custom: vec![CustomEntry {
+                roman: "tâi-uân".into(),
+                hanji: Some("自訂台灣".into()),
+            }],
+            ..Default::default()
+        },
+    );
+    assert!(
+        has_hanji(&custom_cells, "自訂台灣"),
+        "custom tâi-uân should surface under sh td;xn; got {custom_cells:?}"
+    );
+
+    let learned_cells = fetch_cells(
+        &sh_config(false),
+        "td;xn",
+        Fetch {
+            learned: vec![LearnedEntry {
+                canonical_tl: "tâi-uân".into(),
+                hanji: "學過台灣".into(),
+            }],
+            ..Default::default()
+        },
+    );
+    assert!(
+        has_hanji(&learned_cells, "學過台灣"),
+        "learned tâi-uân should surface under sh td;xn; got {learned_cells:?}"
+    );
+}
+
+#[test]
+fn packed_closed_finals_surface_expected_hanji() {
+    if !production_lexicon_ready() {
+        return;
+    }
+    for (raw, expected) in [
+        ("ls5", "人"),
+        ("kp2", "講"),
+        (";s5", "紅"),
+        (";l1", "𪜶"),
+        ("kn1", "經"),
+        ("kc1", "間"),
+        ("kt1", "君"),
+        ("td;xn", "台灣"),
+    ] {
+        let cells = fetch_sh(raw, false);
+        assert!(
+            has_hanji(&cells, expected),
+            "{raw}: expected {expected}; got {cells:?}"
+        );
+    }
 }
 
 #[test]
@@ -166,7 +245,7 @@ fn d7a_raw_preedit_vs_d7b_design_x_commit_raw_and_punctuation() {
         ("fik5", &tl_cfg, "phîk"),
         ("fik5", &poj_cfg, "phêk"),
         ("td5-fik5", &tl_cfg, "tâi-phîk"),
-        ("str", &tl_cfg, "str"),
+        ("hkr", &tl_cfg, "hkr"),
         ("hoj", &tl_cfg, "honn"),
         ("hoj4", &tl_cfg, "honnh"),
         ("hoj8", &tl_cfg, "ho\u{030d}nnh"),

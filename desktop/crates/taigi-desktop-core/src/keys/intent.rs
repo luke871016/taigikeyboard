@@ -453,7 +453,9 @@ impl ComposingKeyIntent {
         let digits_are_tones =
             is_composing && (bindings.tone_scheme == ToneInputScheme::Standard || is_sokphah);
         let is_romanization = characters.chars().all(|c| {
-            Self::is_romanization_character(c) || (digits_are_tones && Self::is_tone_digit(c))
+            Self::is_romanization_character(c)
+                || (digits_are_tones && Self::is_tone_digit(c))
+                || (is_sokphah && c == ';')
         });
         if is_romanization {
             return Self::Input(characters.to_owned());
@@ -597,7 +599,7 @@ impl ComposingKeyIntent {
 
     /// A click on a cap of the on-screen Sok-phah mini keyboard: types that
     /// key directly into the composition (unfocusing any focused list),
-    /// ignoring keys outside Sok-phah or off the 36-cap panel.
+    /// ignoring keys outside Sok-phah or off the 37-cap panel.
     pub fn sokphah_keyboard_press(key: &str, is_sokphah: bool) -> Option<Self> {
         if !is_sokphah {
             return None;
@@ -2926,20 +2928,26 @@ mod tests {
             ComposingKeyIntent::Input("a".into())
         );
 
-        // Passive `;` / `'` quick-picks for slots 1 and 2; shifted marks, `\`,
+        // Sok-phah `;` is the mandatory zero-initial letter in every state;
+        // passive `'` / `/` quick-pick slots 1 and 2; shifted marks, `\`,
         // no-candidate composition, idle, and focused list preserve punctuation.
         let shift_semicolon =
             KeyEventSnapshot::chord(Some(":"), ";", KeyModifiers::SHIFT).with_key_code(0xBA);
         let shift_apostrophe = KeyEventSnapshot::chord(Some("\""), "'", KeyModifiers::SHIFT);
+        let shift_slash = KeyEventSnapshot::chord(Some("?"), "/", KeyModifiers::SHIFT);
         assert_eq!(
             classify_sh(&text(";"), true, false),
+            ComposingKeyIntent::Input(";".into())
+        );
+        assert_eq!(
+            classify_sh(&text("'"), true, false),
             ComposingKeyIntent::SelectCandidateSlot {
                 slot: 1,
                 flip: false
             }
         );
         assert_eq!(
-            classify_sh(&text("'"), true, false),
+            classify_sh(&text("/"), true, false),
             ComposingKeyIntent::SelectCandidateSlot {
                 slot: 2,
                 flip: false
@@ -2954,16 +2962,24 @@ mod tests {
             ComposingKeyIntent::CommitThenInsert("\"".into())
         );
         assert_eq!(
+            classify_sh(&shift_slash, true, false),
+            ComposingKeyIntent::CommitThenInsert("?".into())
+        );
+        assert_eq!(
             classify_sh(&text("\\"), true, false),
             ComposingKeyIntent::CommitThenInsert("\\".into())
         );
         assert_eq!(
             classify_sh(&text(";"), false, false),
-            ComposingKeyIntent::CommitThenInsert(";".into())
+            ComposingKeyIntent::Input(";".into())
         );
         assert_eq!(
             classify_sh(&text("'"), false, false),
             ComposingKeyIntent::CommitThenInsert("'".into())
+        );
+        assert_eq!(
+            classify_sh(&text("/"), false, false),
+            ComposingKeyIntent::CommitThenInsert("/".into())
         );
         assert_eq!(
             ComposingKeyIntent::intent_with_focus(
@@ -2974,7 +2990,7 @@ mod tests {
                 &bindings,
                 PLATFORM,
             ),
-            ComposingKeyIntent::PassThrough
+            ComposingKeyIntent::Input(";".into())
         );
         assert_eq!(
             ComposingKeyIntent::intent_with_focus(
@@ -2988,12 +3004,27 @@ mod tests {
             ComposingKeyIntent::PassThrough
         );
         assert_eq!(
+            ComposingKeyIntent::intent_with_focus(
+                &text("/"),
+                ComposingState::Idle,
+                false,
+                false,
+                &bindings,
+                PLATFORM,
+            ),
+            ComposingKeyIntent::PassThrough
+        );
+        assert_eq!(
             classify_sh(&text(";"), true, true),
-            ComposingKeyIntent::CommitThenInsert(";".into())
+            ComposingKeyIntent::Input(";".into())
         );
         assert_eq!(
             classify_sh(&text("'"), true, true),
             ComposingKeyIntent::CommitThenInsert("'".into())
+        );
+        assert_eq!(
+            classify_sh(&text("/"), true, true),
+            ComposingKeyIntent::CommitThenInsert("/".into())
         );
     }
 }

@@ -1,6 +1,6 @@
 //! The on-screen Sok-phah (速拍) mini keyboard hint panel's rows: the four
 //! main-block rows of a US keyboard, each key cap carrying its locked D5
-//! initial, vowel/tone/boundary, and coda mappings
+//! initial, vowel/packed-final/tone/boundary, and coda mappings
 //! (`docs/architecture/shorthand-input-roadmap.md` § D5,
 //! `engine/phonetics/src/shorthand.rs`).
 
@@ -16,7 +16,7 @@ pub struct SokphahKeyCap {
     pub key: char,
     /// Initial consonant(s) this key encodes, if any.
     pub initial: Option<&'static str>,
-    /// Vowel cluster, dialectal modifier (`+r`), tone digit, or `-`, if any.
+    /// Vowel cluster, packed final, dialectal modifier (`+r`), tone digit, or `-`, if any.
     pub vowel: Option<&'static str>,
     /// Coda consonant(s) this key encodes (prefixed with `-`), if any.
     pub coda: Option<&'static str>,
@@ -64,40 +64,41 @@ const ROW_1: [SokphahKeyCap; 10] = [
     cap('w', Some("tsh"), Some("au"), None),
     cap('e', None, Some("e"), None),
     cap('r', None, Some("+r"), None),
-    cap('t', Some("t"), None, Some("-t")),
+    cap('t', Some("t"), Some("-un"), Some("-t")),
     cap('y', Some("ng"), None, Some("-ng")),
     cap('u', None, Some("u"), None),
     cap('i', None, Some("i"), None),
     cap('o', None, Some("o"), None),
-    cap('p', Some("p"), None, Some("-p")),
+    cap('p', Some("p"), Some("-ong"), Some("-p")),
 ];
 
-const ROW_2: [SokphahKeyCap; 9] = [
+const ROW_2: [SokphahKeyCap; 10] = [
     cap('a', None, Some("a"), None),
-    cap('s', Some("s"), None, None),
+    cap('s', Some("s"), Some("-ang"), None),
     cap('d', Some("kh"), Some("ai"), None),
     cap('f', Some("ph"), Some("oo"), None),
     cap('g', Some("g"), Some("io"), None),
     cap('h', Some("h"), None, Some("-h")),
     cap('j', Some("j"), None, Some("-nn")),
     cap('k', Some("k"), None, Some("-k")),
-    cap('l', Some("l"), None, None),
+    cap('l', Some("l"), Some("-in"), None),
+    cap(';', Some("∅"), None, None),
 ];
 
 const ROW_3: [SokphahKeyCap; 7] = [
     cap('z', None, Some("ia"), None),
     cap('x', None, Some("ua"), None),
-    cap('c', Some("ts"), None, None),
+    cap('c', Some("ts"), Some("-an"), None),
     cap('v', Some("th"), Some("ui"), None),
     cap('b', Some("b"), Some("ue"), None),
-    cap('n', Some("n"), None, Some("-n")),
+    cap('n', Some("n"), Some("-ing"), Some("-n")),
     cap('m', Some("m"), None, Some("-m")),
 ];
 
 const ROWS: [(f32, &[SokphahKeyCap]); 4] =
     [(0.0, &ROW_0), (0.5, &ROW_1), (0.75, &ROW_2), (1.25, &ROW_3)];
 
-/// The Sok-phah mini keyboard's four rows, top to bottom (36 caps total).
+/// The Sok-phah mini keyboard's four rows, top to bottom (37 caps total).
 pub fn sokphah_keyboard_rows() -> Vec<SokphahKeyboardRow> {
     ROWS.iter()
         .map(|&(indent, caps)| SokphahKeyboardRow {
@@ -139,7 +140,7 @@ mod tests {
         let rows = sokphah_keyboard_rows();
         let lengths: Vec<usize> = rows.iter().map(|row| row.caps.len()).collect();
         let indents: Vec<f32> = rows.iter().map(|row| row.indent).collect();
-        assert_eq!(lengths, [10, 10, 9, 7]);
+        assert_eq!(lengths, [10, 10, 10, 7]);
         assert_eq!(indents, [0.0, 0.5, 0.75, 1.25]);
     }
 
@@ -151,9 +152,9 @@ mod tests {
             .map(|cap| cap.key)
             .collect();
         let unique: HashSet<char> = keys.iter().copied().collect();
-        assert_eq!(keys.len(), 36);
-        assert_eq!(unique.len(), 36);
-        for ch in ('a'..='z').chain('1'..='9').chain(['-']) {
+        assert_eq!(keys.len(), 37);
+        assert_eq!(unique.len(), 37);
+        for ch in ('a'..='z').chain('1'..='9').chain(['-', ';']) {
             assert!(unique.contains(&ch), "missing key {ch:?}");
         }
     }
@@ -163,8 +164,13 @@ mod tests {
         assert_eq!(find_cap('Q').initial, None);
         assert_eq!(find_cap('Q').vowel, Some("iu"));
         assert_eq!(find_cap('C').initial, Some("ts"));
-        assert_eq!(find_cap('C').vowel, None);
+        assert_eq!(find_cap('C').vowel, Some("-an"));
         assert_eq!(find_cap('C').coda, None);
+        assert_eq!(find_cap('S').vowel, Some("-ang"));
+        assert_eq!(find_cap('N').vowel, Some("-ing"));
+        assert_eq!(find_cap('P').vowel, Some("-ong"));
+        assert_eq!(find_cap('L').vowel, Some("-in"));
+        assert_eq!(find_cap('T').vowel, Some("-un"));
         assert_eq!(find_cap('W').initial, Some("tsh"));
         assert_eq!(find_cap('W').vowel, Some("au"));
         assert_eq!(find_cap('Y').initial, Some("ng"));
@@ -181,6 +187,9 @@ mod tests {
         assert_eq!(find_cap('X').initial, None);
         assert_eq!(find_cap('X').vowel, Some("ua"));
         assert_eq!(find_cap('-').vowel, Some("-"));
+        assert_eq!(find_cap(';').initial, Some("∅"));
+        assert_eq!(find_cap(';').vowel, None);
+        assert_eq!(find_cap(';').coda, None);
     }
 
     #[test]
@@ -214,6 +223,10 @@ mod tests {
         assert_eq!(
             sokphah_keyboard_cap_of('c'),
             Some(TpsKeyCapIndex { row: 3, cap: 2 })
+        );
+        assert_eq!(
+            sokphah_keyboard_cap_of(';'),
+            Some(TpsKeyCapIndex { row: 2, cap: 9 })
         );
         assert_eq!(sokphah_keyboard_cap_of('0'), None);
         assert_eq!(sokphah_keyboard_cap_of(' '), None);

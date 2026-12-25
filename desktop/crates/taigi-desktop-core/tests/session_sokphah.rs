@@ -127,6 +127,11 @@ fn sokphah_typing_oov_enter_and_mini_keyboard_press() {
         .iter()
         .any(|emit| matches!(emit, Emit::SokphahKeyboardCapTyped(_))));
     assert!(is_composing(&fixture.runtime, TOKEN));
+    let semi_emits = sokphah_keyboard_press(&fixture.runtime, TOKEN, &mut fixture.state, ";");
+    assert!(semi_emits
+        .iter()
+        .any(|emit| matches!(emit, Emit::SokphahKeyboardCapTyped(_))));
+    assert!(is_composing(&fixture.runtime, TOKEN));
 }
 
 #[test]
@@ -191,22 +196,38 @@ fn sokphah_poj_output_and_toggle_romanization_stays_in_sokphah() {
 
 #[test]
 fn sokphah_punctuation_idle_and_mid_composition() {
-    // Default Hanji-first full-width punctuation: idle `;` -> `；`, `'` -> `、`.
+    // Default Hanji-first full-width punctuation: idle `;` starts composing `;`, `'` -> `、`.
     let mut fixture = Fixture::new();
-    for (key, expected) in [(";", "；"), ("'", "、")] {
-        let reply = process_key(
-            &fixture.runtime,
-            TOKEN,
-            &mut fixture.state,
-            &KeyEventSnapshot::text(key, KeyModifiers::NONE),
-        );
-        assert!(reply.handled, "idle {key} writes full-width punctuation");
-        assert!(
-            reply.emits.contains(&Emit::Commit(expected.into())),
-            "idle {key}: expected Commit({expected}), got {:?}",
-            reply.emits
-        );
-    }
+    let semi = process_key(
+        &fixture.runtime,
+        TOKEN,
+        &mut fixture.state,
+        &KeyEventSnapshot::text(";", KeyModifiers::NONE),
+    );
+    assert!(semi.handled, "idle ; starts composing zero-initial");
+    assert!(is_composing(&fixture.runtime, TOKEN));
+    assert!(
+        !semi
+            .emits
+            .iter()
+            .any(|emit| matches!(emit, Emit::Commit(_))),
+        "idle ; must not commit punctuation, got {:?}",
+        semi.emits
+    );
+    end_session(&fixture.runtime, TOKEN, &mut fixture.state);
+
+    let reply = process_key(
+        &fixture.runtime,
+        TOKEN,
+        &mut fixture.state,
+        &KeyEventSnapshot::text("'", KeyModifiers::NONE),
+    );
+    assert!(reply.handled, "idle ' writes full-width punctuation");
+    assert!(
+        reply.emits.contains(&Emit::Commit("、".into())),
+        "idle ': expected Commit(、), got {:?}",
+        reply.emits
+    );
 
     // Mid-composition Shift+; (`:`) and `\` commit decoded OOV and append `：` / `、`.
     for (text, key, expected_commit) in [("fik5", ":", "phîk："), ("fik5", "\\", "phîk、")] {
@@ -236,7 +257,7 @@ fn sokphah_punctuation_idle_and_mid_composition() {
     }
     drop(fixture);
 
-    // Romanization Only (half-width punctuation): idle `;` and `'` pass through untouched.
+    // Romanization Only (half-width punctuation): idle `;` starts composing, `'` passes through.
     let mut half_width = SettingsDocument::default();
     half_width.set_bool(&keys::IS_SOKPHAH_ENABLED, true);
     half_width.set_choice(
@@ -244,18 +265,29 @@ fn sokphah_punctuation_idle_and_mid_composition() {
         CandidateDisplayMode::RomanOnly,
     );
     let mut fixture = Fixture::with_settings(half_width);
-    for key in [";", "'"] {
-        let reply = process_key(
-            &fixture.runtime,
-            TOKEN,
-            &mut fixture.state,
-            &KeyEventSnapshot::text(key, KeyModifiers::NONE),
-        );
-        assert!(
-            !reply.handled,
-            "idle half-width {key} should pass through, got {:?}",
-            reply.emits
-        );
-        assert!(reply.emits.is_empty());
-    }
+    let semi = process_key(
+        &fixture.runtime,
+        TOKEN,
+        &mut fixture.state,
+        &KeyEventSnapshot::text(";", KeyModifiers::NONE),
+    );
+    assert!(
+        semi.handled,
+        "idle half-width ; starts composing zero-initial"
+    );
+    assert!(is_composing(&fixture.runtime, TOKEN));
+    end_session(&fixture.runtime, TOKEN, &mut fixture.state);
+
+    let reply = process_key(
+        &fixture.runtime,
+        TOKEN,
+        &mut fixture.state,
+        &KeyEventSnapshot::text("'", KeyModifiers::NONE),
+    );
+    assert!(
+        !reply.handled,
+        "idle half-width ' should pass through, got {:?}",
+        reply.emits
+    );
+    assert!(reply.emits.is_empty());
 }

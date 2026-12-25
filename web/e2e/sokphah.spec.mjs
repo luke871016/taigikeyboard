@@ -37,19 +37,19 @@ test("enables sok-phah toggle, commits slot 0 via Enter/Space, and decodes OOV o
   await expect(sokphahToggle(page)).toBeChecked();
   await editor.focus();
 
-  // `td5xn5` = 台 (tâi) + 灣 (uân); digits type tones in passive mode.
-  await editor.pressSequentially("td5xn5");
-  await expect(preedit(page)).toHaveText("td5xn5|");
+  // `td5;xn5` = 台 (tâi) + 灣 (uân); digits type tones in passive mode.
+  await editor.pressSequentially("td5;xn5");
+  await expect(preedit(page)).toHaveText("td5;xn5|");
   await expect(panel(page)).toBeVisible();
   await expect(candidates(page).first()).toContainText("台灣");
   await expect(candidates(page).first().locator(".index")).toHaveText("");
-  await expect(candidates(page).nth(1).locator(".index")).toHaveText(";");
+  await expect(candidates(page).nth(1).locator(".index")).toHaveText("'");
 
   await editor.press("Enter");
   await expectText(editor, "台灣");
 
   // Space also commits slot 0 directly from passive mode.
-  await editor.pressSequentially("td5xn5");
+  await editor.pressSequentially("td5;xn5");
   await expect(candidates(page).first()).toContainText("台灣");
   await editor.press("Space");
   await expectText(editor, "台灣台灣");
@@ -80,7 +80,7 @@ test("POJ input script keeps sok-phah active for POJ output, and TPS masks it", 
   // Pure POJ via Output Script = Romanization.
   await page.locator('select[name="isTranslateSwapped"]').selectOption("false");
   await editor.focus();
-  await editor.pressSequentially("td5xn5");
+  await editor.pressSequentially("td5;xn5");
   await expect(panel(page)).toBeVisible();
   await editor.press("Enter");
   await expectText(editor, "phêktâi-oân");
@@ -123,8 +123,8 @@ test("D11 passive/focused candidate cycle: ArrowDown focuses, digit picks, Escap
   // Focus then double Escape cancels the composition.
   await editor.pressSequentially("td5");
   await expect(candidates(page).nth(0).locator(".index")).toHaveText("");
-  await expect(candidates(page).nth(1).locator(".index")).toHaveText(";");
-  await expect(candidates(page).nth(2).locator(".index")).toHaveText("'");
+  await expect(candidates(page).nth(1).locator(".index")).toHaveText("'");
+  await expect(candidates(page).nth(2).locator(".index")).toHaveText("/");
   await expect(candidates(page).nth(3).locator(".index")).toHaveText("");
   await editor.press("ArrowDown");
   await expect(candidates(page).first().locator(".index")).toHaveText("1");
@@ -134,23 +134,40 @@ test("D11 passive/focused candidate cycle: ArrowDown focuses, digit picks, Escap
   await expect(panel(page)).toBeHidden();
   await expect(preedit(page)).toBeHidden();
 
-  // Passive `;` commits the 2nd candidate, `'` commits the 3rd, and idle `;` inserts `；`.
+  // Passive `'` commits the 2nd candidate, `/` commits the 3rd, idle `'` inserts `、`, and idle `;` starts composing.
   await editor.pressSequentially("td5");
-  await expect(candidates(page).nth(1).locator(".index")).toHaveText(";");
+  await expect(candidates(page).nth(1).locator(".index")).toHaveText("'");
   const secondHanji =
     (await candidates(page).nth(1).locator(".text").textContent()) ?? "";
-  await editor.press(";");
+  await editor.press("'");
   await expectText(editor, `${firstHanji}${secondHanji}`);
 
   await editor.pressSequentially("td5");
-  await expect(candidates(page).nth(2).locator(".index")).toHaveText("'");
+  await expect(candidates(page).nth(2).locator(".index")).toHaveText("/");
   const thirdHanji =
     (await candidates(page).nth(2).locator(".text").textContent()) ?? "";
-  await editor.press("'");
+  await editor.press("/");
   await expectText(editor, `${firstHanji}${secondHanji}${thirdHanji}`);
 
+  await editor.press("'");
+  await expectText(editor, `${firstHanji}${secondHanji}${thirdHanji}、`);
+
   await editor.press(";");
-  await expectText(editor, `${firstHanji}${secondHanji}${thirdHanji}；`);
+  await expect(preedit(page)).toHaveText(";|");
+  await editor.press("Escape");
+  await expect(preedit(page)).toBeHidden();
+
+  // Packed `-n`/`-ng` closed finals: `ls5` -> `人`, `kp2` -> `講`.
+  await editor.pressSequentially("ls5");
+  await expect(
+    candidates(page).filter({ hasText: "人" }).first(),
+  ).toBeVisible();
+  await editor.press("Escape");
+  await editor.pressSequentially("kp2");
+  await expect(
+    candidates(page).filter({ hasText: "講" }).first(),
+  ).toBeVisible();
+  await editor.press("Escape");
 });
 
 test("toggles the sok-phah mini keyboard and clicks caps without losing editor focus", async ({
@@ -161,12 +178,16 @@ test("toggles the sok-phah mini keyboard and clicks caps without losing editor f
   await sokphahSetting(page).check();
   await expect(sokphahPanel(page)).toBeVisible();
   await expect(sokphahCap(page, "c")).toContainText("ts");
-  await expect(sokphahPanel(page)).toContainText("iau=zu");
+  await expect(sokphahCap(page, "c")).toContainText("-an");
+  await expect(sokphahCap(page, "p")).toContainText("-ong");
+  await expect(sokphahCap(page, ";")).toContainText("∅");
+  await expect(sokphahPanel(page)).toContainText("c=-an");
 
   await sokphahCap(page, "t").click();
   await sokphahCap(page, "d").click();
   await sokphahCap(page, "5").click();
-  await expect(preedit(page)).toHaveText("td5|");
+  await sokphahCap(page, ";").click();
+  await expect(preedit(page)).toHaveText("td5;|");
   await expect(
     page.evaluate(() => document.activeElement?.closest("#sokphah-keyboard")),
   ).resolves.toBeNull();
