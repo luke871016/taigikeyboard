@@ -620,13 +620,13 @@ fn is_sh_tone_digit(b: u8) -> bool {
     matches!(b, b'1'..=b'9')
 }
 
-fn decode_alnum_run(
-    run: &str,
-    output_poj: bool,
-    nasal_marker_case_mode: NasalMarkerCaseMode,
-    keep_case: bool,
-    out: &mut String,
-) {
+/// Compute the DP step table for an ASCII alphanumeric Sok-phah run.
+///
+/// Each entry `next_step[i]` is `Some(end)` when the optimal parse selects
+/// syllable `run[i..end]`, or `None` when byte `i` is left unparseable.
+/// Minimizes `(unparseable_chars, syllable_count, nnh_count)` while breaking
+/// ties toward longer earlier syllables (keeping `hzlhi` as `huann-hi`).
+fn dp_sh_alnum_run(run: &str) -> Vec<Option<usize>> {
     let n = run.len();
     let bytes = run.as_bytes();
     // DP cost from offset i to end: (unparseable_chars, syllable_count, nnh_count).
@@ -667,6 +667,67 @@ fn decode_alnum_run(
         best_cost[i] = best;
         next_step[i] = choice;
     }
+
+    next_step
+}
+
+/// Return strictly ascending UTF-8 byte offsets of syllable boundaries inside
+/// `raw` for virtual spacing in Sok-phah composing preedit display.
+///
+/// Shares [`dp_sh_alnum_run`] with [`decode_sh_buffer`] so visual splits match
+/// Design X decoding. Non-alphanumeric separators (`-`, `--`, `' '`, punctuation,
+/// non-ASCII) emit no boundaries so explicit separators are never doubled;
+/// unparseable stretches stay intact; completed syllables separate cleanly from
+/// trailing partials (e.g. `"tj5w"` → `[3]`). All returned offsets lie strictly
+/// inside `1..raw.len()`.
+pub fn sh_syllable_boundaries(raw: &str) -> Vec<usize> {
+    let mut boundaries = Vec::new();
+    let mut idx = 0usize;
+    let bytes = raw.as_bytes();
+    while idx < bytes.len() {
+        let is_alnum = is_sh_run_byte(bytes[idx]);
+        let start = idx;
+        while idx < bytes.len() && is_sh_run_byte(bytes[idx]) == is_alnum {
+            if bytes[idx].is_ascii() {
+                idx += 1;
+            } else {
+                let ch = raw[idx..].chars().next().unwrap();
+                idx += ch.len_utf8();
+            }
+        }
+        if !is_alnum {
+            continue;
+        }
+        let chunk = &raw[start..idx];
+        let next_step = dp_sh_alnum_run(chunk);
+        let mut i = 0;
+        while i < chunk.len() {
+            if let Some(end) = next_step[i] {
+                if i > 0 && boundaries.last() != Some(&(start + i)) {
+                    boundaries.push(start + i);
+                }
+                if end < chunk.len() {
+                    boundaries.push(start + end);
+                }
+                i = end;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    boundaries
+}
+
+fn decode_alnum_run(
+    run: &str,
+    output_poj: bool,
+    nasal_marker_case_mode: NasalMarkerCaseMode,
+    keep_case: bool,
+    out: &mut String,
+) {
+    let n = run.len();
+    let bytes = run.as_bytes();
+    let next_step = dp_sh_alnum_run(run);
 
     let run_all_caps = is_run_all_caps(run);
     let mut i = 0;
@@ -1157,6 +1218,34 @@ mod tests {
                 expected_poj,
                 "POJ {raw}"
             );
+        }
+    }
+
+    #[test]
+    fn sh_syllable_boundaries_split_runs_and_respect_separators() {
+        let cases: &[(&str, &[usize])] = &[
+            ("", &[]),
+            ("t", &[]),
+            ("tj", &[]),
+            ("tj5", &[]),
+            ("tj5w", &[3]),
+            ("tj5wz", &[3]),
+            ("tj5wzn5", &[3]),
+            ("tj5wzn5gi2", &[3, 7]),
+            ("tj5wud5", &[3]),
+            ("hzlhi", &[3]),
+            ("tj5-wzn5", &[]),
+            ("tj5-wzn5gi2", &[8]),
+            ("tj5 wzn5", &[]),
+            ("hkr", &[]),
+            ("5tj5", &[1]),
+            ("tj5rrwzn5", &[3, 5]),
+            ("tj55", &[3]),
+            ("tj5kbr", &[3]),
+            ("Tj5Wzn5", &[3]),
+        ];
+        for &(raw, expected) in cases {
+            assert_eq!(sh_syllable_boundaries(raw), expected, "raw={raw:?}");
         }
     }
 }

@@ -47,6 +47,10 @@ pub use phonetics::api::starts_with_han_lo_alphanumeric;
 /// Han-Lo leading-space prepend after Latin letters or ASCII digits.
 pub use phonetics::api::starts_with_hanji;
 
+/// Syllable boundary byte offsets inside a raw Sok-phah buffer, shared by
+/// Design X decoding and virtual preedit spacing.
+pub use phonetics::sh_syllable_boundaries;
+
 /// The files the user's stores live in, by name — for a platform that moves
 /// them itself (the web).
 #[cfg(feature = "user-data")]

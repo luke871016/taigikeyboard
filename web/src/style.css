@@ -654,8 +654,13 @@ summary:focus-visible {
   display: none;
 }
 
-#preedit span {
+#preedit .preedit-caret {
   color: var(--accent);
+}
+
+#preedit .preedit-gap {
+  display: inline-block;
+  width: 0.25em;
 }
 
 .list {

@@ -45,6 +45,8 @@ pub(crate) enum WireEmit<'a> {
     Preedit {
         text: &'a str,
         caret: u32,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        boundaries: Vec<u32>,
     },
     ClearPreedit,
     Commit {
@@ -524,11 +526,13 @@ pub(crate) fn wire_emit<'a>(
     mode: &'a ModeText,
     list: Option<WireList>,
     lengths: WireLengths,
+    preedit_boundaries: Vec<u32>,
 ) -> WireEmit<'a> {
     match emit {
         Emit::Preedit { text, caret } => WireEmit::Preedit {
             text,
             caret: *caret,
+            boundaries: preedit_boundaries,
         },
         Emit::ClearPreedit => WireEmit::ClearPreedit,
         Emit::Commit(text) => WireEmit::Commit { text },
@@ -592,7 +596,7 @@ mod tests {
     use taigi_desktop_core::keys::TpsKeyCapIndex;
     use taigi_desktop_core::strings::DisplayLanguage;
 
-    fn json(emit: Emit) -> String {
+    fn json_with_boundaries(emit: Emit, boundaries: Vec<u32>) -> String {
         let mode = ModeText {
             symbol: "台",
             label: "label".to_owned(),
@@ -600,7 +604,11 @@ mod tests {
         let lengths = WireLengths::from(&crate::layout::page_lengths(
             &taigi_desktop_core::settings::SettingsDocument::default(),
         ));
-        serde_json::to_string(&wire_emit(&emit, &mode, None, lengths)).unwrap()
+        serde_json::to_string(&wire_emit(&emit, &mode, None, lengths, boundaries)).unwrap()
+    }
+
+    fn json(emit: Emit) -> String {
+        json_with_boundaries(emit, Vec::new())
     }
 
     #[test]
@@ -615,6 +623,16 @@ mod tests {
                 caret: 1
             }),
             r#"{"type":"preedit","text":"a","caret":1}"#
+        );
+        assert_eq!(
+            json_with_boundaries(
+                Emit::Preedit {
+                    text: "tj5wzn5".to_owned(),
+                    caret: 7
+                },
+                vec![3],
+            ),
+            r#"{"type":"preedit","text":"tj5wzn5","caret":7,"boundaries":[3]}"#
         );
         assert_eq!(json(Emit::ClearPreedit), r#"{"type":"clearPreedit"}"#);
         assert_eq!(

@@ -214,3 +214,52 @@ test("toggles the sok-phah mini keyboard and clicks caps without losing editor f
     page.evaluate(() => document.activeElement?.closest("#sokphah-keyboard")),
   ).resolves.toBeNull();
 });
+
+test("renders CSS-gap virtual syllable boundaries in sok-phah preedit without committing spaces", async ({
+  page,
+}) => {
+  const editor = await open(page, { settings: { sokphahEnabled: true } });
+  const gaps = preedit(page).locator(".preedit-gap");
+
+  await editor.pressSequentially("tj5wzn5");
+  await expect(preedit(page)).toHaveText("tj5wzn5|");
+  await expect(gaps).toHaveCount(1);
+  const gapBox = await gaps.first().boundingBox();
+  expect(gapBox?.width ?? 0).toBeGreaterThan(0);
+
+  await editor.pressSequentially("gi2");
+  await expect(preedit(page)).toHaveText("tj5wzn5gi2|");
+  await expect(gaps).toHaveCount(2);
+
+  // Backspace back across syllable boundaries.
+  for (let i = 0; i < 6; i++) {
+    await editor.press("Backspace");
+  }
+  await expect(preedit(page)).toHaveText("tj5w|");
+  await expect(gaps).toHaveCount(1);
+  await editor.press("Backspace");
+  await expect(preedit(page)).toHaveText("tj5|");
+  await expect(gaps).toHaveCount(0);
+
+  // Explicit hyphen suppresses virtual boundary.
+  await editor.press("Escape");
+  await editor.pressSequentially("tj5-wzn5");
+  await expect(preedit(page)).toHaveText("tj5-wzn5|");
+  await expect(gaps).toHaveCount(0);
+
+  // Caret movement preserves virtual boundaries and keeps textContent exact.
+  await editor.press("Escape");
+  await editor.pressSequentially("tj5wzn5");
+  await expect(gaps).toHaveCount(1);
+  const caretLeft =
+    process.platform === "darwin" ? "Alt+ArrowLeft" : "Control+ArrowLeft";
+  for (let i = 0; i < 4; i++) {
+    await editor.press(caretLeft);
+  }
+  await expect(preedit(page)).toHaveText("tj5|wzn5");
+  await expect(gaps).toHaveCount(1);
+
+  // Committing writes no virtual spaces.
+  await editor.press("Enter");
+  await expectText(editor, "台灣");
+});

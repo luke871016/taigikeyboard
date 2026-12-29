@@ -406,7 +406,7 @@ function call(action) {
 function applyEmit(emit) {
   switch (emit.type) {
     case "preedit":
-      panel.showPreedit(emit.text, emit.caret);
+      panel.showPreedit(emit.text, emit.caret, emit.boundaries);
       break;
     case "clearPreedit":
       panel.clearPreedit();

@@ -10,6 +10,7 @@ import {
 } from "./inspector.js";
 import { Learning } from "./learning.js";
 import { createSession, dictionaries, keepForOffline } from "./loader.js";
+import { renderPreedit } from "./panel.js";
 import { hostPlatform } from "./platform.js";
 import { emptyDocument, parseStored, STORAGE_KEY } from "./settings.js";
 import { Sidebar } from "./sidebar.js";
@@ -534,17 +535,11 @@ function call(action) {
 /**
  * @param {string} text
  * @param {number} caret
+ * @param {readonly number[]} [boundaries]
  * @returns {void}
  */
-function showPreedit(text, caret) {
-  const characters = Array.from(text);
-  const mark = document.createElement("span");
-  mark.textContent = "|";
-  preedit.replaceChildren(
-    characters.slice(0, caret).join(""),
-    mark,
-    characters.slice(caret).join(""),
-  );
+function showPreedit(text, caret, boundaries = []) {
+  renderPreedit(preedit, text, caret, boundaries);
   preedit.hidden = text.length === 0;
 }
 
@@ -620,7 +615,7 @@ function clearComposition() {
 function applyEmit(emit) {
   switch (emit.type) {
     case "preedit":
-      showPreedit(emit.text, emit.caret);
+      showPreedit(emit.text, emit.caret, emit.boundaries);
       break;
     case "clearPreedit":
       clearPreedit();

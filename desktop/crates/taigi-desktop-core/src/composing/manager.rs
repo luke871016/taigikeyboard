@@ -508,6 +508,11 @@ impl ComposingManager {
         matches!(self.composition_mode, Some((InputMode::Tps, _)))
     }
 
+    /// Whether the composition in flight was begun under Sok-phah (`InputMode::Sh`).
+    pub fn is_sokphah_composition(&self) -> bool {
+        matches!(self.composition_mode, Some((mode, true)) if mode != InputMode::Tps)
+    }
+
     /// The settings a request that reads or ends the composition on screen
     /// goes out under — a fetch, a pick, a commit. A TPS composition takes
     /// the settings its preedit was last written under: a conversion is

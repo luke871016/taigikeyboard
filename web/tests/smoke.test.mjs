@@ -439,7 +439,53 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.ok(lastOf(capReply, "sokphahKeyboardCapTyped"));
     assert.equal(lastOf(capReply, "preedit")?.text, "c");
     cancel(session);
+
+    // Virtual syllable boundaries in Sok-phah preedit (CSS gaps on the page).
+    const multiLast = type(session, "tj5wzn5").at(-1);
+    assert.ok(multiLast);
+    const multiPreedit = lastOf(multiLast, "preedit");
+    assert.equal(multiPreedit?.text, "tj5wzn5");
+    assert.equal(multiPreedit?.caret, 7);
+    assert.deepEqual(multiPreedit?.boundaries, [3]);
+    cancel(session);
+
+    const partialLast = type(session, "tj5w").at(-1);
+    assert.ok(partialLast);
+    assert.deepEqual(lastOf(partialLast, "preedit")?.boundaries, [3]);
+    cancel(session);
+
+    const singleLast = type(session, "tj5").at(-1);
+    assert.ok(singleLast);
+    assert.equal(lastOf(singleLast, "preedit")?.boundaries, undefined);
+    cancel(session);
+
+    const hyphenLast = type(session, "tj5-wzn5").at(-1);
+    assert.ok(hyphenLast);
+    assert.equal(lastOf(hyphenLast, "preedit")?.boundaries, undefined);
+    cancel(session);
+
+    // Nailed prefix shifts the pending tail's virtual boundary offset.
+    const nailLast = type(session, "tj5wzn5gi2").at(-1);
+    assert.ok(nailLast);
+    assert.deepEqual(lastOf(nailLast, "preedit")?.boundaries, [3, 7]);
+    const nailTable = lastOf(nailLast, "lookupTable");
+    assert.ok(nailTable);
+    const taiIndex = nailTable.cells.findIndex((c) => c.text === "台");
+    assert.ok(taiIndex >= 0, "expected single-syllable 台 candidate");
+    session.clickCandidate(taiIndex);
+    const nailedReply = press(session, "Enter", "Enter");
+    const nailedPreedit = lastOf(nailedReply, "preedit");
+    assert.ok(nailedPreedit);
+    assert.equal(nailedPreedit.text, "台wzn5gi2");
+    assert.deepEqual(nailedPreedit.boundaries, [5]);
+    cancel(session);
   } finally {
     session.setSettings("{}");
   }
+
+  // Outside Sok-phah, TL preedit emits no virtual syllable boundaries.
+  const tlLast = type(session, "taiuan").at(-1);
+  assert.ok(tlLast);
+  assert.equal(lastOf(tlLast, "preedit")?.boundaries, undefined);
+  cancel(session);
 });

@@ -91,7 +91,7 @@ export interface WirePage {
 }
 
 export type WireEmit =
-  | { type: "preedit"; text: string; caret: number }
+  | { type: "preedit"; text: string; caret: number; boundaries?: number[] }
   | { type: "clearPreedit" }
   | { type: "commit"; text: string }
   | { type: "deleteSurrounding"; offset: number; count: number }
