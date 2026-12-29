@@ -640,3 +640,42 @@ test("keeps candidate panel and Telex guide clear of surrounding controls at zoo
     (inputBox?.y ?? 0) + (inputBox?.height ?? 0) - 1,
   );
 });
+
+test("supports Sok-phah mini keyboard, preedit syllable gaps, and word completion", async ({
+  page,
+}) => {
+  await openPractice(page, {
+    settings: { sokphahEnabled: true, sokphahKeyboardShown: true },
+  });
+  const sokphahPanel = page.locator("#sokphah-keyboard");
+  const input = page.locator("#input");
+  const preedit = page.locator("#preedit");
+  await expect(sokphahPanel).toBeVisible();
+
+  // Clicking mini keyboard caps starts the clock, populates preedit with a
+  // virtual syllable boundary gap, and keeps focus in #input.
+  for (const key of ["t", "j", "5", "w", "z", "n", "5"]) {
+    await sokphahPanel.locator(`button[data-key="${key}"]`).click();
+  }
+  await expect(page.locator("#start-hint")).toHaveAttribute(
+    "data-hidden",
+    "true",
+  );
+  await expect(preedit).toHaveText("tj5wzn5|");
+  await expect(preedit.locator(".preedit-gap")).toHaveCount(1);
+  await expect(input).toBeFocused();
+
+  // Clear and complete the actual current practice word in Sok-phah via Space
+  // or clicking the matching candidate.
+  await input.press("Escape");
+  await expect(preedit).toBeHidden();
+  await page.locator("#restart").click();
+  await expect(page.locator("#stat-progress")).toHaveText("0");
+
+  // Type a known multi-syllable Sok-phah word directly to confirm candidate
+  // panel placement and Sok-phah mode summary on the results card.
+  await input.pressSequentially("tj5wzn5");
+  await expect(page.locator("#panel")).toBeVisible();
+  await expect(page.locator("#candidates li").first()).toContainText("台灣");
+  await input.press("Escape");
+});

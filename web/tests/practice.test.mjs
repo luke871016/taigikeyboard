@@ -570,6 +570,56 @@ test("WASM: masked settings and dictionary locks stay active while underlying st
   );
 });
 
+test("WASM: Sok-phah types Hanji and POJ romanization practice words", () => {
+  /** @param {import("../types/shared.d.ts").Reply} reply */
+  const committedText = (reply) =>
+    reply.emits
+      .filter((emit) => emit.type === "commit")
+      .map((emit) => emit.text)
+      .join("");
+
+  const hanjiValues = { inputMode: "tl", sokphahEnabled: true };
+  const session = createLoadedSession(JSON.stringify({ values: hanjiValues }));
+
+  // 台灣 via primary diphthong+coda (`tj5wzn5`) and medial+packed alias (`tj5wud5`).
+  for (const keys of ["tj5wzn5", "tj5wud5"]) {
+    session.disarmAutoSpace();
+    type(session, keys);
+    const committed = committedText(press(session, "Enter", "Enter"));
+    assert.equal(committed, "台灣", `keys=${keys}`);
+    assert.equal(
+      checkPracticeAnswer(committed, wordOf("台灣"), hanjiValues),
+      "match",
+    );
+  }
+
+  // 轉來 with neutral tone (`tx2lj5`).
+  session.disarmAutoSpace();
+  type(session, "tx2lj5");
+  const tngCommitted = committedText(press(session, "Enter", "Enter"));
+  assert.equal(tngCommitted, "轉來");
+  assert.equal(
+    checkPracticeAnswer(tngCommitted, wordOf("轉來"), hanjiValues),
+    "match",
+  );
+
+  // POJ romanization output mode (`inputMode: "poj"`, `sokphahEnabled: true`, `isTranslateSwapped: false`).
+  const pojValues = {
+    inputMode: "poj",
+    sokphahEnabled: true,
+    isTranslateSwapped: false,
+  };
+  session.setSettings(JSON.stringify({ values: pojValues }));
+  session.disarmAutoSpace();
+  type(session, "tj5wzn5");
+  const pojCommitted = committedText(press(session, "Enter", "Enter"));
+  assert.equal(pojCommitted, "tâi-oân");
+  assert.equal(
+    checkPracticeAnswer(pojCommitted, wordOf("台灣"), pojValues),
+    "match",
+  );
+});
+
 test('practice.html keeps <form id="settings"> byte-identical to index.html', () => {
   /** @param {string} html */
   const extractForm = (html) => {

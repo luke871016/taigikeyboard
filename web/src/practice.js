@@ -30,6 +30,7 @@ import {
 } from "./settings.js";
 import { drawShortcuts } from "./shortcuts.js";
 import { drawBuild, Sidebar } from "./sidebar.js";
+import { SokphahKeyboard } from "./sokphah_keyboard.js";
 import { Surface } from "./surface.js";
 import { TelexGuide } from "./telex_guide.js";
 import { TpsKeyboard } from "./tps_keyboard.js";
@@ -42,6 +43,7 @@ import { TpsKeyboard } from "./tps_keyboard.js";
 /** @typedef {import("../types/shared.d.ts").WireEmit} WireEmit */
 /** @typedef {import("../types/shared.d.ts").WireModeLine} WireModeLine */
 /** @typedef {import("../types/shared.d.ts").WireShortcuts} WireShortcuts */
+/** @typedef {import("../types/shared.d.ts").WireSokphahRow} WireSokphahRow */
 /** @typedef {import("../types/shared.d.ts").WireTelexGuide} WireTelexGuide */
 /** @typedef {import("../types/shared.d.ts").WireTpsRow} WireTpsRow */
 
@@ -220,6 +222,22 @@ const tpsKeyboard = new TpsKeyboard(
   },
 );
 
+const sokphahKeyboard = new SokphahKeyboard(
+  requireElement("sokphah-keyboard"),
+  (key) => {
+    if (practice.status === "finished" || session === null) {
+      return;
+    }
+    focusInput();
+    if (surface.takeForeignChange()) {
+      run((current) => current.caretMoved());
+    }
+    startClockOnTyping();
+    syncHostCursor();
+    apply(call((current) => current.sokphahKeyPress(key)));
+  },
+);
+
 const telexGuide = new TelexGuide(requireElement("telex-guide"));
 const sidebar = new Sidebar(
   requireElement("sidebar-toggle"),
@@ -382,7 +400,11 @@ function currentModeSummary() {
       : prompt.scriptMode === "tps"
         ? translate("settings.tpsMode")
         : translate("settings.outputScriptRoman");
-  return `${inputMode} → ${outputLabel}`;
+  const inputLabel =
+    values.sokphahEnabled === true && values.inputMode !== "tps"
+      ? `${inputMode} · ${translate("settings.sokPhahMode")}`
+      : inputMode;
+  return `${inputLabel} → ${outputLabel}`;
 }
 
 /**
@@ -844,6 +866,11 @@ async function start() {
     tpsKeyboard.draw(
       /** @type {WireTpsRow[]} */ (JSON.parse(starting.tpsKeyboardRows())),
     );
+    sokphahKeyboard.draw(
+      /** @type {WireSokphahRow[]} */ (
+        JSON.parse(starting.sokphahKeyboardRows())
+      ),
+    );
     redrawTelexGuide();
     redrawModeLine();
     if (practice.status !== "finished") {
@@ -899,7 +926,7 @@ function call(action) {
 function applyEmit(emit) {
   switch (emit.type) {
     case "preedit":
-      panel.showPreedit(emit.text, emit.caret);
+      panel.showPreedit(emit.text, emit.caret, emit.boundaries);
       break;
     case "clearPreedit":
       panel.clearPreedit();
@@ -935,6 +962,9 @@ function applyEmit(emit) {
       break;
     case "tpsKeyboardCapTyped":
       tpsKeyboard.flash(emit.row, emit.cap);
+      break;
+    case "sokphahKeyboardCapTyped":
+      sokphahKeyboard.flash(emit.row, emit.cap);
       break;
   }
 }
@@ -1193,7 +1223,11 @@ document.addEventListener(
     if (skipsCommit) {
       return;
     }
-    if (!panel.contains(target) && !tpsKeyboard.contains(target)) {
+    if (
+      !panel.contains(target) &&
+      !tpsKeyboard.contains(target) &&
+      !sokphahKeyboard.contains(target)
+    ) {
       run((current) => current.caretMoved());
       apply(call((current) => current.commitComposition()));
     } else {

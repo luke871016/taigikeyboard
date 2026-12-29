@@ -41,6 +41,12 @@
           <label class="setting"><span data-i18n="desktop.shortcutShowTpsKeyboard">Show Mini Keyboard</span>
             <input type="checkbox" name="tpsKeyboardShown">
           </label>
+          <label class="setting"><span data-i18n="settings.sokPhahMode">Sok-phah</span>
+            <input type="checkbox" name="sokphahEnabled">
+          </label>
+          <label class="setting"><span data-i18n="desktop.shortcutShowSokPhahKeyboard">Show Sok-phah Mini Keyboard</span>
+            <input type="checkbox" name="sokphahKeyboardShown">
+          </label>
           <label class="setting"><span data-i18n="settings.toneInputScheme">Tone Keys</span>
             <select name="toneInputScheme">
               <option value="standard" selected data-i18n="settings.toneSchemeStandard">Numeric Tones</option>
@@ -439,6 +445,7 @@
         </div>
       </div>
       <section id="tps-keyboard" data-i18n-aria-label="desktop.shortcutShowTpsKeyboard"></section>
+      <section id="sokphah-keyboard" data-i18n-aria-label="desktop.shortcutShowSokPhahKeyboard"></section>
       <p id="message" class="unseen" role="status" data-state="loading"></p>
       <div id="spoken" class="unseen" aria-live="polite"></div>
     </main>
