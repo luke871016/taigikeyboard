@@ -619,22 +619,22 @@ mod nasal_oo_alias_face_tests {
     }
 
     #[test]
-    fn sh_toneless_and_prefix_guards_accept_nnh_jh_and_j_variants() {
-        assert!(matches_continuous_toneless_key("sh:hoj", "honnh"));
-        assert!(matches_continuous_toneless_key("sh:hojh", "honnh"));
-        assert!(matches_continuous_toneless_key("sh:hoj", "honn"));
-        assert!(!matches_continuous_toneless_key("sh:hojh", "honn"));
+    fn sh_toneless_and_prefix_guards_accept_nnh_lh_and_l_variants() {
+        assert!(matches_continuous_toneless_key("sh:hol", "honnh"));
+        assert!(matches_continuous_toneless_key("sh:holh", "honnh"));
+        assert!(matches_continuous_toneless_key("sh:hol", "honn"));
+        assert!(!matches_continuous_toneless_key("sh:holh", "honn"));
         assert!(matches_continuous_toneless_prefix_key(
-            "sh:dejv",
+            "sh:dely",
             "khennh-tham"
         ));
         assert!(matches_continuous_toneless_prefix_key(
-            "sh:dejhv",
+            "sh:delhy",
             "khennh-tham"
         ));
-        assert!(!matches_continuous_toneless_key("sh:hxji", "huann-hí"));
+        assert!(!matches_continuous_toneless_key("sh:hzli", "huann-hí"));
         assert!(!matches_continuous_toneless_prefix_key(
-            "sh:hxji",
+            "sh:hzli",
             "huann-hí"
         ));
     }

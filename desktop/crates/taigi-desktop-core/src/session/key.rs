@@ -691,7 +691,7 @@ pub fn tps_shift_tap(
 
 /// A click on a cap of the on-screen Sok-phah mini keyboard: types that key
 /// directly into the composition (unfocusing any focused list), ignored
-/// outside Sok-phah, off the 37-cap panel, or in English mode.
+/// outside Sok-phah, off the 36-cap panel, or in English mode.
 pub fn sokphah_keyboard_press(
     runtime: &DesktopRuntime,
     token: ContextToken,

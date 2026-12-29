@@ -127,11 +127,15 @@ fn sokphah_typing_oov_enter_and_mini_keyboard_press() {
         .iter()
         .any(|emit| matches!(emit, Emit::SokphahKeyboardCapTyped(_))));
     assert!(is_composing(&fixture.runtime, TOKEN));
-    let semi_emits = sokphah_keyboard_press(&fixture.runtime, TOKEN, &mut fixture.state, ";");
-    assert!(semi_emits
+    let zero_init_emits = sokphah_keyboard_press(&fixture.runtime, TOKEN, &mut fixture.state, "w");
+    assert!(zero_init_emits
         .iter()
         .any(|emit| matches!(emit, Emit::SokphahKeyboardCapTyped(_))));
     assert!(is_composing(&fixture.runtime, TOKEN));
+    assert!(
+        sokphah_keyboard_press(&fixture.runtime, TOKEN, &mut fixture.state, ";").is_empty(),
+        "; is off the 36-cap panel and must be ignored"
+    );
 }
 
 #[test]
@@ -196,7 +200,7 @@ fn sokphah_poj_output_and_toggle_romanization_stays_in_sokphah() {
 
 #[test]
 fn sokphah_punctuation_idle_and_mid_composition() {
-    // Default Hanji-first full-width punctuation: idle `;` starts composing `;`, `'` -> `、`.
+    // Default Hanji-first full-width punctuation: idle `;` -> `；`, `'` -> `、`.
     let mut fixture = Fixture::new();
     let semi = process_key(
         &fixture.runtime,
@@ -204,17 +208,13 @@ fn sokphah_punctuation_idle_and_mid_composition() {
         &mut fixture.state,
         &KeyEventSnapshot::text(";", KeyModifiers::NONE),
     );
-    assert!(semi.handled, "idle ; starts composing zero-initial");
-    assert!(is_composing(&fixture.runtime, TOKEN));
+    assert!(semi.handled, "idle ; writes full-width semicolon");
     assert!(
-        !semi
-            .emits
-            .iter()
-            .any(|emit| matches!(emit, Emit::Commit(_))),
-        "idle ; must not commit punctuation, got {:?}",
+        semi.emits.contains(&Emit::Commit("；".into())),
+        "idle ;: expected Commit(；), got {:?}",
         semi.emits
     );
-    end_session(&fixture.runtime, TOKEN, &mut fixture.state);
+    assert!(!is_composing(&fixture.runtime, TOKEN));
 
     let reply = process_key(
         &fixture.runtime,
@@ -257,7 +257,7 @@ fn sokphah_punctuation_idle_and_mid_composition() {
     }
     drop(fixture);
 
-    // Romanization Only (half-width punctuation): idle `;` starts composing, `'` passes through.
+    // Romanization Only (half-width punctuation): idle `;` and `'` both pass through.
     let mut half_width = SettingsDocument::default();
     half_width.set_bool(&keys::IS_SOKPHAH_ENABLED, true);
     half_width.set_choice(
@@ -272,11 +272,11 @@ fn sokphah_punctuation_idle_and_mid_composition() {
         &KeyEventSnapshot::text(";", KeyModifiers::NONE),
     );
     assert!(
-        semi.handled,
-        "idle half-width ; starts composing zero-initial"
+        !semi.handled,
+        "idle half-width ; should pass through, got {:?}",
+        semi.emits
     );
-    assert!(is_composing(&fixture.runtime, TOKEN));
-    end_session(&fixture.runtime, TOKEN, &mut fixture.state);
+    assert!(semi.emits.is_empty());
 
     let reply = process_key(
         &fixture.runtime,

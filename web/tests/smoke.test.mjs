@@ -295,14 +295,14 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     const rows = JSON.parse(session.sokphahKeyboardRows());
     assert.deepEqual(
       rows.map((/** @type {{ caps: unknown[] }} */ row) => row.caps.length),
-      [10, 10, 10, 7],
+      [10, 10, 9, 7],
     );
 
     const tlLine = JSON.parse(session.modeLine());
     assert.equal(tlLine.script, "Tâi-lô · Sok-phah");
 
-    // Passive live window shows `'`, `/` quick-pick labels on slots 1/2, keeps cursorVisible: true, and digits type tones.
-    const replies = type(session, "td5;xn5");
+    // Passive live window shows `;`, `'`, `/` quick-pick labels on slots 1/2/3, keeps cursorVisible: true, and digits type tones.
+    const replies = type(session, "tj5wud5");
     const last = replies.at(-1);
     assert.ok(last);
     const passiveTable = lastOf(last, "lookupTable");
@@ -310,9 +310,9 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.equal(passiveTable.cursorVisible, true);
     assert.deepEqual(passiveTable.labels, [
       "",
+      ";",
       "'",
       "/",
-      "",
       "",
       "",
       "",
@@ -332,9 +332,9 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.ok(unfocusedTable);
     assert.deepEqual(unfocusedTable.labels, [
       "",
+      ";",
       "'",
       "/",
-      "",
       "",
       "",
       "",
@@ -343,48 +343,51 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     ]);
     cancel(session);
 
-    // Passive `'` picks slot 1 (2nd candidate) and `/` picks slot 2 (3rd candidate).
-    const td5Last = type(session, "td5").at(-1);
-    assert.ok(td5Last);
-    const td5Table = lastOf(td5Last, "lookupTable");
-    assert.ok(td5Table && td5Table.cells.length >= 3);
-    const secondText = td5Table.cells[1].text;
-    const thirdText = td5Table.cells[2].text;
-    const pickSecond = press(session, "'", "Quote");
+    // Passive `;` picks slot 1 (2nd candidate), `'` picks slot 2 (3rd), `/` picks slot 3 (4th).
+    const tj5Last = type(session, "tj5").at(-1);
+    assert.ok(tj5Last);
+    const tj5Table = lastOf(tj5Last, "lookupTable");
+    assert.ok(tj5Table && tj5Table.cells.length >= 4);
+    const secondText = tj5Table.cells[1].text;
+    const thirdText = tj5Table.cells[2].text;
+    const fourthText = tj5Table.cells[3].text;
+    const pickSecond = press(session, ";", "Semicolon");
     assert.equal(lastOf(pickSecond, "commit")?.text, secondText);
 
-    type(session, "td5");
-    const pickThird = press(session, "/", "Slash");
+    type(session, "tj5");
+    const pickThird = press(session, "'", "Quote");
     assert.equal(lastOf(pickThird, "commit")?.text, thirdText);
 
-    // Idle `;` starts composing zero-initial; idle `'` types full-width `、`; mid-composition `\` commits slot 0 + `、`.
+    type(session, "tj5");
+    const pickFourth = press(session, "/", "Slash");
+    assert.equal(lastOf(pickFourth, "commit")?.text, fourthText);
+
+    // Idle `;` types full-width `；`; idle `'` types full-width `、`; mid-composition `\` commits slot 0 + `、`.
     const idleSemi = press(session, ";", "Semicolon");
-    assert.equal(idleSemi.handled, true);
-    assert.equal(lastOf(idleSemi, "preedit")?.text, ";");
-    cancel(session);
+    assert.equal(lastOf(idleSemi, "commit")?.text, "；");
     const idleQuote = press(session, "'", "Quote");
     assert.equal(lastOf(idleQuote, "commit")?.text, "、");
 
-    // Zero-initial syllabic nasal `;m7` resolves `毋`.
-    const m7Last = type(session, ";m7").at(-1);
+    // Zero-initial syllabic nasal `wm7` resolves `毋`.
+    const m7Last = type(session, "wm7").at(-1);
     assert.ok(m7Last);
     const m7Table = lastOf(m7Last, "lookupTable");
     assert.ok(m7Table?.cells.some((c) => c.text === "毋"));
     cancel(session);
 
-    // Packed `-n`/`-ng` closed finals: `ls5` -> `人`, `kp2` -> `講`.
+    // Packed `-n`/`-ng` closed finals: `ls5` -> `人`, `kc2` -> `講`.
     const ls5Last = type(session, "ls5").at(-1);
     assert.ok(ls5Last);
     const ls5Table = lastOf(ls5Last, "lookupTable");
     assert.ok(ls5Table?.cells.some((c) => c.text === "人"));
     cancel(session);
-    const kp2Last = type(session, "kp2").at(-1);
-    assert.ok(kp2Last);
-    const kp2Table = lastOf(kp2Last, "lookupTable");
-    assert.ok(kp2Table?.cells.some((c) => c.text === "講"));
+    const kc2Last = type(session, "kc2").at(-1);
+    assert.ok(kc2Last);
+    const kc2Table = lastOf(kc2Last, "lookupTable");
+    assert.ok(kc2Table?.cells.some((c) => c.text === "講"));
     cancel(session);
 
-    const backLast = type(session, "td5;xn5").at(-1);
+    const backLast = type(session, "tj5wud5").at(-1);
     assert.ok(backLast);
     const firstText = lastOf(backLast, "lookupTable")?.cells[0].text;
     assert.ok(firstText);
@@ -392,7 +395,7 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.equal(lastOf(backslash, "commit")?.text, `${firstText}、`);
 
     // Enter commits slot 0 directly from passive mode.
-    type(session, "td5;xn5");
+    type(session, "tj5wud5");
     const committed = press(session, "Enter", "Enter");
     assert.equal(lastOf(committed, "commit")?.text, "台灣");
 

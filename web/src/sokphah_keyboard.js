@@ -8,7 +8,7 @@
 const FLASH_MS = 150;
 
 const LEGEND_TEXT =
-  "∅=; · ∅m=;m · ∅ng=;y · c=-an l=-in t=-un s=-ang n=-ing p=-ong · iau=zu uai=xi · -nnh=j/jh · +r";
+  "∅=w · ∅m=wm · ∅ng=wv · d=-an p=-in t=-un s=-ang n=-ing c=-ong · i/u+d/s/c · iau=ig uai=uj · -nnh=l/lh · +r";
 
 /**
  * @param {string} text

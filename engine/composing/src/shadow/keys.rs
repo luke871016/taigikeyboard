@@ -48,7 +48,6 @@ use super::{fused_shadow, fused_shadow_with_barriers, lookup_form, strip_tones_f
 fn span_is_fully_toned_with(
     span: &str,
     barriers: &[usize],
-    is_body_byte: fn(u8) -> bool,
     is_valid_group: fn(&str) -> bool,
 ) -> bool {
     if span.is_empty() {
@@ -67,7 +66,7 @@ fn span_is_fully_toned_with(
                 return false;
             }
             group_start = i + 1;
-        } else if !is_body_byte(b) {
+        } else if !b.is_ascii_alphabetic() {
             return false; // leaked hyphen / non-ASCII — not a clean toned reading
         }
     }
@@ -76,21 +75,13 @@ fn span_is_fully_toned_with(
 }
 
 fn span_is_fully_toned_ascii(span: &str, barriers: &[usize]) -> bool {
-    span_is_fully_toned_with(
-        span,
-        barriers,
-        |b| b.is_ascii_alphabetic(),
-        phonetics::is_valid_syllable,
-    )
+    span_is_fully_toned_with(span, barriers, phonetics::is_valid_syllable)
 }
 
 fn span_is_fully_toned_sh(span: &str, barriers: &[usize]) -> bool {
-    span_is_fully_toned_with(
-        span,
-        barriers,
-        |b| b.is_ascii_alphabetic() || b == b';',
-        |group| phonetics::decode_sh_syllable(group).is_some(),
-    )
+    span_is_fully_toned_with(span, barriers, |group| {
+        phonetics::decode_sh_syllable(group).is_some()
+    })
 }
 
 /// TPS analogue of [`span_is_fully_toned_ascii`]: true iff `span` matches the
@@ -1018,10 +1009,6 @@ pub(crate) fn span_min_syllable_count(
 /// row never reaches the walker. This is a rule for STORED readings only:
 /// a typed TL / POJ space stays a word boundary in the lattice. TPS keeps
 /// its own space handling (the separator pass strips it).
-fn is_sh_toneless_byte(b: u8) -> bool {
-    b.is_ascii_lowercase() || b == b';'
-}
-
 pub(crate) fn custom_toneless_key(roman: &str, mode: InputMode) -> Option<String> {
     let reading = match mode {
         // A TL / POJ stored reading is keyed by its Bopomofo face — what a
@@ -1033,7 +1020,7 @@ pub(crate) fn custom_toneless_key(roman: &str, mode: InputMode) -> Option<String
         InputMode::Tps => roman.to_owned(),
         InputMode::Sh => {
             let body = phonetics::sh_notone_from_tl(&phonetics::api::custom_search_reading(roman))?;
-            if body.is_empty() || !body.bytes().all(is_sh_toneless_byte) {
+            if body.is_empty() || !body.bytes().all(|b| b.is_ascii_lowercase()) {
                 return None;
             }
             let prefix = KeyFamily::Sh.prefix();
@@ -1088,8 +1075,7 @@ fn toneless_edge_key_of(reading: &str, mode: InputMode) -> Option<String> {
         InputMode::Tps => toneless
             .chars()
             .all(|c| phonetics::is_tps_char(c) && !phonetics::is_tps_tone_mark(c)),
-        InputMode::Sh => toneless.bytes().all(is_sh_toneless_byte),
-        InputMode::Tl | InputMode::Poj | InputMode::English => {
+        InputMode::Tl | InputMode::Poj | InputMode::Sh | InputMode::English => {
             toneless.bytes().all(|b| b.is_ascii_lowercase())
         }
     };
@@ -1105,7 +1091,7 @@ fn toneless_edge_key_of(reading: &str, mode: InputMode) -> Option<String> {
 }
 
 /// All toneless walker edge keys for a stored custom/learned reading in `mode`.
-/// For `InputMode::Sh`, returns primary (`jh`) plus `-nnh` short-alias (`j`)
+/// For `InputMode::Sh`, returns primary (`lh`) plus `-nnh` short-alias (`l`)
 /// variants (`D1` Option A); for all other modes, delegates to [`custom_toneless_key`].
 pub(crate) fn custom_toneless_keys(roman: &str, mode: InputMode) -> Vec<String> {
     if mode != InputMode::Sh {
@@ -1119,7 +1105,7 @@ pub(crate) fn custom_toneless_keys(roman: &str, mode: InputMode) -> Vec<String> 
     let prefix = KeyFamily::Sh.prefix();
     variants
         .into_iter()
-        .filter(|body| !body.is_empty() && body.bytes().all(is_sh_toneless_byte))
+        .filter(|body| !body.is_empty() && body.bytes().all(|b| b.is_ascii_lowercase()))
         .map(|body| format!("{prefix}{body}"))
         .collect()
 }
@@ -2023,23 +2009,24 @@ mod tests {
     }
 
     #[test]
-    fn span_is_fully_toned_sh_accepts_zero_initial_semicolon_and_packed_finals() {
-        assert!(span_is_fully_toned_sh(";m7", &[]));
-        assert_eq!(fst_body_for_span(";m7", InputMode::Sh, &[]), ";m7");
-        assert!(span_is_fully_toned_sh("td5;xn5", &[]));
-        assert_eq!(fst_body_for_span("td5;xn5", InputMode::Sh, &[]), "td5;xn5");
-        assert!(span_is_fully_toned_sh("ls5kp2", &[]));
-        assert!(!span_is_fully_toned_sh("td;xn5", &[]));
+    fn span_is_fully_toned_sh_accepts_zero_initial_and_packed_finals() {
+        assert!(span_is_fully_toned_sh("wm7", &[]));
+        assert_eq!(fst_body_for_span("wm7", InputMode::Sh, &[]), "wm7");
+        assert!(span_is_fully_toned_sh("tj5wud5", &[]));
+        assert_eq!(fst_body_for_span("tj5wud5", InputMode::Sh, &[]), "tj5wud5");
+        assert!(span_is_fully_toned_sh("ls5kc2", &[]));
+        assert!(!span_is_fully_toned_sh("tjwud5", &[]));
         assert!(!span_is_fully_toned_sh("mm7", &[]));
-        assert!(span_is_fully_toned_sh("td5;xn5", &[3]));
-        assert!(!span_is_fully_toned_sh("td5;xn5", &[4]));
+        assert!(!span_is_fully_toned_sh(";m7", &[]));
+        assert!(span_is_fully_toned_sh("tj5wud5", &[3]));
+        assert!(!span_is_fully_toned_sh("tj5wud5", &[4]));
         assert_eq!(
-            build_partial_prefix_key(";m7", InputMode::Sh),
-            Some(((0, 3), "sh:;m7".to_string()))
+            build_partial_prefix_key("wm7", InputMode::Sh),
+            Some(((0, 3), "sh:wm7".to_string()))
         );
         assert_eq!(
-            build_partial_prefix_key("td5;xn5", InputMode::Sh),
-            Some(((0, 7), "sh:td5;xn5".to_string()))
+            build_partial_prefix_key("tj5wud5", InputMode::Sh),
+            Some(((0, 7), "sh:tj5wud5".to_string()))
         );
     }
 

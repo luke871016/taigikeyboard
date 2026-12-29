@@ -1217,12 +1217,12 @@ summary:focus-visible {
   color: inherit;
 }
 
-/* Ten keys wide on the top two rows (1–9, - and Q–P) and home row (A–L, ; at indent 0.75). */
+/* Ten keys wide on the top two rows (1–9, - and Q–P). */
 .sokphah-row {
-  --sokphah-cap: min(3.75rem, 100cqw / 10.75);
+  --sokphah-cap: min(3.75rem, 100cqw / 10.5);
   display: flex;
   flex: none;
-  width: calc(10.75 * var(--sokphah-cap));
+  width: calc(10.5 * var(--sokphah-cap));
   margin-inline: auto;
   padding-left: calc(var(--indent) * var(--sokphah-cap));
 }

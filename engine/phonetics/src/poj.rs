@@ -32,8 +32,16 @@ pub fn apply_poj_tone_literal(syllable: &str, tone: &str) -> String {
 }
 
 fn tl_final_to_poj(final_str: &str) -> String {
+    match final_str {
+        "ing" => return "eng".to_string(),
+        "ik" => return "ek".to_string(),
+        _ => {}
+    }
     let mut result = final_str.to_string();
     for (tl_part, poj_part) in POJ_FINAL_SUBSTITUTIONS {
+        if matches!(*tl_part, "ing" | "ik") {
+            continue;
+        }
         result = result.replace(tl_part, poj_part);
     }
     result

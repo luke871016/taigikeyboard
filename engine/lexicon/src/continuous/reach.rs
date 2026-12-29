@@ -242,8 +242,8 @@ impl<'a> SyllableReach<'a> {
                 let mut fallback = None;
                 for variant in phonetics::sh_num_syllable_ends_variants_from_tl(record_tl)? {
                     if let Some(ends) = Self::covering(matched_body, variant, toneless) {
-                        // Prefer an exact variant (`"hoj"` on `"honnh"` has ends `[3]`,
-                        // whereas `"hojh"` also prefix-matches with ends `[4]`).
+                        // Prefer an exact variant (`"hol"` on `"honnh"` has ends `[3]`,
+                        // whereas `"holh"` also prefix-matches with ends `[4]`).
                         if ends.last().copied() == Some(matched_body.len() as u32) {
                             return Some(ends);
                         }
@@ -306,23 +306,23 @@ mod tests {
     }
 
     #[test]
-    fn custom_reach_and_admits_handle_sh_nnh_jh_and_j_variants() {
-        for key in ["sh:hoj", "sh:hoj4", "sh:hojh", "sh:hojh4"] {
+    fn custom_reach_and_admits_handle_sh_nnh_lh_and_l_variants() {
+        for key in ["sh:hol", "sh:hol4", "sh:holh", "sh:holh4"] {
             let fused = fused_custom_typed_key(key);
             assert_eq!(custom_reach(&fused, "honnh"), CustomReach::Exact, "{key}");
             let reach = SyllableReach::new(key).unwrap();
             assert!(reach.admits(key, "honnh"), "{key}");
         }
         assert_eq!(
-            custom_reach(&fused_custom_typed_key("sh:dejvam"), "khennh-tham"),
+            custom_reach(&fused_custom_typed_key("sh:delyam"), "khennh-tham"),
             CustomReach::Exact
         );
         assert_eq!(
-            custom_reach(&fused_custom_typed_key("sh:dejhvam"), "khennh-tham"),
+            custom_reach(&fused_custom_typed_key("sh:delhyam"), "khennh-tham"),
             CustomReach::Exact
         );
         assert_eq!(
-            custom_reach(&fused_custom_typed_key("sh:hoj"), "honnh-á"),
+            custom_reach(&fused_custom_typed_key("sh:hol"), "honnh-á"),
             CustomReach::Unreached
         );
     }

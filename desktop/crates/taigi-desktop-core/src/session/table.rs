@@ -465,7 +465,7 @@ mod tests {
         settings.set_bool(&keys::IS_SOKPHAH_ENABLED, true);
         let mut state = EngineState::default();
         let passive = table_content(&state, &settings, CandidateSlotKeySet::Digits);
-        assert_eq!(passive.labels, ["", "'", "/", "", "", "", "", "", ""]);
+        assert_eq!(passive.labels, ["", ";", "'", "/", "", "", "", "", ""]);
         assert!(passive.cursor_visible);
 
         state.selection = ListSelection::new(5);
@@ -473,7 +473,7 @@ mod tests {
         let passive_shifted = table_content(&state, &settings, CandidateSlotKeySet::Digits);
         assert_eq!(
             passive_shifted.labels,
-            ["", "", "'", "/", "", "", "", "", ""]
+            ["", "", ";", "'", "/", "", "", "", ""]
         );
         assert!(passive_shifted.cursor_visible);
 

@@ -665,19 +665,19 @@ mod tests {
         assert_eq!(stats.poj_lines_in, 1);
         assert_eq!(stats.tps_lines_in, 1);
         // tl: 6 (tai, tai5, honnh, honnh4, plus nasal-oo alias hoonnh, hoonnh4),
-        // sh: 6 (td, td5, hojh, hojh4, hoj, hoj4), poj: 2 (chit, chit8),
+        // sh: 6 (tj, tj5, holh, holh4, hol, hol4), poj: 2 (chit, chit8),
         // tps: 2 (toneless, +tone) → 16 distinct.
         assert_eq!(stats.distinct_keys_out, 16);
         let bytes = std::fs::read(&out).expect("read out");
         let set = fst::Set::new(bytes).expect("parse fst");
         assert!(set.contains(b"tl:tai"));
         assert!(set.contains(b"tl:tai5"));
-        assert!(set.contains(b"sh:td"));
-        assert!(set.contains(b"sh:td5"));
-        assert!(set.contains(b"sh:hojh"));
-        assert!(set.contains(b"sh:hojh4"));
-        assert!(set.contains(b"sh:hoj"));
-        assert!(set.contains(b"sh:hoj4"));
+        assert!(set.contains(b"sh:tj"));
+        assert!(set.contains(b"sh:tj5"));
+        assert!(set.contains(b"sh:holh"));
+        assert!(set.contains(b"sh:holh4"));
+        assert!(set.contains(b"sh:hol"));
+        assert!(set.contains(b"sh:hol4"));
         assert!(set.contains(b"poj:chit"));
         assert!(set.contains(b"poj:chit8"));
         assert!(set.contains("tps:\u{3110}\u{3127}".as_bytes()));
