@@ -51,7 +51,8 @@ fn continuous_sokphah_core_nasals_dialectals_and_boundaries() {
         ("tj5gi2", "台語"),
         ("cqh", "食"),
         ("wm", "毋"),
-        ("wv", "黃"),
+        ("wx", "黃"),
+        ("wvx", "用"),
         ("wic", "用"),
         ("wig", "妖"),
         ("wuj", "歪"),
@@ -146,9 +147,12 @@ fn d7c_tl_vs_poj_output_and_d10_recasing() {
         "POJ output should render chia̍h; got {poj_cqh:?}"
     );
 
-    // D10 recasing: per-syllable and all-caps.
+    // D10 recasing: per-syllable and all-caps (primary diphthong+coda and medial+packed alias).
     assert!(fetch_sh("Cqh", false).iter().any(|c| c.1 == "Tsia̍h"));
     assert!(fetch_sh("CQH", false).iter().any(|c| c.1 == "TSIA̍H"));
+    assert!(fetch_sh("Tjwzn", false).iter().any(|c| c.1 == "Tâi-uân"));
+    assert!(fetch_sh("TjWzn", false).iter().any(|c| c.1 == "Tâi-Uân"));
+    assert!(fetch_sh("TjWzn", true).iter().any(|c| c.1 == "Tâi-Oân"));
     assert!(fetch_sh("Tjwud", false).iter().any(|c| c.1 == "Tâi-uân"));
     assert!(fetch_sh("TjWud", false).iter().any(|c| c.1 == "Tâi-Uân"));
     assert!(fetch_sh("TjWud", true).iter().any(|c| c.1 == "Tâi-Oân"));
@@ -159,11 +163,13 @@ fn zero_initial_disambiguation_and_custom_learned_rows() {
     if !production_lexicon_ready() {
         return;
     }
-    let tj_wud = fetch_sh("tjwud", false);
-    assert!(
-        has_hanji(&tj_wud, "台灣"),
-        "tjwud should surface 台灣; got {tj_wud:?}"
-    );
+    for query in ["tjwzn", "tjwud"] {
+        let tj_u = fetch_sh(query, false);
+        assert!(
+            has_hanji(&tj_u, "台灣"),
+            "{query} should surface 台灣; got {tj_u:?}"
+        );
+    }
     let beh_u = fetch_sh("behwu", false);
     assert!(
         beh_u
@@ -177,37 +183,39 @@ fn zero_initial_disambiguation_and_custom_learned_rows() {
         "behu must not split into zero-initial beh-ū without `w`; got {behu:?}"
     );
 
-    let custom_cells = fetch_cells(
-        &sh_config(false),
-        "tjwud",
-        Fetch {
-            custom: vec![CustomEntry {
-                roman: "tâi-uân".into(),
-                hanji: Some("自訂台灣".into()),
-            }],
-            ..Default::default()
-        },
-    );
-    assert!(
-        has_hanji(&custom_cells, "自訂台灣"),
-        "custom tâi-uân should surface under sh tjwud; got {custom_cells:?}"
-    );
+    for query in ["tjwzn", "tjwud"] {
+        let custom_cells = fetch_cells(
+            &sh_config(false),
+            query,
+            Fetch {
+                custom: vec![CustomEntry {
+                    roman: "tâi-uân".into(),
+                    hanji: Some("自訂台灣".into()),
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(
+            has_hanji(&custom_cells, "自訂台灣"),
+            "custom tâi-uân should surface under sh {query}; got {custom_cells:?}"
+        );
 
-    let learned_cells = fetch_cells(
-        &sh_config(false),
-        "tjwud",
-        Fetch {
-            learned: vec![LearnedEntry {
-                canonical_tl: "tâi-uân".into(),
-                hanji: "學過台灣".into(),
-            }],
-            ..Default::default()
-        },
-    );
-    assert!(
-        has_hanji(&learned_cells, "學過台灣"),
-        "learned tâi-uân should surface under sh tjwud; got {learned_cells:?}"
-    );
+        let learned_cells = fetch_cells(
+            &sh_config(false),
+            query,
+            Fetch {
+                learned: vec![LearnedEntry {
+                    canonical_tl: "tâi-uân".into(),
+                    hanji: "學過台灣".into(),
+                }],
+                ..Default::default()
+            },
+        );
+        assert!(
+            has_hanji(&learned_cells, "學過台灣"),
+            "learned tâi-uân should surface under sh {query}; got {learned_cells:?}"
+        );
+    }
 }
 
 #[test]
@@ -223,9 +231,12 @@ fn packed_closed_finals_surface_expected_hanji() {
         ("kn1", "經"),
         ("kd1", "間"),
         ("kt1", "君"),
+        ("tjwzn", "台灣"),
         ("tjwud", "台灣"),
-        // Uniform medial + packed -n/-ng and 1+2 triphthongs
+        // Primary diphthong+coda and dual-accepted medial+packed -n/-ng, plus 1+2 triphthongs
+        ("tvx7wig3", "重要"),
         ("tic7wig3", "重要"),
+        ("su2wvx7", "使用"),
         ("su2wic7", "使用"),
         ("kuj1", "乖"),
     ] {

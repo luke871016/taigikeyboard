@@ -305,11 +305,12 @@ fn ingest_family(
                         }
                     }
                     // Emit Sok-phah (`sh:`) keys alongside `tl:` (D6a: strict o/oo, no oonn alias;
-                    // D1 Option A: emit both primary `jh` and short alias `j` for `-nnh`).
+                    // D1 Option A / D2: emit both primary and alias for `-nnh` (`lh`/`l`) and
+                    // medial finals (`qn/qx/vx/zn/zx` + `id/is/ic/ud/us`)).
                     if matches!(family, Family::Tl) {
                         if let Some(sh_toneless) = encode_tl_syllable(&canonical_toneless, "") {
                             let sh_spellings = std::iter::once(sh_toneless.clone())
-                                .chain(phonetics::sh_nnh_short_alias(&sh_toneless));
+                                .chain(phonetics::sh_syllable_alias(&sh_toneless));
                             for spelling in sh_spellings {
                                 sh_valid_syllables += 1;
                                 keys.push(format!("sh:{spelling}"));
@@ -730,6 +731,43 @@ mod tests {
         // POJ family must remain isolated to explicit POJ inputs.
         assert!(!set.contains(b"poj:teng2"));
         assert!(!set.contains(b"poj:geng5"));
+        let _ = std::fs::remove_file(tl);
+        let _ = std::fs::remove_file(poj);
+        let _ = std::fs::remove_file(tps);
+        let _ = std::fs::remove_file(out);
+    }
+
+    #[test]
+    fn sh_emits_primary_diphthong_coda_and_medial_packed_aliases() {
+        let tl = write_temp("tl-d2-med", "uan5\ntiong7\n");
+        let poj = write_temp("poj-d2-med", "chit8\n");
+        let tps = write_temp("tps-d2-med", "\u{3110}\u{3127}\u{02cb}\n");
+        let out = write_temp("out-d2-med", "");
+        run_build(
+            out.to_str().unwrap(),
+            tl.to_str().unwrap(),
+            poj.to_str().unwrap(),
+            tps.to_str().unwrap(),
+        )
+        .expect("d2 medial build should succeed");
+        let bytes = std::fs::read(&out).expect("read out");
+        let set = fst::Set::new(bytes).expect("parse fst");
+        for key in [
+            b"sh:wzn".as_slice(),
+            b"sh:wzn5",
+            b"sh:wud",
+            b"sh:wud5",
+            b"sh:tvx",
+            b"sh:tvx7",
+            b"sh:tic",
+            b"sh:tic7",
+        ] {
+            assert!(
+                set.contains(key),
+                "missing {:?}",
+                std::str::from_utf8(key).unwrap()
+            );
+        }
         let _ = std::fs::remove_file(tl);
         let _ = std::fs::remove_file(poj);
         let _ = std::fs::remove_file(tps);

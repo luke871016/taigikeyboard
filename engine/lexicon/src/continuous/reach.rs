@@ -325,5 +325,17 @@ mod tests {
             custom_reach(&fused_custom_typed_key("sh:hol"), "honnh-á"),
             CustomReach::Unreached
         );
+        for key in ["sh:tjwzn", "sh:tjwud", "sh:tj5wzn5", "sh:tj5wud5"] {
+            let fused = fused_custom_typed_key(key);
+            assert_eq!(custom_reach(&fused, "tâi-uân"), CustomReach::Exact, "{key}");
+            let reach = SyllableReach::new(key).unwrap();
+            assert!(reach.admits(key, "tâi-uân"), "{key}");
+        }
+        for key in ["sh:tvx", "sh:tic", "sh:tvx7", "sh:tic7"] {
+            let fused = fused_custom_typed_key(key);
+            assert_eq!(custom_reach(&fused, "tiōng"), CustomReach::Exact, "{key}");
+            let reach = SyllableReach::new(key).unwrap();
+            assert!(reach.admits(key, "tiōng"), "{key}");
+        }
     }
 }

@@ -159,10 +159,11 @@ fn walk_typed_syllables(
     }
     let face_tone = syllable[letters.len()..].chars().next();
     // D6a: Sok-phah keeps `o`/`oo` strict (no `oonn` alias).
-    // D1 Option A: Sok-phah accepts the shorter `l` alias for `-nnh` (`lh`) syllables,
-    // backtracking so `delhi` matches `khennh-hi` (`del` + `hi`) cleanly.
+    // D1 Option A / D2: Sok-phah accepts the shorter `l` alias for `-nnh` (`lh`)
+    // and medial+packed aliases (`id/is/ic/ud/us` for `qn/qx/vx/zn/zx`), backtracking
+    // so `delhi` matches `khennh-hi` (`del` + `hi`) cleanly.
     let alias = if mode == InputMode::Sh {
-        crate::shorthand::sh_nnh_short_alias(letters)
+        crate::shorthand::sh_syllable_alias(letters)
     } else {
         nasal_oo_alias_spelling(letters)
     };
@@ -1099,5 +1100,21 @@ mod khinsiann_flag_tests {
                 .map(|w| (w.ends, w.typed_consumed)),
             Some((vec![4, 6], true))
         );
+        // D2: accepts both primary diphthong+coda (`tjwzn`) and medial+packed alias (`tjwud`).
+        for (typed, expected) in [
+            ("tjwzn", Some((vec![2, 5], true))),
+            ("tj5wzn5", Some((vec![3, 7], true))),
+            ("tjwz", Some((vec![2], true))),
+            ("tjwud", Some((vec![2, 5], true))),
+            ("tj5wud5", Some((vec![3, 7], true))),
+            ("tjwu", Some((vec![2], true))),
+        ] {
+            assert_eq!(
+                typed_syllable_walk(InputMode::Sh, typed, "tâi-uân")
+                    .map(|w| (w.ends, w.typed_consumed)),
+                expected,
+                "typed={typed}"
+            );
+        }
     }
 }

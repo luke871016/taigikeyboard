@@ -9,11 +9,11 @@
 
 ## Summary
 
-- **Goal**: A new ground-up shorthand input method frontend for Taiwanese inspired by Chữ Việt Nhanh, compressing syllables to **`Initial + (VowelCluster + [Coda] | PackedFinal) + [Tone]`** — 100% `a–z` with mandatory `w` zero-initial (`w = ∅/oo`), all 14 core vowels 1-key, 6 packed standard monophthong `-n`/`-ng` finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`; leading `-` denotes bound rimes requiring an initial, e.g. `an` → `wd`), uniform medial + packed (`i/u + d/s/c`), 1+2 triphthongs (`iau=ig, uai=uj`), and 0-occurrence literal `iut=iut` — to save keystrokes while eliminating boundary ambiguity in continuous typing and freeing `;` for passive quick-pick selection.
-- **Measured payoff** (over `dictionary/output/dictionary.csv` `169,735` parsed entries / `144,168` multi-syllable entries and `corpus/taigi-typing/exampleSentences.js` `15,874` clauses / `120,183` syllables):
+- **Goal**: A new ground-up shorthand input method frontend for Taiwanese inspired by Chữ Việt Nhanh, compressing syllables to **`Initial + (VowelCluster + [Coda] | PackedFinal) + [Tone]`** — 100% `a–z` with mandatory `w` zero-initial (`w = ∅/oo`), decoupled `v = ng/io` and `x = tsh/-ng` (D2), all 14 core vowels 1-key, 6 packed standard monophthong `-n`/`-ng` finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`; leading `-` denotes bound rimes requiring an initial, e.g. `an` → `wd`), primary diphthong+coda (`ian=qn, iang=qx, iong=vx, uan=zn, uang=zx`) with dual-accepted medial+packed (`i/u + d/s/c`), 1+2 triphthongs (`iau=ig, uai=uj`), and 0-occurrence literal `iut=iut` — to save keystrokes while eliminating boundary ambiguity in continuous typing and freeing `;` for passive quick-pick selection.
+- **Measured payoff** (over `dictionary/output/dictionary.csv` `169,735` parsed entries / `144,168` multi-syllable entries and `corpus/taigi-typing/exampleSentences.js` `15,464` clauses / `120,238` syllables):
   - Dictionary frequency-weighted toneless keystrokes drop **`3.218 → 2.343` per syllable (−27.2%)** before tones.
   - Corpus toneless keystrokes drop **`3.095 → 2.311` per syllable (−25.3%)** before tones (`4.095 → 3.311` with all tones `1–9`, **−19.1%**).
-  - **100% unique decodability** (Sardinas–Patterson across all `2,228` canonical legal syllables and all `3,686` decode-table entries): **`0.00%`** multi-syllable dictionary collisions, **`1.00`** syllable-DAG path per clause, and **`100.00%`** exact clause boundary accuracy.
+  - **100% unique decodability** (Sardinas–Patterson across all `2,228` canonical legal syllables, `90` dual-accepted medial+packed aliases, and `1,458` extended `<v>+r` entries = **`3,776`** decode-table entries): **`0.00%`** multi-syllable dictionary collisions, **`1.00`** syllable-DAG path per clause, and **`100.00%`** exact clause boundary accuracy.
 - **Scope**:
   - Numeric tones (`1`–`9`), keeping tone digits disjoint from letter keys.
   - Continuous hyphenless syllable-boundary inference via the existing BFS syllabifier pattern (`engine/composing/src/syllabifier/tl.rs`, `syllables.fst`).
@@ -124,10 +124,10 @@ oi     | 0+  | 0+  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |
 
 - **Why Option A**: Backwards `hy` is hard to remember; only **172** rows in `dictionary.csv` contain `-nnh` (46 single-syllable, 126 multi-syllable), so dual-emitting `lh` + `l` adds only ~434 FST entries out of ~338k (~0.13%). The short alias adds 17 single-syllable and 32 multi-syllable toneless `-nn`/`-nnh` overlaps (intended so `hol` surfaces `honnh`) with **0** real toned collisions. Adding `nnh_count` as the 3rd DP tie-breaker fixes 918/940 toneless `nn + h` words (`hzlhi` → `huann-hi`, `sqlhb` → `siann-hue`, `delhyam` → `khennh-tham`) with 0/940 and 0/172 errors when toned or hyphenated.
 
-### D2 — Syllabic `m` and `ng` reuse shared consonant keys (mandatory `w` zero-initial)
+### D2 — Syllabic `m` and `ng` reuse shared consonant keys (mandatory `w` zero-initial; `v = ng/io`, `x = tsh/-ng`)
 
-- **Choice (promoted over `;` and initial double-tap)**: One shared consonant key `m` serves initial and coda `m`; one shared consonant key `v` serves initial and coda `ng`. Standalone (zero-initial) syllabic nasals take the **mandatory `w` zero-initial** (**`wm`, `wmh`, `wv`, `wvh`**); post-initial syllabic nasals take a single consonant (**`hm`, `tv`, `mv`, `gv`**). Bare zero-initial syllables and doubled `mm` / `vv` are rejected (see **D4** and **D5**).
-- **Why**: Every syllable begins with an explicit initial key in `a–z` (`w` for `∅`), so `kam` cannot split into `ka|m`, `kang` cannot split into `ka|v`, and `sī-m̄-sī` (`siwmsi`) never collapses into `simsi`. Moving `iong` off `gy` to `wic` also unlocks `(g, ng/ngh)` (`gv`, `gvh`), enlarging the strict bijection from `2,226 → 2,228` pairs.
+- **Choice (promoted over `;` and initial double-tap)**: One shared consonant key `m` serves initial and coda `m`; initial `ng` shares `v` with `io` (`v = ng/io`) while coda `-ng` shares `x` with `tsh` (`x = tsh/-ng`). Standalone (zero-initial) syllabic nasals take the **mandatory `w` zero-initial** (**`wm`, `wmh`, `wx`, `wxh`**); post-initial syllabic nasals take a single consonant (**`hm`, `tx`, `mx`, `gx`, `xx`**). Bare zero-initial syllables and doubled `mm` / `vx` (excluded `(ng, ng/ngh)`) are rejected, while `vv` = `ngio` and `xx` = `tshng` are legal (see **D4** and **D5**).
+- **Why**: Every syllable begins with an explicit initial key in `a–z` (`w` for `∅`), so `kam` cannot split into `ka|m`, `kang` cannot split into `ka|x`, and `sī-m̄-sī` (`siwmsi`) never collapses into `simsi`. Decoupling initial `ng` (`v`) from coda `-ng` (`x`) eliminates the `xv` collision (`kak + xv` vs `ka + kxv`) so all 5 diphthong+coda forms (`qn/qx/vx/zn/zx`) **and** all 5 medial+packed aliases (`id/is/ic/ud/us`) remain 100% Sardinas–Patterson uniquely decodable across all `3,776` decode entries. `(g, ng/ngh)` (`gx`, `gxh`) stays unlocked (`2,228` canonical pairs).
 - **D2 edge cases measured in E1**:
   - `coda_m + init_m`: 182 words (e.g. `啥物 sím-mih`, `這馬 tsím-má`)
   - `coda_ng + init_ng`: 56 words (e.g. `上午 siōng-ngóo`, `中午 tiong-ngóo`)
@@ -148,12 +148,12 @@ oi     | 0+  | 0+  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |
 
 ### D4 — Post-initial syllabic `m`/`ng` rule: `3A` (with mandatory `w` zero-initial)
 
-- **Choice**: Keep **`3A`** for post-initial syllabic nasals — single consonant after an initial (`tng`=`tv`, `mng`=`mv`, `hm`=`hm`, `mngh`=`mvh`, `gng`=`gv`) — while using the **mandatory `w` zero-initial** (**`wm`, `wmh`, `wv`, `wvh`**) inside `a–z`. Bare zero-initial and `mm`/`vv` are rejected.
+- **Choice**: Keep **`3A`** for post-initial syllabic nasals — single consonant after an initial (`tng`=`tx`, `mng`=`mx`, `hm`=`hm`, `mngh`=`mxh`, `gng`=`gx`, `tshng`=`xx`) — while using the **mandatory `w` zero-initial** (**`wm`, `wmh`, `wx`, `wxh`**) inside `a–z`. Bare zero-initial and `mm`/`vx` are rejected.
 - **Historical E1 rationale (pre-zero-initial baseline)**: In E1, `3A` strictly beat `3B` (lower keystrokes, **`0.00%` collisions** and **`100.00%` word accuracy** on `standalone_m_ng` vs `3B`'s `1.32%` / `98.15%`, and avoids `tshâ-hng` splits because post-initial `hv` is decoupled from standalone `vv`), beat dedicated `ng` on `kh` (`3C_dedicated_ng`: +29 collision groups, 31 clause regressions), and beat the bare non-doubled negative control (`standalone_m_ng` clause Viterbi collapses `95.51% → 77.37%` on `sī-m̄-sī` → `simsi`). Mandatory `w` keeps post-initial `3A` intact while eliminating standalone doubling and making all 2,228 canonical legal syllables strictly uniquely decodable inside `a–z`.
 
-### D5 — Promoted 100% `a–z` 14v + 6 packed finals QWERTY keymap (`w = ∅/oo`, `c = ts`, `r` pure, physical `-` key)
+### D5 — Promoted 100% `a–z` 14v + 6 packed finals QWERTY keymap (`w = ∅/oo`, `v = ng/io`, `x = tsh/-ng`, `c = ts`, `r` pure, physical `-` key)
 
-- **Choice**: Promote the de novo **100% `a–z` 14v + 6 packed `-n`/`-ng` finals layout (`14v6-C`)** — mandatory `w` zero-initial (`w = ∅/oo`, making `ê` = `we` a zero-row top-row inward roll rather than bottom-to-top scissor `xe`), all 14 core vowels 1-key, 6 packed standard monophthong `-n`/`-ng` finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`), uniform medial + packed finals (`ian=id, iang=is, iong=ic, uan=ud, uang=us`), 1+2 triphthongs (`iau=ig, uai=uj`), and 0-occurrence literal override `iut=iut` — atop ANSI QWERTY (**36 mini-keyboard caps**: `1–9`, `-`, and `a–z`, freeing `;` for passive quick-pick slot 1). Frozen pre-`;` Dec 20 baseline comparison against Simple Number Tone and Telex: [`../reports/2026-12-20-sokphah-scheme-comparison.md`](../reports/2026-12-20-sokphah-scheme-comparison.md).
+- **Choice**: Promote the de novo **100% `a–z` 14v + 6 packed `-n`/`-ng` finals layout (`14v6-C` with D2 decoupling `v = ng/io`, `x = tsh/-ng`)** — mandatory `w` zero-initial (`w = ∅/oo`, making `ê` = `we` a zero-row top-row inward roll rather than bottom-to-top scissor `xe`), all 14 core vowels 1-key, 6 packed standard monophthong `-n`/`-ng` finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`), primary diphthong+coda (`ian=qn, iang=qx, iong=vx, uan=zn, uang=zx`) with dual-accepted medial + packed finals (`ian=id, iang=is, iong=ic, uan=ud, uang=us`), 1+2 triphthongs (`iau=ig, uai=uj`), and 0-occurrence literal override `iut=iut` — atop ANSI QWERTY (**36 mini-keyboard caps**: `1–9`, `-`, and `a–z`, freeing `;` for passive quick-pick slot 1). Frozen pre-`;` Dec 20 baseline comparison against Simple Number Tone and Telex: [`../reports/2026-12-20-sokphah-scheme-comparison.md`](../reports/2026-12-20-sokphah-scheme-comparison.md).
 
 ```text
 +---------+---------+---------+---------+---------+---------+---------+---------+---------+---------+
@@ -166,41 +166,41 @@ oi     | 0+  | 0+  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |
   +---------+---------+---------+---------+---------+---------+---------+---------+---------+
     +---------+---------+---------+---------+---------+---------+---------+
     | Z       | X       | C       | V       | B       | N       | M       |
-    |   ua    | tsh/io  | ts/-ong | ng/-ng  |  b/ue   |n/-ing/-n|  m/-m   |
+    |   ua    | tsh/-ng | ts/-ong |  ng/io  |  b/ue   |n/-ing/-n|  m/-m   |
     +---------+---------+---------+---------+---------+---------+---------+
 ```
 
 - **Role maps (26 letters `a–z`, zero `;`)**:
   - **Pure-V (7)**: `a, e, i, o, u, q=ia, z=ua`
-  - **Dual `I+V` (7)**: `b:b/ue, f:ph/iu, g:g/au, j:j/ai, w:∅/oo, x:tsh/io, y:th/ui`
+  - **Dual `I+V` (7)**: `b:b/ue, f:ph/iu, g:g/au, j:j/ai, v:ng/io, w:∅/oo, y:th/ui`
   - **Initial + Packed `-n`/`-ng` final (3, medial-composable)**: `c:ts/-ong, d:kh/-an, s:s/-ang`
   - **Initial + Packed `-n`/`-ng` final + Coda (3)**: `n:n/-ing/-n, p:p/-in/-p, t:t/-un/-t`
-  - **Dual `I+C` (5)**: `h:h/-h, k:k/-k, l:l/-nn, m:m/-m, v:ng/-ng`
+  - **Dual `I+C` (5)**: `h:h/-h, k:k/-k, l:l/-nn, m:m/-m, x:tsh/-ng`
   - **Dialectal mod (1)**: `r`
   - **1+2 Triphthongs (2)**: `iau = ig`, `uai = uj`
-  - **Uniform medial + packed `-n`/`-ng` (5)**: `ian=id, iang=is, iong=ic, uan=ud, uang=us`
-  - **Zero-occurrence literal override (1)**: `iut = iut` (`0` entries in `dictionary.csv` and corpus; prevents `f=iu` from blocking `t=-un` so Sardinas–Patterson `UD = True` holds over all 2,228 pairs)
-  - **Dialectal 2-key (11, all `<v>+r`)**: `ir=ir, er=er, or=or, ior=xr, ioo=wr, ere=br, ee=ar, iri=ur, ie=qr, iai=jr, oi=yr`
-- **Why this layout is strictly collision-free**: All 6 packed finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`) cover all 6 standard MOE monophthong `-n`/`-ng` finals (`en`, `on`, `ung` do not exist in TL; `eng` is a 0-occurrence dialectal final). Placing `-an/-ang/-ong` on the 3 non-coda keys `d/s/c` makes all 5 medial finals (`ian, iang, iong, uan, uang`) compose uniformly as `i/u + d/s/c`. Only `iut` (0 hits in `dictionary.csv` and corpus) is overridden literally as `"iut"` so `t=-un` stays uniquely decodable alongside `f=iu`. Because `V ∩ C = ∅` and none of `s/n/c/d/p/t` is a vowel key, the entire 2,228-pair canonical table (and 3,686-entry decode table with extended `<v>+r` forms) passes Sardinas–Patterson with 0 collisions.
-- **Promotion comparison (vs. Simple TL, pre-`;` D5 14v, and prior `;` + 6 packed)** — measured over `15,874` corpus clauses (`120,183` syllables) in `corpus/taigi-typing/exampleSentences.js` and `169,735` parsed entries (`144,168` multi-syllable) in `dictionary/output/dictionary.csv`:
+  - **Primary diphthong+coda finals (5, dual-accepting `i/u + d/s/c`)**: `ian=qn/id, iang=qx/is, iong=vx/ic, uan=zn/ud, uang=zx/us`
+  - **Zero-occurrence literal override (1)**: `iut = iut` (`0` entries in `dictionary.csv` and corpus; prevents `f=iu` from blocking `t=-un` so Sardinas–Patterson `UD = True` holds over all 3,776 decode entries)
+  - **Dialectal 2-key (11, all `<v>+r`)**: `ir=ir, er=er, or=or, ior=vr, ioo=wr, ere=br, ee=ar, iri=ur, ie=qr, iai=jr, oi=yr`
+- **Why this layout is strictly collision-free**: All 6 packed finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`) cover all 6 standard MOE monophthong `-n`/`-ng` finals (`en`, `on`, `ung` do not exist in TL; `eng` is a 0-occurrence dialectal final). Placing `io` on initial `ng` (`v`) and coda `-ng` on `tsh` (`x`) eliminates the `xv` collision, letting all 5 diphthong+coda finals (`qn/qx/vx/zn/zx`) work directly **and** dual-accept `i/u + d/s/c` (`id/is/ic/ud/us`). Only `iut` (0 hits in `dictionary.csv` and corpus) is overridden literally as `"iut"` so `t=-un` stays uniquely decodable alongside `f=iu`. Because `V ∩ C = ∅` and none of `s/n/c/d/p/t` is a vowel key, the entire 2,228-pair canonical table (+ 90 medial+packed aliases + 1,458 extended `<v>+r` forms = 3,776 decode entries) passes Sardinas–Patterson with 0 collisions.
+- **Promotion comparison (vs. Simple TL, pre-`;` D5 14v, and prior `;` + 6 packed)** — measured over `15,464` corpus clauses (`120,238` syllables) in `corpus/taigi-typing/exampleSentences.js` and `169,735` parsed entries (`144,168` multi-syllable) in `dictionary/output/dictionary.csv`:
 
-| Metric *(better)* | Simple TL | Baseline D5 14v | Prior `;` + 6 Packed | **Promoted `14v6-C` (`a–z`, `w = ∅/oo`)** |
+| Metric *(better)* | Simple TL | Baseline D5 14v | Prior `;` + 6 Packed | **Promoted `14v6-C` D2 (`[diph+c]` / `[i/u+pk]`)** |
 |---|---:|---:|---:|---:|
 | **Corpus toneless ks/syl** *(↓)* | `3.095` | `2.306` (−25.5%) | `2.311` (−25.3%) | **`2.311` (−25.3%)** |
 | **Dict freq-weighted ks/syl** *(↓)* | `3.218` | `2.384` (−25.9%) | `2.343` (−27.2%) | **`2.343` (−27.2%)** |
-| **Sardinas–Patterson uniquely decodable** | No | No | Yes *(2,226 pairs)* | **Yes *(2,228 / 3,686)*** |
+| **Sardinas–Patterson uniquely decodable** | No | No | Yes *(2,226 pairs)* | **Yes *(2,228 / 3,776)*** |
 | **Multi-syl dict collisions** *(toneless / toned, ↓)* | `1.23% / 0.00%` | `0.64% / 0.00%` | `0.00% / 0.00%` | **`0.00% / 0.00%`** |
 | **Syllable-DAG paths / clause** *(mean / max, ↓)* | `3,708.6 / —` | `41.1 / —` | `1.00 / 1` | **`1.00 / 1`** |
 | **Exact clause boundary acc.** *(unigram, ↑)* | `80.69%` | `89.61%` | `100.00%` | **`100.00%`** |
-| **Toneless SFB** *(jump + repeat, ↓)* | `11.63%` | `10.32%` | `8.34%` *(6.67 + 1.68)* | **`8.16%`** *(6.15 + 2.01)* |
-| **Hand alternation** *(↑)* | `54.45%` | `55.54%` | `56.35%` | **`57.15%`** |
-| **Home-row %** *(↑)* | `43.06%` | `38.98%` | `46.87%` | `40.11%` |
-| **Hand balance (L / R)** *(closer to 50/50)* | `40.7 / 59.3` | `50.2 / 49.8` | `50.6 / 49.4` | `55.5 / 44.5` |
+| **Toneless SFB** *(jump + repeat, ↓)* | `11.63%` | `10.32%` | `8.34%` *(6.67 + 1.68)* | **`8.31%`** *(6.37 + 1.94)* / `8.33%` *(6.34 + 1.99)* |
+| **Hand alternation** *(↑)* | `54.45%` | `55.54%` | `56.35%` | **`56.42%`** / `57.13%` |
+| **Home-row %** *(↑)* | `43.06%` | `38.98%` | `46.87%` | `38.98%` / `40.11%` |
+| **Hand balance (L / R)** *(closer to 50/50)* | `40.7 / 59.3` | `50.2 / 49.8` | `50.6 / 49.4` | `56.0 / 44.0` / `55.5 / 44.5` |
 | **Right-pinky load (`0 - p ; / '`)** *(↓)* | `1.62%` | `1.70%` | `10.23%` | **`3.07%`** |
-| **Max single-finger load** *(↓)* | `28.9%` | `24.7%` | `18.2%` | **`17.5%`** |
+| **Max single-finger load** *(↓)* | `28.9%` | `24.7%` | `18.2%` | **`18.0%`** / `17.5%` |
 | **Passive quick-pick keys** *(non-slot-0 cov.)* | — | `;` `'` *(52.7%)* | `'` `/` *(52.7%)* | **`;` `'` `/` *(62.4% / 71.2% toned)*** |
 
-- **Why promoted**: Eliminates `;` from typing entirely (dropping right-pinky load **`10.23% → 3.07%`** and restoring `;` as slot-1 passive quick-pick alongside `'` and `/`), keeps all 14 core vowels 1-key and all 6 standard `-n`/`-ng` finals packed at the exact same `2.311` corp / `2.343` dict-w keystroke rate, makes `iau`/`uai` 1+2 (`ig`/`uj`) and all 5 medial `-n`/`-ng` finals (`ian, iang, iong, uan, uang`) uniform `i/u + d/s/c`, cuts toneless SFB to **`8.16%`** (`6.15%` jump), raises hand alternation to **`57.15%`**, lowers peak single-finger load to **`17.5%`**, and places `∅` on top-row `w` so `ê` (`的/个`, `25.9%` of zero-initial syllables) is a smooth top-row inward roll `w→e` rather than bottom-to-top scissor `x→e` (`3.31%` vs `5.13%` adjacent-finger scissors). **Main trade-offs**: lower home-row share (`40.11%` vs `46.87%`) and slight left-hand tilt (`55.5 / 44.5`) since `w` is left-hand top row.
+- **Why promoted**: Eliminates `;` from typing entirely (dropping right-pinky load **`10.23% → 3.07%`** and restoring `;` as slot-1 passive quick-pick alongside `'` and `/`), keeps all 14 core vowels 1-key and all 6 standard `-n`/`-ng` finals packed at the exact same `2.311` corp / `2.343` dict-w keystroke rate, decouples `v = ng/io` and `x = tsh/-ng` (zero initials move!) so **all 5 diphthong+coda finals (`qn/qx/vx/zn/zx`) work directly and dual-accept `i/u + d/s/c`**, keeps `iau`/`uai` 1+2 (`ig`/`uj`), achieves toneless SFB **`8.31%`** (`[diph+c]`; `8.33%` `[i/u+pk]`, `10.82%` / `10.85%` toned), `56.42%` / `57.13%` hand alternation, `18.0%` / `17.5%` peak single-finger load, and places `∅` on top-row `w` so `ê` (`的/个`, `25.9%` of zero-initial syllables) is a smooth top-row inward roll `w→e` rather than bottom-to-top scissor `x→e` (`3.40%` / `3.32%` scissors vs `5.13%` with `x=∅`). **Main trade-offs**: lower home-row share (`38.98%` `[diph+c]` / `40.11%` `[i/u+pk]` vs `46.87%`), slight left-hand tilt (`56.0 / 44.0`), and `+~41k` distinct `sh:` FST keys (`+3.6%`) for dual-accept.
 - **Frozen Dec 20 baseline note**: [`../reports/2026-12-20-sokphah-scheme-comparison.md`](../reports/2026-12-20-sokphah-scheme-comparison.md) remains frozen as the Dec 20 snapshot comparing the pre-`;` D5 14v baseline (`2.306` corpus / `2.384` dict-weighted, `40.9` raw DAG mean, end-to-end `4.47` keys/word vs Simple Number Tone `5.60`) against Simple Number Tone and Telex.
 
 ### D6a — Reject `o`/`oo` before-coda aliasing
@@ -220,7 +220,7 @@ oi     | 0+  | 0+  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |
 
 - **Choice**: Adopt **Design X** (`Shift+Enter` = phonotactic decode to TL/POJ), mirroring TL/POJ `CommitLiteral` ("Output What You Are Typing").
   - `Enter` / `Space` commits the highlighted candidate (slot 0 — walker's best Hanji / TL / POJ; falls back to phonotactic decode when no dictionary candidate exists).
-  - `Shift+Enter` decodes any phonotactically valid Sok-phah syllable (all 2,226 canonical `TL_INITIALS × TL_FINALS` pairs, whether in `dictionary.csv` or OOV — e.g. `fik5` → `phîk`, `td5-fik5` → `tâi-phîk` — plus all 1,458 remaining `(initial, <v>+r dialectal vowel, coda)` combinations for 3,684 total, still 100% Sardinas–Patterson uniquely decodable) into tone-marked TL/POJ (respecting D7c output script and D10 recasing), falling back to raw ASCII only on unparseable stretches. `TL_FINALS` and dictionary/FST encoding stay canonical.
+  - `Shift+Enter` decodes any phonotactically valid Sok-phah syllable (all 2,228 canonical `TL_INITIALS × TL_FINALS` pairs, 90 dual-accepted medial+packed aliases, whether in `dictionary.csv` or OOV — e.g. `fik5` → `phîk`, `tj5-fik5` → `tâi-phîk` — plus all 1,458 remaining `(initial, <v>+r dialectal vowel, coda)` combinations for 3,776 total, still 100% Sardinas–Patterson uniquely decodable) into tone-marked TL/POJ (respecting D7c output script and D10 recasing), falling back to raw ASCII only on unparseable stretches. `TL_FINALS` stays canonical.
 - **Trade-off**: English words that accidentally match valid Sok-phah syllables also decode (`code` → `tsokhe`, `face` → `phatse`, `java` → `jatha`), so typing English relies on the Shift-tap English mode toggle.
 - **Alternative rejected**: Design Y (synthesizing a phonotactic OOV candidate in slot 0 / `Enter` while keeping `Shift+Enter` as raw ASCII).
 
@@ -243,7 +243,7 @@ oi     | 0+  | 0+  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |  ·  |
 
 ### D10 — Capitalization
 
-- **Choice**: Per-syllable recasing (`Cqh` → `Tsia̍h`, `CQH` → `TSIA̍H`, `Tjwud` → `Tâi-uân`, `TjWud` → `Tâi-Uân`, `TJWUD` → `TÂI-UÂN`, `Wq` → `Ia`, `WQH4` → `IAH`), because Sok-phah keys map 1→many letters (`c` → `ts`, `q` → `ia`, `w` → `∅`).
+- **Choice**: Per-syllable recasing (`Cqh` → `Tsia̍h`, `CQH` → `TSIA̍H`, `Tjwzn` / `Tjwud` → `Tâi-uân`, `TjWzn` / `TjWud` → `Tâi-Uân`, `TJWZN` / `TJWUD` → `TÂI-UÂN`, `Wq` → `Ia`, `WQH4` → `IAH`), because Sok-phah keys map 1→many letters (`c` → `ts`, `q` → `ia`, `w` → `∅`).
 
 ### D11 — Candidate-window interaction (Option 1, 3 passive quick-picks `;` `'` `/`)
 
@@ -278,9 +278,9 @@ That leaves **18 keys that are never codas** (8 pure + 10 non-coda initials):
 
 | | **Promoted 100% `a–z` `14v6-C` (Selected, D3/D5)** | **Version A — 16v (1-key core)** | **Version A+ — 18v (`ir, er`)** | **Version B — 22v (Kautian 6)** |
 |---|---|---|---|---|
-| **1-key vowel clusters** | **14** (`a, e, i, o, oo, u, ai, au, ia, io, iu, ua, ue, ui`) + **6 packed `-n`/`-ng` finals** (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`) + **5 medial packed** (`i/u+d/s/c`); `iau=ig, uai=uj`; 0-occ `iut=iut` | **16** (Core 16) — 98.98% freq | **18** (Core 16 + `ir, er`) — 99.64% freq | **22** (Core 16 + `ir, er, or, ere, ior, ioo`) — 99.96% freq |
+| **1-key vowel clusters** | **14** (`a, e, i, o, oo, u, ai, au, ia, io, iu, ua, ue, ui`) + **6 packed `-n`/`-ng` finals** (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`) + **5 primary diphthong+coda** (`qn/qx/vx/zn/zx`) dual-accepting `i/u+d/s/c`; `iau=ig, uai=uj`; 0-occ `iut=iut` | **16** (Core 16) — 98.98% freq | **18** (Core 16 + `ir, er`) — 99.64% freq | **22** (Core 16 + `ir, er, or, ere, ior, ioo`) — 99.96% freq |
 | **2-key dialectal clusters** | **11** via pure modifier `r` (`<core_v>+r`) | **11** via pure modifier `r` | **9** (`or, ere, ior, ioo` + rare 5) via 2-key combos | **5** rare only (`ee, iri, ie, iai, oi`) |
-| **26-key (`a–z`) slot partition** *(all 17 initials + `∅`)* | • `7` Pure `V` (`a, e, i, o, u, q, z`)<br>• `7` Dual `I+V` (`b, f, g, j, w:∅/oo, x, y`)<br>• `3` Initial + Packed final (`c:ts/-ong, d:kh/-an, s:s/-ang`)<br>• `3` Initial + Packed final + Coda (`n:n/-ing/-n, p:p/-in/-p, t:t/-un/-t`)<br>• `5` Dual `I+C` (`h, k, l:l/-nn, m, v:ng/-ng`)<br>• `1` Pure dialectal key (`r`) | • `7` Pure `V`<br>• `9` Dual `I+V` (never coda)<br>• `1` Pure `I`<br>• `1` Pure dialectal key (`r`)<br>• `7` Dual `I+C`<br>• `1` Pure `C` (`nn`) | • `8` Pure `V`<br>• `10` Dual `I+V`<br>• `7` Dual `I+C`<br>• `1` Pure `C` (`nn`) | • `8` Pure `V`<br>• `10` Dual `I+V`<br>• **`4` Triple `I+V+C`** *(forced by `22 + 8 = 30 > 26`)*<br>• `3` Dual `I+C`<br>• `1` Pure `C` (`nn`) |
+| **26-key (`a–z`) slot partition** *(all 17 initials + `∅`)* | • `7` Pure `V` (`a, e, i, o, u, q, z`)<br>• `7` Dual `I+V` (`b, f, g, j, v:ng/io, w:∅/oo, y`)<br>• `3` Initial + Packed final (`c:ts/-ong, d:kh/-an, s:s/-ang`)<br>• `3` Initial + Packed final + Coda (`n:n/-ing/-n, p:p/-in/-p, t:t/-un/-t`)<br>• `5` Dual `I+C` (`h, k, l:l/-nn, m, x:tsh/-ng`)<br>• `1` Pure dialectal key (`r`) | • `7` Pure `V`<br>• `9` Dual `I+V` (never coda)<br>• `1` Pure `I`<br>• `1` Pure dialectal key (`r`)<br>• `7` Dual `I+C`<br>• `1` Pure `C` (`nn`) | • `8` Pure `V`<br>• `10` Dual `I+V`<br>• `7` Dual `I+C`<br>• `1` Pure `C` (`nn`) | • `8` Pure `V`<br>• `10` Dual `I+V`<br>• **`4` Triple `I+V+C`** *(forced by `22 + 8 = 30 > 26`)*<br>• `3` Dual `I+C`<br>• `1` Pure `C` (`nn`) |
 | **`Vowel ∩ Coda` overlap** | **0 keys** (disjoint; packed finals never overlap `V + C`; `iut` literal override) | **0 keys** (disjoint) | **0 keys** (disjoint) | **≥ 4 keys** (3-way `I+V+C`) |
 | **Boundary ambiguity sources** | **0** — provably uniquely decodable (Sardinas–Patterson; `1.00` DAG path/clause) | 1. `I∩C` (7 keys)<br>2. `I∩V` (9 keys) | Same as A-16v, with `I∩V = 10` (`er:x` regression) | Everything in A+, plus **3-way splits** on the 4 `I+V+C` keys |
 
@@ -288,7 +288,7 @@ That leaves **18 keys that are never codas** (8 pure + 10 non-coda initials):
 
 ## Open Decisions
 
-None for Phase 1 — core design decisions (**D1–D12**, including the promoted 100% `a–z` `w = ∅/oo` layout with 6 packed `-n`/`-ng` finals, uniform medial+packed `i/u+d/s/c`, 1+2 triphthongs `iau=ig`/`uai=uj`, and `;`/`'`/`/` passive quick-picks) are locked; Phase 1 (Engine + Web dogfood) uses Option A (`-nnh = lh / l`), mandatory `w` zero-initial, 6 packed finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`), `;`/`'`/`/` passive quick-picks, and the orthogonal `sokphahEnabled` toggle. Follow-up items **F1–F3** (including experiment-gated **F2**) are tracked below.
+None for Phase 1 — core design decisions (**D1–D12**, including the promoted 100% `a–z` `w = ∅/oo` D2 layout with `v = ng/io`, `x = tsh/-ng`, 6 packed `-n`/`-ng` finals, primary diphthong+coda `qn/qx/vx/zn/zx` dual-accepting `i/u+d/s/c`, 1+2 triphthongs `iau=ig`/`uai=uj`, and `;`/`'`/`/` passive quick-picks) are locked; Phase 1 (Engine + Web dogfood) uses Option A (`-nnh = lh / l`), mandatory `w` zero-initial, 6 packed finals (`s=-ang, n=-ing, c=-ong, d=-an, p=-in, t=-un`), primary diphthong+coda with dual-accepted medial+packed, `;`/`'`/`/` passive quick-picks, and the orthogonal `sokphahEnabled` toggle. Follow-up items **F1–F3** (including experiment-gated **F2**) are tracked below.
 
 ---
 
@@ -303,7 +303,7 @@ None for Phase 1 — core design decisions (**D1–D12**, including the promoted
 ### F1 — Explicit-boundary whole-buffer abbreviations (`k-i-p`, `t-x`, `c-p`, `k--d-l`)
 
 - **Goal**: Support multi-syllable acronym input where **every syllable boundary is explicitly typed with `-` (or `--`+ for khinsiann)** and every chunk is a **single Sok-phah leading key** (`≥ 2` chunks; optional leading `-` / `--`+ per [`behavioral-invariants.md`](behavioral-invariants.md) §52 boundary-0 polarity) — e.g. `k-i-p` → `教育部` (`kàu-io̍k-pōo`), `t-w` → `台灣` (`tâi-uân`), `c-p` → `食飯` (`tsia̍h-pn̄g`), `x-d` → `出去` (`tshut-khì`), `k-w-j` → `今仔日` (`kin-á-ji̍t`), `k--d-l` → `記起來` (`kì--khí-lâi`), `--d-l` → `--起來` (`--khí-lâi`), `w-s` → `毋是` (`m̄-sī`).
-- **Open decision before implementing F1 (under mandatory `w` zero-initial)**: Because `encode_tl_syllable` emits `w` as byte 0 for zero-initial syllables (`tâi-uân` → `tjwud`, `m̄-sī` → `wmsi`), decide before starting F1 whether zero-initial syllables abbreviate by **`w`** (strict `sh_syl[0]`, accepting `a–z \ {r}`) or by their **post-`w` vowel/nasal key** (e.g. `t-u` for `tâi-uân`, `m-s` for `m̄-sī`).
+- **Open decision before implementing F1 (under mandatory `w` zero-initial)**: Because `encode_tl_syllable` emits `w` as byte 0 for zero-initial syllables (`tâi-uân` → `tjwzn`, `m̄-sī` → `wmsi`), decide before starting F1 whether zero-initial syllables abbreviate by **`w`** (strict `sh_syl[0]`, accepting `a–z \ {r}`) or by their **post-`w` vowel/nasal key** (e.g. `t-u` for `tâi-uân`, `m-s` for `m̄-sī`).
 - **Why explicit boundaries ship cleanly while unhyphenated `kip` stays deferred**:
   1. **`0.0%` mid-typing hijacks on continuous Sok-phah**: normal continuous Sok-phah uses no hyphens, and multi-letter phonetic chunks (`tj-gi`, `si-k`, `ki-p`, `k-ip`, `k--dl`) are rejected because every chunk must be strictly 1 key (`AbbrevSegment::Unit`, no multi-letter `Cluster`).
   2. **Eliminates `C1` / `C2` phonetic collisions on almost all acronyms**: under mandatory `w` zero-initial, bare consonant letters are never valid standalone 1-key syllables; `sh-abbrev:` therefore lands directly at slot 0.

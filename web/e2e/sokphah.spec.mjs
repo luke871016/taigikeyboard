@@ -37,9 +37,9 @@ test("enables sok-phah toggle, commits slot 0 via Enter/Space, and decodes OOV o
   await expect(sokphahToggle(page)).toBeChecked();
   await editor.focus();
 
-  // `tj5wud5` = 台 (tâi) + 灣 (uân); digits type tones in passive mode.
-  await editor.pressSequentially("tj5wud5");
-  await expect(preedit(page)).toHaveText("tj5wud5|");
+  // `tj5wzn5` = 台 (tâi) + 灣 (uân) (primary diphthong+coda); digits type tones in passive mode.
+  await editor.pressSequentially("tj5wzn5");
+  await expect(preedit(page)).toHaveText("tj5wzn5|");
   await expect(panel(page)).toBeVisible();
   await expect(candidates(page).first()).toContainText("台灣");
   await expect(candidates(page).first().locator(".index")).toHaveText("");
@@ -48,7 +48,7 @@ test("enables sok-phah toggle, commits slot 0 via Enter/Space, and decodes OOV o
   await editor.press("Enter");
   await expectText(editor, "台灣");
 
-  // Space also commits slot 0 directly from passive mode.
+  // Dual-accepted medial+packed alias `tj5wud5` also commits 台灣 via Space.
   await editor.pressSequentially("tj5wud5");
   await expect(candidates(page).first()).toContainText("台灣");
   await editor.press("Space");
@@ -198,6 +198,11 @@ test("toggles the sok-phah mini keyboard and clicks caps without losing editor f
   await expect(sokphahCap(page, "p")).toContainText("-in");
   await expect(sokphahCap(page, "w")).toContainText("∅");
   await expect(sokphahCap(page, "w")).toContainText("oo");
+  await expect(sokphahCap(page, "v")).toContainText("ng");
+  await expect(sokphahCap(page, "v")).toContainText("io");
+  await expect(sokphahCap(page, "x")).toContainText("tsh");
+  await expect(sokphahCap(page, "x")).toContainText("-ng");
+  await expect(sokphahPanel(page)).toContainText("∅ng=wx");
   await expect(sokphahPanel(page)).toContainText("d=-an");
 
   await sokphahCap(page, "t").click();

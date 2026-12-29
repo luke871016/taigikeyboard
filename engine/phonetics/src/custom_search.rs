@@ -1006,4 +1006,18 @@ mod tests {
         assert!(sh_keys.contains(&("notone", "holh")), "{sh_keys:?}");
         assert!(sh_keys.contains(&("notone", "hol")), "{sh_keys:?}");
     }
+
+    #[test]
+    fn custom_search_keys_emit_sh_medial_packed_aliases() {
+        let keys = derive_custom_search_keys("tâi-uân");
+        let sh_keys: Vec<(&str, &str)> = keys
+            .iter()
+            .filter(|k| k.family == "sh")
+            .map(|k| (k.form, k.key.as_str()))
+            .collect();
+        assert!(sh_keys.contains(&("num", "tj5wzn5")), "{sh_keys:?}");
+        assert!(sh_keys.contains(&("num", "tj5wud5")), "{sh_keys:?}");
+        assert!(sh_keys.contains(&("notone", "tjwzn")), "{sh_keys:?}");
+        assert!(sh_keys.contains(&("notone", "tjwud")), "{sh_keys:?}");
+    }
 }

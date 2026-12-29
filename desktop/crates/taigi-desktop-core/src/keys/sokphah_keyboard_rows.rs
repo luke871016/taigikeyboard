@@ -86,9 +86,9 @@ const ROW_2: [SokphahKeyCap; 9] = [
 
 const ROW_3: [SokphahKeyCap; 7] = [
     cap('z', None, Some("ua"), None),
-    cap('x', Some("tsh"), Some("io"), None),
+    cap('x', Some("tsh"), None, Some("-ng")),
     cap('c', Some("ts"), Some("-ong"), None),
-    cap('v', Some("ng"), None, Some("-ng")),
+    cap('v', Some("ng"), Some("io"), None),
     cap('b', Some("b"), Some("ue"), None),
     cap('n', Some("n"), Some("-ing"), Some("-n")),
     cap('m', Some("m"), None, Some("-m")),
@@ -190,12 +190,14 @@ mod tests {
         assert_eq!(find_cap('Z').initial, None);
         assert_eq!(find_cap('Z').vowel, Some("ua"));
         assert_eq!(find_cap('X').initial, Some("tsh"));
-        assert_eq!(find_cap('X').vowel, Some("io"));
+        assert_eq!(find_cap('X').vowel, None);
+        assert_eq!(find_cap('X').coda, Some("-ng"));
         assert_eq!(find_cap('C').initial, Some("ts"));
         assert_eq!(find_cap('C').vowel, Some("-ong"));
         assert_eq!(find_cap('C').coda, None);
         assert_eq!(find_cap('V').initial, Some("ng"));
-        assert_eq!(find_cap('V').coda, Some("-ng"));
+        assert_eq!(find_cap('V').vowel, Some("io"));
+        assert_eq!(find_cap('V').coda, None);
         assert_eq!(find_cap('B').initial, Some("b"));
         assert_eq!(find_cap('B').vowel, Some("ue"));
         assert_eq!(find_cap('N').initial, Some("n"));

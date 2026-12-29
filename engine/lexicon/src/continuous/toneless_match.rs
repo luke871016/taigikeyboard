@@ -637,5 +637,11 @@ mod nasal_oo_alias_face_tests {
             "sh:hzli",
             "huann-hí"
         ));
+        assert!(matches_continuous_toneless_key("sh:tjwzn", "tâi-uân"));
+        assert!(matches_continuous_toneless_key("sh:tjwud", "tâi-uân"));
+        assert!(matches_continuous_toneless_key("sh:tvx", "tiōng"));
+        assert!(matches_continuous_toneless_key("sh:tic", "tiōng"));
+        assert!(matches_continuous_toneless_prefix_key("sh:tjwz", "tâi-uân"));
+        assert!(matches_continuous_toneless_prefix_key("sh:tjwu", "tâi-uân"));
     }
 }

@@ -302,7 +302,8 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.equal(tlLine.script, "Tâi-lô · Sok-phah");
 
     // Passive live window shows `;`, `'`, `/` quick-pick labels on slots 1/2/3, keeps cursorVisible: true, and digits type tones.
-    const replies = type(session, "tj5wud5");
+    // Primary diphthong+coda (`tj5wzn5`) resolves `台灣`.
+    const replies = type(session, "tj5wzn5");
     const last = replies.at(-1);
     assert.ok(last);
     const passiveTable = lastOf(last, "lookupTable");
@@ -368,11 +369,22 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     const idleQuote = press(session, "'", "Quote");
     assert.equal(lastOf(idleQuote, "commit")?.text, "、");
 
-    // Zero-initial syllabic nasal `wm7` resolves `毋`.
+    // Zero-initial syllabic nasals `wm7` -> `毋`, `wx5` -> `黃`.
     const m7Last = type(session, "wm7").at(-1);
     assert.ok(m7Last);
     const m7Table = lastOf(m7Last, "lookupTable");
     assert.ok(m7Table?.cells.some((c) => c.text === "毋"));
+    cancel(session);
+    const wx5Last = type(session, "wx5").at(-1);
+    assert.ok(wx5Last);
+    const wx5Table = lastOf(wx5Last, "lookupTable");
+    assert.ok(wx5Table?.cells.some((c) => c.text === "黃"));
+    cancel(session);
+
+    // Dual-accepted medial+packed alias `tj5wud5` also resolves `台灣`.
+    const aliasLast = type(session, "tj5wud5").at(-1);
+    assert.ok(aliasLast);
+    assert.equal(lastOf(aliasLast, "lookupTable")?.cells[0].text, "台灣");
     cancel(session);
 
     // Packed `-n`/`-ng` closed finals: `ls5` -> `人`, `kc2` -> `講`.
