@@ -10,9 +10,7 @@ use std::collections::HashMap;
 
 use once_cell::sync::Lazy;
 
-use crate::case_transform::{
-    apply_nasal_marker_case, raise_case, LetterCase, NasalMarkerCaseMode,
-};
+use crate::case_transform::{apply_nasal_marker_case, raise_case, LetterCase, NasalMarkerCaseMode};
 use crate::poj::to_poj;
 use crate::syllable::{canonicalize_syllable, is_stop_tone, split_initial_final};
 use crate::tables::{TL_FINALS, TL_INITIALS};
@@ -423,6 +421,26 @@ pub fn sh_notone_from_tl(record_tl: &str) -> Option<String> {
     sh_notone_variants_from_tl(record_tl)?.into_iter().next()
 }
 
+/// Encode a canonical TL reading into a space-separated, toneless Sok-phah key
+/// hint for typing practice. Syllables separated by `-`, `--`, or whitespace
+/// become plain space-separated tokens, triphthongs use the 1+2 split
+/// (`iau=ig`, `uai=uj`), and dual-accepted syllables (`qn/id`, `qx/is`,
+/// `vx/ic`, `zn/ud`, `zx/us`, and `-nnh` `lh/l`) show `primary/alias` via
+/// [`sh_syllable_alias`].
+pub fn sh_key_hint_from_tl(record_tl: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for token in crate::tps::tl_syllable_tokens(record_tl) {
+        let (canonical, _) = canonicalize_syllable(token)?;
+        let primary = encode_tl_syllable(&canonical, "")?;
+        if let Some(alias) = sh_syllable_alias(&primary) {
+            parts.push(format!("{primary}/{alias}"));
+        } else {
+            parts.push(primary);
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join(" "))
+}
+
 /// Split a digit-delimited `tl_num` line (same rule as `fst-builder/src/syllables.rs`:
 /// ASCII `'1'..='9'` closes each token) and return primary (`lh`, diphthong+coda)
 /// plus alias (`l`, medial+packed) `(sh_num, sh_notone)` variants (`D1` Option A, `D2`/`D5`).
@@ -526,12 +544,7 @@ fn decode_sh_buffer_inner(
 /// Parsed syllables are lowercased; unparseable stretches stay verbatim (`"Cqh8"` → `"tsia̍h"`,
 /// `"iPhone"` → `"iPhone"`).
 pub fn sh_canonical_tl_from_raw(raw: &str) -> String {
-    decode_sh_buffer_inner(
-        raw,
-        false,
-        NasalMarkerCaseMode::FollowPreviousLetter,
-        false,
-    )
+    decode_sh_buffer_inner(raw, false, NasalMarkerCaseMode::FollowPreviousLetter, false)
 }
 
 /// Recase a canonical TL `roman` string per syllable from a raw Sok-phah segment (D10),
@@ -674,7 +687,7 @@ fn dp_sh_alnum_run(run: &str) -> Vec<Option<usize>> {
 /// Return strictly ascending UTF-8 byte offsets of syllable boundaries inside
 /// `raw` for virtual spacing in Sok-phah composing preedit display.
 ///
-/// Shares [`dp_sh_alnum_run`] with [`decode_sh_buffer`] so visual splits match
+/// Shares `dp_sh_alnum_run` with [`decode_sh_buffer`] so visual splits match
 /// Design X decoding. Non-alphanumeric separators (`-`, `--`, `' '`, punctuation,
 /// non-ASCII) emit no boundaries so explicit separators are never doubled;
 /// unparseable stretches stay intact; completed syllables separate cleanly from
@@ -1212,7 +1225,11 @@ mod tests {
             ("kurk8", "kiri\u{030d}k", "kiri\u{030d}k"),
         ] {
             let follow = NasalMarkerCaseMode::FollowPreviousLetter;
-            assert_eq!(decode_sh_buffer(raw, false, follow), expected_tl, "TL {raw}");
+            assert_eq!(
+                decode_sh_buffer(raw, false, follow),
+                expected_tl,
+                "TL {raw}"
+            );
             assert_eq!(
                 decode_sh_buffer(raw, true, follow),
                 expected_poj,
@@ -1247,5 +1264,36 @@ mod tests {
         for &(raw, expected) in cases {
             assert_eq!(sh_syllable_boundaries(raw), expected, "raw={raw:?}");
         }
+    }
+
+    #[test]
+    fn sh_key_hint_from_tl_formats_toneless_space_separated_hints_with_aliases() {
+        for (tl, expected) in [
+            ("tâi-uân", "tj wzn/wud"),
+            ("liáu-āu", "lig wg"),
+            ("kuāi-á", "kuj wa"),
+            ("siàu-liân", "sig lqn/lid"),
+            ("sian-senn", "sqn/sid sel"),
+            ("siang-hong", "sqx/sis hc"),
+            ("kòo-hiong", "kw hvx/hic"),
+            ("kuang", "kzx/kus"),
+            ("siong-kuan", "svx/sic kzn/kud"),
+            ("tńg--lâi", "tx lj"),
+            ("hōo--guá", "hw gz"),
+            ("bô--khì", "bo di"),
+            ("tò--khì", "to di"),
+            ("tshut-lâi", "xut lj"),
+            ("sim-kuann", "sim kzl"),
+            ("tshin-tshiūnn", "xp xfl"),
+            ("án-ne", "wd ne"),
+            ("honnh", "holh/hol"),
+        ] {
+            assert_eq!(
+                sh_key_hint_from_tl(tl).as_deref(),
+                Some(expected),
+                "tl={tl}"
+            );
+        }
+        assert_eq!(sh_key_hint_from_tl(""), None);
     }
 }

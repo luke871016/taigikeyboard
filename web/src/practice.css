@@ -114,6 +114,10 @@ body.practice main {
   cursor: pointer;
 }
 
+.reading-toggle[hidden] {
+  display: none;
+}
+
 .reading-toggle input {
   margin: 0;
   accent-color: var(--accent);
@@ -274,6 +278,58 @@ body.practice #editor[hidden] {
 
 .prompt-hint[data-hidden="true"] {
   visibility: hidden;
+}
+
+.prompt-sokphah-hint {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 1.85rem;
+  margin-top: 0.15rem;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+}
+
+.prompt-sokphah-hint[hidden] {
+  display: none;
+}
+
+.prompt-sokphah-hint[data-hidden="true"] {
+  visibility: hidden;
+}
+
+.prompt-sokphah-hint .sokphah-syllable {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.prompt-sokphah-hint kbd {
+  display: inline-block;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid
+    light-dark(rgba(0, 113, 227, 0.28), rgba(41, 151, 255, 0.35));
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: light-dark(rgba(0, 113, 227, 0.07), rgba(41, 151, 255, 0.14));
+  color: var(--accent);
+  font-family: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.prompt-sokphah-hint .sokphah-alt-sep {
+  color: var(--secondary);
+  font-family: var(--system-font);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  opacity: 0.75;
 }
 
 .results-card {
@@ -489,6 +545,10 @@ body.practice .practice-section-note {
 
   .prompt-upcoming {
     grid-column: 2;
+  }
+
+  .prompt-sokphah-hint {
+    justify-content: flex-start;
   }
 }
 

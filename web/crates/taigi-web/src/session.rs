@@ -362,6 +362,11 @@ impl WebSession {
         self.reply(true, &emits, None)
     }
 
+    /// Space-separated toneless Sok-phah key hint for a canonical TL reading.
+    pub(crate) fn sokphah_key_hint(&self, record_tl: &str) -> String {
+        dispatch::sh_key_hint_from_tl(record_tl).unwrap_or_default()
+    }
+
     fn clear_host_cursor(&mut self) {
         self.state.surrounding = SurroundingCursor::Unavailable;
     }
@@ -2261,5 +2266,14 @@ mod tests {
         let tl = last_preedit(&type_ascii(&mut session, "taiuan"));
         assert_eq!(tl["text"], "taiuan");
         assert!(tl.get("boundaries").is_none());
+    }
+
+    #[test]
+    fn sokphah_key_hint_returns_space_separated_toneless_keys() {
+        let session = session();
+        assert_eq!(session.sokphah_key_hint("tâi-uân"), "tj wzn/wud");
+        assert_eq!(session.sokphah_key_hint("liáu-āu"), "lig wg");
+        assert_eq!(session.sokphah_key_hint("tńg--lâi"), "tx lj");
+        assert_eq!(session.sokphah_key_hint(""), "");
     }
 }

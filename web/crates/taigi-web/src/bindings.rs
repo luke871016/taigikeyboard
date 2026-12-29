@@ -229,6 +229,13 @@ impl Session {
     pub fn sokphah_key_press(&mut self, key: &str) -> String {
         self.inner.sokphah_key_press(key)
     }
+
+    /// Space-separated toneless Sok-phah key hint for a canonical TL reading
+    /// (`"tâi-uân"` → `"tj wzn/wud"`), or `""` when unparseable.
+    #[wasm_bindgen(js_name = sokphahKeyHint)]
+    pub fn sokphah_key_hint(&self, record_tl: &str) -> String {
+        self.inner.sokphah_key_hint(record_tl)
+    }
     /// A click on the panel's page arrows.
     #[wasm_bindgen(js_name = turnPage)]
     pub fn turn_page(&mut self, is_forward: bool) -> String {

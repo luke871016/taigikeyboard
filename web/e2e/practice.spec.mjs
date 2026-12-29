@@ -679,3 +679,93 @@ test("supports Sok-phah mini keyboard, preedit syllable gaps, and word completio
   await expect(page.locator("#candidates li").first()).toContainText("台灣");
   await input.press("Escape");
 });
+
+test("Sok-phah key hint toggle stays hidden off Sok-phah, toggles independently with no shift, persists, and masks under TPS", async ({
+  page,
+}) => {
+  // Hidden when Sok-phah is off.
+  await openPractice(page);
+  await expect(page.locator("#sokphah-hint-toggle")).toBeHidden();
+  await expect(page.locator("#prompt-sokphah-hint")).toBeHidden();
+
+  // Visible and checked by default when Sok-phah is active.
+  await openPractice(page, { settings: { sokphahEnabled: true } });
+  const toggle = page.locator("#sokphah-hint-toggle");
+  const checkbox = page.locator("#show-sokphah-hint");
+  const readingCheckbox = page.locator("#show-reading");
+  const readingHint = page.locator("#prompt-hint");
+  const sokphahHint = page.locator("#prompt-sokphah-hint");
+  await expect(toggle).toBeVisible();
+  await expect(checkbox).toBeChecked();
+  await expect(sokphahHint).toBeVisible();
+  await expect(sokphahHint).toHaveText(
+    /^[a-z]+(\/[a-z]+)?( [a-z]+(\/[a-z]+)?)*$/,
+  );
+  expect(await sokphahHint.locator("kbd").count()).toBeGreaterThanOrEqual(2);
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "false");
+
+  const cardHeightBefore =
+    (await page.locator("#practice-card").boundingBox())?.height ?? 0;
+
+  // Toggle Show reading independently — Sok-phah hint stays visible.
+  await readingCheckbox.uncheck();
+  await expect(readingHint).toHaveAttribute("data-hidden", "true");
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "false");
+  await readingCheckbox.check();
+  await expect(readingHint).toHaveAttribute("data-hidden", "false");
+
+  // Unchecking hides via visibility without shifting card height.
+  await checkbox.uncheck();
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "true");
+  const cardHeightAfter =
+    (await page.locator("#practice-card").boundingBox())?.height ?? 0;
+  expect(Math.abs(cardHeightAfter - cardHeightBefore)).toBeLessThanOrEqual(0.5);
+
+  // Skip animation preserves card height within 0.5px.
+  await checkbox.check();
+  const geometryBefore = await page.evaluate(() => ({
+    cardHeight:
+      document.getElementById("practice-card")?.getBoundingClientRect()
+        .height ?? 0,
+    wordTop:
+      document.getElementById("prompt-word")?.getBoundingClientRect().top ?? 0,
+  }));
+  await page.locator("#skip").click();
+  const geometryDuring = await page.evaluate(() => ({
+    cardHeight:
+      document.getElementById("practice-card")?.getBoundingClientRect()
+        .height ?? 0,
+    wordTop:
+      document.getElementById("prompt-word")?.getBoundingClientRect().top ?? 0,
+  }));
+  expect(
+    Math.abs(geometryDuring.cardHeight - geometryBefore.cardHeight),
+  ).toBeLessThanOrEqual(0.5);
+  expect(
+    Math.abs(geometryDuring.wordTop - geometryBefore.wordTop),
+  ).toBeLessThanOrEqual(0.5);
+
+  // State persists across reload.
+  await checkbox.uncheck();
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "true");
+  await page.reload();
+  await expectState(page, "ready");
+  await expect(checkbox).not.toBeChecked();
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "true");
+
+  // Switching to TPS masks both; returning restores both.
+  await page.locator("#sidebar-toggle").click();
+  await page
+    .locator('#sidebar summary[data-i18n="desktop.generalTab"]')
+    .click();
+  const modeSelect = page.locator('#settings select[name="inputMode"]');
+  await modeSelect.selectOption("tps");
+  await expect(toggle).toBeHidden();
+  await expect(sokphahHint).toBeHidden();
+  await modeSelect.selectOption("tl");
+  await expect(toggle).toBeVisible();
+  await expect(checkbox).not.toBeChecked();
+  await expect(sokphahHint).toHaveAttribute("data-hidden", "true");
+  await checkbox.check();
+  await expect(sokphahHint).toBeVisible();
+});

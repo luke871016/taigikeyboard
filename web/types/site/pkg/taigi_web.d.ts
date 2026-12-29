@@ -113,6 +113,11 @@ export class Session {
    */
   shortcuts(has_page_windows: boolean): string;
   /**
+   * Space-separated toneless Sok-phah key hint for a canonical TL reading
+   * (`"tâi-uân"` → `"tj wzn/wud"`), or `""` when unparseable.
+   */
+  sokphahKeyHint(record_tl: string): string;
+  /**
    * A click on a Sok-phah mini keyboard cap: `key` is the ASCII character it types.
    */
   sokphahKeyPress(key: string): string;
@@ -254,6 +259,11 @@ export interface InitOutput {
     c: number,
   ) => [number, number, number, number];
   readonly session_shortcuts: (a: number, b: number) => [number, number];
+  readonly session_sokphahKeyHint: (
+    a: number,
+    b: number,
+    c: number,
+  ) => [number, number];
   readonly session_sokphahKeyPress: (
     a: number,
     b: number,

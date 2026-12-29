@@ -47,6 +47,10 @@ pub use phonetics::api::starts_with_han_lo_alphanumeric;
 /// Han-Lo leading-space prepend after Latin letters or ASCII digits.
 pub use phonetics::api::starts_with_hanji;
 
+/// Space-separated toneless Sok-phah key hint for a canonical TL reading,
+/// shared by typing practice hints.
+pub use phonetics::sh_key_hint_from_tl;
+
 /// Syllable boundary byte offsets inside a raw Sok-phah buffer, shared by
 /// Design X decoding and virtual preedit spacing.
 pub use phonetics::sh_syllable_boundaries;
