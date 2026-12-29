@@ -3,7 +3,7 @@
 //! `x = tsh/-ng`, `c = ts`, `r` pure dialectal, physical `-`, packed `-n`/`-ng`
 //! finals: `s=-ang n=-ing c=-ong d=-an p=-in t=-un`, primary diphthong+coda
 //! `qn/qx/vx/zn/zx` with dual-accepted medial+packed `id/is/ic/ud/us`, 1+2
-//! triphthongs `iau=ig uai=uj`, 0-occurrence `iut=iut`, `-nnh=lh/l`) layout
+//! composed vowels `iau=ig uai=uj ioo=iw`, 0-occurrence `iut=iut`, `-nnh=lh/l`) layout
 //! (`docs/architecture/shorthand-input-roadmap.md`, decisions D1–D5, D6a, D7b, D10).
 
 use std::collections::HashMap;
@@ -56,21 +56,16 @@ const VOWEL_ENCODE: &[(&str, &str)] = &[
     ("iu", "f"),
     ("ui", "y"),
     ("io", "v"),
-    // 1+2 Triphthongs (2)
+    // 1+2 Composed vowels (3)
     ("iau", "ig"),
     ("uai", "uj"),
-    // Dialectal 2-key `<v>+r` (11)
+    ("ioo", "iw"),
+    // Dialectal 2-key literal-r `<v>+r` (5)
     ("ir", "ir"),
     ("er", "er"),
     ("or", "or"),
     ("ior", "vr"),
-    ("ioo", "wr"),
     ("ere", "br"),
-    ("ee", "ar"),
-    ("iri", "ur"),
-    ("ie", "qr"),
-    ("iai", "jr"),
-    ("oi", "yr"),
 ];
 
 /// Coda → Sok-phah key (`D1`: primary `-nnh` = `lh`, with per-syllable short alias `l`). Ordered longest-first for suffix splitting.
@@ -106,7 +101,7 @@ fn encode_vowel(vowel: &str) -> Option<&'static str> {
 /// vowel + coda sequence because `V ∩ C = ∅`, none of `s/n/c/d/p/t` is a vowel,
 /// `io` shares `v` with initial `ng` (never syllabic `ng`), and `iut="iut"`
 /// keeps Dual `I+V` `f=iu` from blocking `t=-un` so Sardinas–Patterson unique
-/// decodability holds over all 3,776 decode entries.
+/// decodability holds over all 2,732 decode entries.
 const CLOSED_FINAL_ENCODE: &[(&str, &str)] = &[
     // 6 monophthong -n/-ng packed finals
     ("ang", "s"),
@@ -141,8 +136,9 @@ fn is_syllabic_nasal(final_str: &str) -> bool {
 }
 
 /// Impossible self-doubled `(initial, syllabic_nasal)` pairs excluded to keep
-/// the 1-to-1 bijection across `TL_INITIALS × TL_FINALS` (2,228 pairs; `(g, ng/ngh)`
-/// is no longer excluded since `iong` uses `vx`/`ic`).
+/// the 1-to-1 bijection across `TL_INITIALS × TL_FINALS` minus the 9 dropped
+/// Tier-3 dialectal finals (2,066 pairs; `(g, ng/ngh)` is no longer excluded
+/// since `iong` uses `vx`/`ic`).
 fn is_excluded_nasal_pair(initial: &str, final_str: &str) -> bool {
     (initial == "m" && matches!(final_str, "m" | "mh"))
         || (initial == "ng" && matches!(final_str, "ng" | "ngh"))
@@ -167,10 +163,11 @@ fn encode_pair(initial: &str, final_str: &str) -> Option<String> {
 }
 
 /// Reverse lookup built deterministically from `TL_INITIALS × TL_FINALS`
-/// (2,228 canonical pairs), plus 90 dual-accepted medial+packed aliases
-/// (`id/is/ic/ud/us` for `qn/qx/vx/zn/zx`), followed by all 11 dialectal `<v>+r`
-/// vowels × all 10 codas × all 18 initials (1,458 extra pairs → 3,776 total,
-/// still 100% Sardinas–Patterson uniquely decodable).
+/// minus the 9 dropped Tier-3 dialectal finals (2,066 canonical pairs), plus
+/// 90 dual-accepted medial+packed aliases (`id/is/ic/ud/us` for
+/// `qn/qx/vx/zn/zx`), followed by the 5 literal-`r` dialectal `<v>+r` vowels ×
+/// all 10 codas × all 18 initials (576 extra pairs → 2,732 total, still 100%
+/// Sardinas–Patterson uniquely decodable).
 /// Canonical non-syllabic finals (and their medial+packed aliases) are
 /// inserted first, then syllabic nasals, then extended `<v>+r` pairs so
 /// canonical entries always win if any future table edit creates an overlap.
@@ -229,11 +226,11 @@ pub fn encode_tl_syllable(canonical_tl_toneless: &str, tone: &str) -> Option<Str
 /// Decode one Sok-phah syllable (with optional trailing tone digit `'1'..='9'`)
 /// into `(canonical_tl_initial, canonical_tl_final, tone_slice)`.
 ///
-/// Covers all canonical `TL_INITIALS × TL_FINALS` pairs (2,228), their 90
-/// dual-accepted medial+packed aliases (`id/is/ic/ud/us`), plus all remaining
-/// `(initial, <v>+r dialectal vowel, coda)` combinations (1,458 extra pairs →
-/// 3,776 total, still 100% uniquely decodable; max length stays 6 bytes, e.g.
-/// `werlh8`).
+/// Covers all canonical `TL_INITIALS × TL_FINALS` pairs minus the 9 dropped
+/// Tier-3 dialectal finals (2,066), their 90 dual-accepted medial+packed
+/// aliases (`id/is/ic/ud/us`), plus all remaining `(initial, <v>+r literal-r
+/// dialectal vowel, coda)` combinations (576 extra pairs → 2,732 total, still
+/// 100% uniquely decodable; max length stays 6 bytes, e.g. `werlh8`).
 ///
 /// Checked tone `'4'` or `'8'` on a `-nn` syllable promotes to `-nnh` when
 /// that final exists in `SH_DECODE_TABLE` (`D1` Option A: `"hol4"` →
@@ -423,8 +420,8 @@ pub fn sh_notone_from_tl(record_tl: &str) -> Option<String> {
 
 /// Encode a canonical TL reading into a space-separated, toneless Sok-phah key
 /// hint for typing practice. Syllables separated by `-`, `--`, or whitespace
-/// become plain space-separated tokens, triphthongs use the 1+2 split
-/// (`iau=ig`, `uai=uj`), and dual-accepted syllables (`qn/id`, `qx/is`,
+/// become plain space-separated tokens, 1+2 composed vowels use the split
+/// (`iau=ig`, `uai=uj`, `ioo=iw`), and dual-accepted syllables (`qn/id`, `qx/is`,
 /// `vx/ic`, `zn/ud`, `zx/us`, and `-nnh` `lh/l`) show `primary/alias` via
 /// [`sh_syllable_alias`].
 pub fn sh_key_hint_from_tl(record_tl: &str) -> Option<String> {
@@ -776,11 +773,14 @@ mod tests {
 
     #[test]
     fn full_table_bijection_zero_collisions() {
+        const DROPPED_TIER3_FINALS: &[&str] = &[
+            "ee", "eeh", "iri", "irinn", "ie", "iai", "iaih", "oi", "oih",
+        ];
         let mut seen: HashMap<String, (&str, &str)> = HashMap::new();
         let mut encoded_count = 0usize;
         for &init in TL_INITIALS.iter() {
             for &fin in TL_FINALS.iter() {
-                if is_excluded_nasal_pair(init, fin) {
+                if is_excluded_nasal_pair(init, fin) || DROPPED_TIER3_FINALS.contains(&fin) {
                     assert!(encode_pair(init, fin).is_none());
                     continue;
                 }
@@ -795,12 +795,14 @@ mod tests {
                 encoded_count += 1;
             }
         }
-        // 18 * 124 = 2232 minus 4 excluded self-doubled nasal pairs: (m,m/mh), (ng,ng/ngh).
-        assert_eq!(encoded_count, 2228);
+        // 18 * (124 - 9) = 2070 minus 4 excluded self-doubled nasal pairs: (m,m/mh), (ng,ng/ngh).
+        assert_eq!(encoded_count, 2066);
         assert_eq!(decode_sh_syllable("wvx"), Some(("", "iong", "")));
         assert_eq!(decode_sh_syllable("wic"), Some(("", "iong", "")));
         assert_eq!(decode_sh_syllable("gx"), Some(("g", "ng", "")));
         assert_eq!(decode_sh_syllable("wiut"), Some(("", "iut", "")));
+        assert_eq!(decode_sh_syllable("wiw"), Some(("", "ioo", "")));
+        assert_eq!(decode_sh_syllable("wiwh"), Some(("", "iooh", "")));
 
         let mut alias_count = 0usize;
         for &(init, sh_init) in INITIAL_ENCODE {
@@ -978,20 +980,17 @@ mod tests {
             ("iong", "7", "wvx7"),
             ("uan", "5", "wzn5"),
             ("uang", "1", "wzx1"),
-            // D3: 1+2 triphthongs + 11 <v>+r dialectals
+            // D3: 1+2 composed vowels + 5 literal-r <v>+r dialectals
             ("iau", "2", "wig2"),
             ("uai", "3", "wuj3"),
+            ("ioo", "1", "wiw1"),
+            ("iooh", "4", "wiwh4"),
+            ("nioo", "5", "niw5"),
             ("ir", "1", "wir1"),
             ("er", "5", "wer5"),
             ("or", "2", "wor2"),
             ("ior", "7", "wvr7"),
-            ("ioo", "1", "wwr1"),
             ("ere", "3", "wbr3"),
-            ("ee", "5", "war5"),
-            ("iri", "1", "wur1"),
-            ("ie", "2", "wqr2"),
-            ("iai", "5", "wjr5"),
-            ("oi", "2", "wyr2"),
             // D5: core examples
             ("tai", "5", "tj5"),
             ("gi", "2", "gi2"),
@@ -1013,6 +1012,9 @@ mod tests {
                 decode_sh_syllable(expected_sh).unwrap_or_else(|| panic!("decode {expected_sh}"));
             assert_eq!(format!("{init}{fin}"), tl, "decode {expected_sh}");
             assert_eq!(dec_tone, tone, "tone {expected_sh}");
+        }
+        for dropped in ["wwr", "wwr1", "war", "wur", "wqr", "wjr", "wyr", "siwm"] {
+            assert_eq!(decode_sh_syllable(dropped), None, "dropped {dropped}");
         }
     }
 
@@ -1188,7 +1190,7 @@ mod tests {
 
     #[test]
     fn dialectal_r_vowels_decode_all_codas_without_collisions() {
-        assert_eq!(SH_DECODE_TABLE.len(), 3776);
+        assert_eq!(SH_DECODE_TABLE.len(), 2732);
         for &(tl_init, sh_init) in INITIAL_ENCODE {
             for &(tl_vowel, sh_vowel) in VOWEL_ENCODE {
                 if !sh_vowel.ends_with('r') {
@@ -1217,12 +1219,12 @@ mod tests {
             ("korp8", "ko\u{030d}rp", "ko\u{030d}rp"),
             ("korx2", "k\u{00f3}rng", "k\u{00f3}rng"),
             ("hvrn7", "hi\u{014d}rn", "hi\u{014d}rn"),
-            ("hwrm5", "hi\u{00f4}om", "hi\u{00f4}\u{0358}m"),
-            ("hwrl5", "hi\u{00f4}onn", "hi\u{00f4}\u{0358}\u{207f}"),
+            ("niw5", "ni\u{00f4}o", "ni\u{00f4}\u{0358}"),
+            ("hiwh8", "hio\u{030d}oh", "hio\u{030d}\u{0358}h"),
+            ("siwmsi", "simsi", "simsi"),
+            ("siwm7si7", "sim\u{0304}s\u{012b}", "sim\u{0304}s\u{012b}"),
             ("kbrl2", "ker\u{00e9}nn", "ker\u{00e9}\u{207f}"),
             ("kbrn5", "ker\u{00ea}n", "ker\u{00ea}n"),
-            ("kurx5", "kir\u{00ee}ng", "kir\u{00ee}ng"),
-            ("kurk8", "kiri\u{030d}k", "kiri\u{030d}k"),
         ] {
             let follow = NasalMarkerCaseMode::FollowPreviousLetter;
             assert_eq!(
@@ -1236,6 +1238,8 @@ mod tests {
                 "POJ {raw}"
             );
         }
+        assert_eq!(sh_syllable_boundaries("siwm"), vec![2]);
+        assert_eq!(sh_syllable_boundaries("siwmsi"), vec![2, 4]);
     }
 
     #[test]
@@ -1260,6 +1264,8 @@ mod tests {
             ("tj55", &[3]),
             ("tj5kbr", &[3]),
             ("Tj5Wzn5", &[3]),
+            ("siwm", &[2]),
+            ("siwmsi", &[2, 4]),
         ];
         for &(raw, expected) in cases {
             assert_eq!(sh_syllable_boundaries(raw), expected, "raw={raw:?}");
@@ -1287,6 +1293,7 @@ mod tests {
             ("tshin-tshiūnn", "xp xfl"),
             ("án-ne", "wd ne"),
             ("honnh", "holh/hol"),
+            ("sin-niôo", "sp niw"),
         ] {
             assert_eq!(
                 sh_key_hint_from_tl(tl).as_deref(),
@@ -1294,6 +1301,7 @@ mod tests {
                 "tl={tl}"
             );
         }
+        assert_eq!(sh_key_hint_from_tl("kêe"), None);
         assert_eq!(sh_key_hint_from_tl(""), None);
     }
 }

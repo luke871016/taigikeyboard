@@ -56,6 +56,9 @@ fn continuous_sokphah_core_nasals_dialectals_and_boundaries() {
         ("wic", "用"),
         ("wig", "妖"),
         ("wuj", "歪"),
+        ("spniw", "新娘"),
+        ("sp1niw5", "新娘"),
+        ("niw2", "兩"),
     ] {
         let cells = fetch_sh(raw, false);
         assert!(
@@ -274,8 +277,11 @@ fn d7a_raw_preedit_vs_d7b_design_x_commit_raw_and_punctuation() {
         ("kern5", &tl_cfg, "k\u{00ea}rn"),
         ("kern5", &poj_cfg, "k\u{00ea}rn"),
         ("korp8", &tl_cfg, "ko\u{030d}rp"),
-        ("hwrl5", &tl_cfg, "hi\u{00f4}onn"),
-        ("hwrl5", &poj_cfg, "hi\u{00f4}\u{0358}\u{207f}"),
+        ("niw5", &tl_cfg, "ni\u{00f4}o"),
+        ("niw5", &poj_cfg, "ni\u{00f4}\u{0358}"),
+        ("hiwh8", &tl_cfg, "hio\u{030d}oh"),
+        ("hiwh8", &poj_cfg, "hio\u{030d}\u{0358}h"),
+        ("siwm7si7", &tl_cfg, "sim\u{0304}s\u{012b}"),
         ("kbrl2", &tl_cfg, "ker\u{00e9}nn"),
         ("kbrl2", &poj_cfg, "ker\u{00e9}\u{207f}"),
     ] {

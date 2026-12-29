@@ -399,6 +399,13 @@ test("sok-phah typing, D11 passive/focused cycle, OOV Shift+Enter, POJ output, a
     assert.ok(kc2Table?.cells.some((c) => c.text === "講"));
     cancel(session);
 
+    // 1+2 composed `ioo = iw`: `niw2` -> `兩`.
+    const niw2Last = type(session, "niw2").at(-1);
+    assert.ok(niw2Last);
+    const niw2Table = lastOf(niw2Last, "lookupTable");
+    assert.ok(niw2Table?.cells.some((c) => c.text === "兩"));
+    cancel(session);
+
     const backLast = type(session, "tj5wud5").at(-1);
     assert.ok(backLast);
     const firstText = lastOf(backLast, "lookupTable")?.cells[0].text;

@@ -204,6 +204,7 @@ test("toggles the sok-phah mini keyboard and clicks caps without losing editor f
   await expect(sokphahCap(page, "x")).toContainText("-ng");
   await expect(sokphahPanel(page)).toContainText("∅ng=wx");
   await expect(sokphahPanel(page)).toContainText("d=-an");
+  await expect(sokphahPanel(page)).toContainText("ioo=iw");
 
   await sokphahCap(page, "t").click();
   await sokphahCap(page, "j").click();
