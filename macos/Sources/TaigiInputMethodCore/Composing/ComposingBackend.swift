@@ -165,8 +165,8 @@ final class ComposingBackend {
 
     /// A click on a cap of the TPS key panel: `glyph` typed through the
     /// engine's `TpsKey`, whatever the window would make of the physical
-    /// key. Not handled — no effects — outside TPS or for a glyph the layout
-    /// does not type.
+    /// key; under Sok-phah, a cap of its panel. Not handled — no effects —
+    /// outside the two or for a glyph the layout does not type.
     func tpsKeyboardPress(_ glyph: String, in request: ComposingRequest) -> [ComposingEffect]? {
         guard owns(request.session) else { return nil }
         var message = Taigi_DesktopShell_TpsKeyboardPressRequest()
@@ -467,9 +467,12 @@ final class ComposingBackend {
                 leadsWithLiteralRoman: list.leadsWithLiteralRoman,
                 anchorEndUTF16: Int(list.anchorEndUtf16),
                 selectedIndex: list.hasSelectedIndex ? Int(list.selectedIndex) : nil,
+                isFocused: list.isFocused,
             ))
         case .candidatesClosed:
             .candidatesClosed
+        case let .candidateFocusChanged(focus):
+            .candidateFocusChanged(isFocused: focus.isFocused)
         case let .navigate(navigate):
             CandidateNavigation(navigate.direction).map(ComposingEffect.navigate)
         case let .tpsKeyboardKeyTyped(typed):

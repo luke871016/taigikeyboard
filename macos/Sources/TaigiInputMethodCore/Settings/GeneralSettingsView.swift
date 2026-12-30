@@ -33,6 +33,9 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsStore.Keys.inputMode.name)
     private var inputMode = SettingsStore.Keys.inputMode.defaultValue
 
+    @AppStorage(SettingsStore.Keys.isSokphahEnabled.name)
+    private var isSokphahEnabled = SettingsStore.Keys.isSokphahEnabled.defaultValue
+
     @AppStorage(SettingsStore.Keys.keyboardLayout.name)
     private var keyboardLayout = SettingsStore.Keys.keyboardLayout.defaultValue
 
@@ -126,7 +129,19 @@ struct GeneralSettingsView: View {
                     SettingsRowLabel(titleKey: .settingsInputScript, selectedOptionKey: inputMode.displayNameKey)
                 }
 
-                // TPS uses a fixed layout, so keep this choice beside Input Script.
+                // Sok-phah shorthand over the script above it (D12): greys
+                // under TPS, which keeps its own key layout. Apple HIG,
+                // Toggles
+                // (https://developer.apple.com/design/human-interface-guidelines/toggles):
+                // "Use a toggle to help people choose between two opposing
+                // values that affect the state of content or a view."
+                Toggle(isOn: $isSokphahEnabled) {
+                    SettingsRowLabel(titleKey: .settingsSokPhahMode)
+                }
+                .disabled(inputMode == .tps)
+
+                // TPS and Sok-phah use a fixed layout, so keep this choice
+                // beside Input Script.
                 Picker(selection: keyboardLayoutSelection) {
                     ForEach(KeyboardLayout.allCases, id: \.self) { layout in
                         Text(layout.displayName).tag(layout)
@@ -134,7 +149,7 @@ struct GeneralSettingsView: View {
                 } label: {
                     SettingsRowLabel(titleKey: .settingsKeyboardLayout)
                 }
-                .disabled(inputMode == .tps)
+                .disabled(inputMode == .tps || isTypingSokphah)
 
                 // Which keys type a tone is a fact about how the syllable is
                 // spelled, not a shortcut (USER 2026-09-08), and the slot
@@ -150,6 +165,8 @@ struct GeneralSettingsView: View {
                         selectedOptionKey: toneInputScheme.labelKey,
                     )
                 }
+                // Sok-phah types its tones with the digits only (D12).
+                .disabled(isTypingSokphah)
 
                 // Hàn-Lô lām: each word's romanization is a candidate of its
                 // own, in the list and the sentence (`AppConfig::lists_roman_twins`).
@@ -167,17 +184,19 @@ struct GeneralSettingsView: View {
                 )
 
                 // Under Tone Keys, independent of it: both say what a letter
-                // types. TPS has no `c` initial, so the row greys there.
+                // types. TPS has no `c` initial and Sok-phah's `c` already
+                // is one, so the row greys there.
                 Toggle(isOn: $isCAffricateEnabled) {
                     SettingsRowLabel(titleKey: .settingsCAffricate)
                 }
-                .disabled(inputMode == .tps)
+                .disabled(inputMode == .tps || isTypingSokphah)
                 // Beside it for the same reason; TPS has no romanization
-                // hyphen on `f`, so the row greys there too.
+                // hyphen on `f` and Sok-phah types ph / iu with it, so the
+                // row greys there too.
                 Toggle(isOn: $isFHyphenEnabled) {
                     SettingsRowLabel(titleKey: .settingsFHyphen)
                 }
-                .disabled(inputMode == .tps)
+                .disabled(inputMode == .tps || isTypingSokphah)
                 // TPS keystroke auto-correct (`tps-auto-correct-rules.md`
                 // Rules 1, 2, 2b, 3; Rule 4 combining tone-8 dot stays active
                 // when off). Apple HIG, Toggles
@@ -427,10 +446,16 @@ struct GeneralSettingsView: View {
         )
     }
 
-    /// TPS shows its fixed layout without replacing the saved TL/POJ choice.
+    /// The toggle in effect (`SettingsStore.isTypingSokphah`), read off this
+    /// view's own values so the rows that follow it re-render.
+    private var isTypingSokphah: Bool {
+        inputMode != .tps && isSokphahEnabled
+    }
+
+    /// TPS and Sok-phah show their fixed layout without replacing the saved TL/POJ choice.
     private var keyboardLayoutSelection: Binding<KeyboardLayout> {
         Binding(
-            get: { inputMode == .tps ? .qwerty : keyboardLayout },
+            get: { inputMode == .tps || isTypingSokphah ? .qwerty : keyboardLayout },
             set: { keyboardLayout = $0 },
         )
     }

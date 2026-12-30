@@ -13,8 +13,9 @@ use taigi_desktop_core::composing::{
     composing_key_may_swallow, pass_through_may_prepend, pass_through_may_swap, symbol_may_swap,
 };
 use taigi_desktop_core::keys::{
-    evaluate_press, shortcut_labels, tps_keyboard_rows, ChordRejection, ComposingAction,
-    ComposingKeyBindings, ComposingKeyChord, RecorderOutcome, RecorderTier, SymbolPickerIntent,
+    evaluate_press, shortcut_labels, sokphah_keyboard_rows, tps_keyboard_rows, ChordRejection,
+    ComposingAction, ComposingKeyBindings, ComposingKeyChord, RecorderOutcome, RecorderTier,
+    SymbolPickerIntent,
 };
 use taigi_desktop_core::settings::{
     keys, InputMode, InputModeRequest, SettingChoice, SettingsDocument,
@@ -276,6 +277,9 @@ fn tps_keyboard_rows_reply(
 ) -> Result<TpsKeyboardRowsReply, Refusal> {
     let mode = InputMode::from_raw(&request.input_mode)
         .ok_or(Refusal::Invalid("tps_keyboard_rows.input_mode"))?;
+    if request.is_sokphah && mode != InputMode::Tps {
+        return Ok(sokphah_keyboard_rows_reply());
+    }
     Ok(TpsKeyboardRowsReply {
         rows: tps_keyboard_rows(mode)
             .iter()
@@ -289,11 +293,42 @@ fn tps_keyboard_rows_reply(
                         glyph: cap.glyph.to_owned(),
                         shift_glyph: cap.shift_glyph.map(str::to_owned),
                         is_top_half_shift: cap.is_top_half_shift,
+                        ..TpsKeyCap::default()
                     })
                     .collect(),
             })
             .collect(),
     })
+}
+
+/// The core's Sok-phah rows. A tone or hyphen cap prints no label: its
+/// `vowel` already is the key.
+fn sokphah_keyboard_rows_reply() -> TpsKeyboardRowsReply {
+    let text = |part: Option<&str>| part.unwrap_or_default().to_owned();
+    TpsKeyboardRowsReply {
+        rows: sokphah_keyboard_rows()
+            .iter()
+            .map(|row| TpsKeyboardRow {
+                indent: row.indent,
+                caps: row
+                    .caps
+                    .iter()
+                    .map(|cap| TpsKeyCap {
+                        label: if cap.key.is_ascii_alphabetic() {
+                            cap.label.to_string()
+                        } else {
+                            String::new()
+                        },
+                        glyph: cap.key.to_string(),
+                        initial: text(cap.initial),
+                        vowel: text(cap.vowel),
+                        coda: text(cap.coda),
+                        ..TpsKeyCap::default()
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
 }
 
 /// The bindings the snapshot describes. A snapshot is required: the last
@@ -966,6 +1001,42 @@ mod tests {
         );
     }
 
+    /// trace: `sokphah_keyboard_rows` — 36 caps; row 3 `N` is n / -ing / -n;
+    /// a tone cap's vowel is its digit. TPS has no Sok-phah.
+    #[test]
+    fn the_sokphah_rows_are_the_cores_outside_tps() {
+        use crate::proto::{desktop_request, desktop_response};
+        let rows = |input_mode: &str| {
+            let request = TpsKeyboardRowsRequest {
+                input_mode: input_mode.to_owned(),
+                is_sokphah: true,
+            };
+            match answer(&desktop_request::Request::TpsKeyboardRows(request), None) {
+                Some(Ok(desktop_response::Reply::TpsKeyboardRows(reply))) => reply.rows,
+                other => panic!("expected rows, got {other:?}"),
+            }
+        };
+        let sokphah = rows("poj");
+        assert_eq!(sokphah.iter().map(|row| row.caps.len()).sum::<usize>(), 36);
+        assert_eq!(
+            sokphah[3].caps[5],
+            TpsKeyCap {
+                label: "N".to_owned(),
+                glyph: "n".to_owned(),
+                initial: "n".to_owned(),
+                vowel: "-ing".to_owned(),
+                coda: "-n".to_owned(),
+                ..TpsKeyCap::default()
+            }
+        );
+        assert_eq!(sokphah[0].caps[4].label, "");
+        assert_eq!(sokphah[0].caps[4].vowel, "5");
+        assert_eq!(
+            rows("tps").iter().map(|row| row.caps.len()).sum::<usize>(),
+            42
+        );
+    }
+
     /// The seam hands Swift the core's rows as they are — trace:
     /// `tps_keyboard_rows` — 12 caps at indent 0 leading with `1` ㄅ / ㆠ;
     /// `Q` ㄆ with no Shift glyph; 42 caps in all.
@@ -975,6 +1046,7 @@ mod tests {
         let rows = |input_mode: &str| {
             let request = TpsKeyboardRowsRequest {
                 input_mode: input_mode.to_owned(),
+                is_sokphah: false,
             };
             answer(&desktop_request::Request::TpsKeyboardRows(request), None)
         };
@@ -991,7 +1063,7 @@ mod tests {
                 label: String::new(),
                 glyph: "q".to_owned(),
                 shift_glyph: Some("Q".to_owned()),
-                is_top_half_shift: false,
+                ..TpsKeyCap::default()
             }
         );
         let Some(Ok(desktop_response::Reply::TpsKeyboardRows(reply))) = rows("tps") else {
@@ -1006,6 +1078,7 @@ mod tests {
                 glyph: "ㄅ".to_owned(),
                 shift_glyph: Some("ㆠ".to_owned()),
                 is_top_half_shift: true,
+                ..TpsKeyCap::default()
             }
         );
         assert_eq!(reply.rows[1].caps[0].shift_glyph, None);

@@ -71,6 +71,9 @@ enum ComposingEffect: Equatable {
 
     case candidatesClosed
 
+    /// Sok-phah's list on screen took the digit keys, or gave them back.
+    case candidateFocusChanged(isFocused: Bool)
+
     case navigate(CandidateNavigation)
 
     /// The engine took a key: the mini keyboard flashes the cap at `row`,
@@ -101,4 +104,8 @@ struct CandidateListUpdate: Equatable {
     /// A represent's list fetched again: the cell the selection follows to
     /// (`CandidatesChanged.selected_index`). Nil everywhere else.
     var selectedIndex: Int?
+
+    /// Sok-phah only: the list takes the digit keys, which otherwise type
+    /// tones (`CandidatesChanged.is_focused`).
+    var isFocused = false
 }

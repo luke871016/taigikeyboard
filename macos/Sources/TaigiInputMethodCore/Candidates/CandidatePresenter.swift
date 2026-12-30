@@ -112,6 +112,10 @@ protocol CandidatePresenter {
     /// depends on are only allowed inside key events).
     func updateCells(_ content: CandidateWindowContent, ownedBy owner: ComposingSessionToken)
 
+    /// Redraws the keys beside the cells, the list and the selection as they
+    /// are. A no-op unless `owner` owns a visible, non-empty window.
+    func setSlotKeySet(_ slotKeySet: CandidateSlotKeySet, ownedBy owner: ComposingSessionToken)
+
     /// Moves the selection the way the current layout reads `direction`, if
     /// `owner` still owns the window. Clamps at both ends — never wraps
     /// (McBopomofo `HorizontalCandidateController.swift:509`; the D4 rule).

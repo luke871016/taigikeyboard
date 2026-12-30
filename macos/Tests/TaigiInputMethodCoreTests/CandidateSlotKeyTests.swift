@@ -51,9 +51,10 @@ final class CandidateSlotKeyTests: XCTestCase {
 
     /// Every slot key of every set is a typing key to the gate, so no chord
     /// can ever sit on one — under either scheme, whichever is live when it
-    /// is recorded.
+    /// is recorded. Sok-phah's `'` and `/` are punctuation outside its live
+    /// list, where the core reads them ahead of any chord, so not refused.
     func testEverySlotKey_ofEverySet_isRefusedAsAChord() throws {
-        for keySet in CandidateSlotKeySet.allCases {
+        for keySet in CandidateSlotKeySet.allCases where keySet != .sokphahPassive {
             for slot in 0 ..< HorizontalPageLayout.pageSize {
                 let key = keySet.label(forSlot: slot)
                 // `bareKeysWithoutF` leaves its ninth slot unkeyed.

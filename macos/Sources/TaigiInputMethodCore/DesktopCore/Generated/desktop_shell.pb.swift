@@ -1715,6 +1715,14 @@ public nonisolated struct Taigi_DesktopShell_Effect: Sendable {
     set {effect = .tpsKeyboardKeyTyped(newValue)}
   }
 
+  public var candidateFocusChanged: Taigi_DesktopShell_CandidateFocusChanged {
+    get {
+      if case .candidateFocusChanged(let v)? = effect {return v}
+      return Taigi_DesktopShell_CandidateFocusChanged()
+    }
+    set {effect = .candidateFocusChanged(newValue)}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public nonisolated enum OneOf_Effect: Equatable, Sendable {
@@ -1727,6 +1735,7 @@ public nonisolated struct Taigi_DesktopShell_Effect: Sendable {
     case candidatesClosed(Taigi_DesktopShell_CandidatesClosed)
     case navigate(Taigi_DesktopShell_Navigate)
     case tpsKeyboardKeyTyped(Taigi_DesktopShell_TpsKeyboardKeyTyped)
+    case candidateFocusChanged(Taigi_DesktopShell_CandidateFocusChanged)
 
   }
 
@@ -1826,11 +1835,30 @@ public nonisolated struct Taigi_DesktopShell_CandidatesChanged: Sendable {
   /// Clears the value of `selectedIndex`. Subsequent reads from it will return its default value.
   public mutating func clearSelectedIndex() {self._selectedIndex = nil}
 
+  /// Sok-phah only: the list takes the digit keys (`CandidateFocusChanged`).
+  public var isFocused: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _selectedIndex: UInt32? = nil
+}
+
+/// Sok-phah's live list, still on screen, took the digit keys or gave them
+/// back to the tones (`shorthand-input-roadmap.md` D11): the window redraws
+/// the keys beside its cells. A list shown in the same reply carries the
+/// answer itself (`CandidatesChanged.is_focused`).
+public nonisolated struct Taigi_DesktopShell_CandidateFocusChanged: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var isFocused: Bool = false
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
 }
 
 public nonisolated struct Taigi_DesktopShell_CandidateCell: Sendable {
@@ -2263,6 +2291,9 @@ public nonisolated struct Taigi_DesktopShell_TpsKeyboardRowsRequest: Sendable {
   /// `tl`, `poj` or `tps`.
   public var inputMode: String = String()
 
+  /// Sok-phah is being typed: its key map instead of the letters.
+  public var isSokphah: Bool = false
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -2321,6 +2352,14 @@ public nonisolated struct Taigi_DesktopShell_TpsKeyCap: Sendable {
 
   /// A click on the cap's top half asks for the Shift layer.
   public var isTopHalfShift: Bool = false
+
+  /// Sok-phah caps only: what the key writes as an initial, as a vowel (or
+  /// packed final, tone, hyphen) and as a coda; empty where it writes none.
+  public var initial: String = String()
+
+  public var vowel: String = String()
+
+  public var coda: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -5304,7 +5343,7 @@ nonisolated extension Taigi_DesktopShell_SessionReply: SwiftProtobuf.Message, Sw
 
 nonisolated extension Taigi_DesktopShell_Effect: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Effect"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_marked_text\0\u{3}clear_marked_text\0\u{3}insert_text\0\u{3}swap_preceding_space\0\u{3}arm_swap\0\u{3}candidates_changed\0\u{3}candidates_closed\0\u{1}navigate\0\u{3}tps_keyboard_key_typed\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}set_marked_text\0\u{3}clear_marked_text\0\u{3}insert_text\0\u{3}swap_preceding_space\0\u{3}arm_swap\0\u{3}candidates_changed\0\u{3}candidates_closed\0\u{1}navigate\0\u{3}tps_keyboard_key_typed\0\u{3}candidate_focus_changed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5429,6 +5468,19 @@ nonisolated extension Taigi_DesktopShell_Effect: SwiftProtobuf.Message, SwiftPro
           self.effect = .tpsKeyboardKeyTyped(v)
         }
       }()
+      case 10: try {
+        var v: Taigi_DesktopShell_CandidateFocusChanged?
+        var hadOneofValue = false
+        if let current = self.effect {
+          hadOneofValue = true
+          if case .candidateFocusChanged(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.effect = .candidateFocusChanged(v)
+        }
+      }()
       default: break
       }
     }
@@ -5475,6 +5527,10 @@ nonisolated extension Taigi_DesktopShell_Effect: SwiftProtobuf.Message, SwiftPro
     case .tpsKeyboardKeyTyped?: try {
       guard case .tpsKeyboardKeyTyped(let v)? = self.effect else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 9)
+    }()
+    case .candidateFocusChanged?: try {
+      guard case .candidateFocusChanged(let v)? = self.effect else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
     }()
     case nil: break
     }
@@ -5623,7 +5679,7 @@ nonisolated extension Taigi_DesktopShell_ArmSwap: SwiftProtobuf.Message, SwiftPr
 
 nonisolated extension Taigi_DesktopShell_CandidatesChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CandidatesChanged"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cells\0\u{3}leads_with_literal_roman\0\u{3}anchor_end_utf16\0\u{3}selected_index\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}cells\0\u{3}leads_with_literal_roman\0\u{3}anchor_end_utf16\0\u{3}selected_index\0\u{3}is_focused\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -5635,6 +5691,7 @@ nonisolated extension Taigi_DesktopShell_CandidatesChanged: SwiftProtobuf.Messag
       case 2: try { try decoder.decodeSingularBoolField(value: &self.leadsWithLiteralRoman) }()
       case 3: try { try decoder.decodeSingularUInt32Field(value: &self.anchorEndUtf16) }()
       case 4: try { try decoder.decodeSingularUInt32Field(value: &self._selectedIndex) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.isFocused) }()
       default: break
       }
     }
@@ -5657,6 +5714,9 @@ nonisolated extension Taigi_DesktopShell_CandidatesChanged: SwiftProtobuf.Messag
     try { if let v = self._selectedIndex {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 4)
     } }()
+    if self.isFocused != false {
+      try visitor.visitSingularBoolField(value: self.isFocused, fieldNumber: 5)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5665,6 +5725,37 @@ nonisolated extension Taigi_DesktopShell_CandidatesChanged: SwiftProtobuf.Messag
     if lhs.leadsWithLiteralRoman != rhs.leadsWithLiteralRoman {return false}
     if lhs.anchorEndUtf16 != rhs.anchorEndUtf16 {return false}
     if lhs._selectedIndex != rhs._selectedIndex {return false}
+    if lhs.isFocused != rhs.isFocused {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Taigi_DesktopShell_CandidateFocusChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CandidateFocusChanged"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}is_focused\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.isFocused) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if self.isFocused != false {
+      try visitor.visitSingularBoolField(value: self.isFocused, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Taigi_DesktopShell_CandidateFocusChanged, rhs: Taigi_DesktopShell_CandidateFocusChanged) -> Bool {
+    if lhs.isFocused != rhs.isFocused {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6320,7 +6411,7 @@ nonisolated extension Taigi_DesktopShell_SwitchInputModeReply: SwiftProtobuf.Mes
 
 nonisolated extension Taigi_DesktopShell_TpsKeyboardRowsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TpsKeyboardRowsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}input_mode\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}input_mode\0\u{3}is_sokphah\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6329,6 +6420,7 @@ nonisolated extension Taigi_DesktopShell_TpsKeyboardRowsRequest: SwiftProtobuf.M
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.inputMode) }()
+      case 2: try { try decoder.decodeSingularBoolField(value: &self.isSokphah) }()
       default: break
       }
     }
@@ -6338,11 +6430,15 @@ nonisolated extension Taigi_DesktopShell_TpsKeyboardRowsRequest: SwiftProtobuf.M
     if !self.inputMode.isEmpty {
       try visitor.visitSingularStringField(value: self.inputMode, fieldNumber: 1)
     }
+    if self.isSokphah != false {
+      try visitor.visitSingularBoolField(value: self.isSokphah, fieldNumber: 2)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Taigi_DesktopShell_TpsKeyboardRowsRequest, rhs: Taigi_DesktopShell_TpsKeyboardRowsRequest) -> Bool {
     if lhs.inputMode != rhs.inputMode {return false}
+    if lhs.isSokphah != rhs.isSokphah {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6415,7 +6511,7 @@ nonisolated extension Taigi_DesktopShell_TpsKeyboardRow: SwiftProtobuf.Message, 
 
 nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TpsKeyCap"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}glyph\0\u{3}shift_glyph\0\u{3}is_top_half_shift\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}glyph\0\u{3}shift_glyph\0\u{3}is_top_half_shift\0\u{1}initial\0\u{1}vowel\0\u{1}coda\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6427,6 +6523,9 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularStringField(value: &self.glyph) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._shiftGlyph) }()
       case 4: try { try decoder.decodeSingularBoolField(value: &self.isTopHalfShift) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.initial) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.vowel) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.coda) }()
       default: break
       }
     }
@@ -6449,6 +6548,15 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
     if self.isTopHalfShift != false {
       try visitor.visitSingularBoolField(value: self.isTopHalfShift, fieldNumber: 4)
     }
+    if !self.initial.isEmpty {
+      try visitor.visitSingularStringField(value: self.initial, fieldNumber: 5)
+    }
+    if !self.vowel.isEmpty {
+      try visitor.visitSingularStringField(value: self.vowel, fieldNumber: 6)
+    }
+    if !self.coda.isEmpty {
+      try visitor.visitSingularStringField(value: self.coda, fieldNumber: 7)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6457,6 +6565,9 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
     if lhs.glyph != rhs.glyph {return false}
     if lhs._shiftGlyph != rhs._shiftGlyph {return false}
     if lhs.isTopHalfShift != rhs.isTopHalfShift {return false}
+    if lhs.initial != rhs.initial {return false}
+    if lhs.vowel != rhs.vowel {return false}
+    if lhs.coda != rhs.coda {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

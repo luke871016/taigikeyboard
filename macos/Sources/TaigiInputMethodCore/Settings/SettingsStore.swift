@@ -806,15 +806,34 @@ final class SettingsStore: @unchecked Sendable {
         choice(Keys.keyboardLayout)
     }
 
+    /// Whether Sok-phah is being typed: on, and not masked by TPS.
+    /// CROSS-PLATFORM INVARIANT — mirrors desktop-core
+    /// `SettingsDocument::is_typing_sokphah`.
+    var isTypingSokphah: Bool {
+        inputMode != .tps && bool(Keys.isSokphahEnabled)
+    }
+
+    /// The layout keys are read in: the chosen one, except under TPS and
+    /// Sok-phah, whose positions are fixed to QWERTY.
+    /// CROSS-PLATFORM INVARIANT — mirrors desktop-core
+    /// `SettingsDocument::key_reading_layout`.
+    var keyReadingLayout: KeyboardLayout {
+        inputMode == .tps || isTypingSokphah ? .qwerty : keyboardLayout
+    }
+
     /// The keys that pick a candidate, as the window labels them: the digits
-    /// under TPS, whose window opens on demand; otherwise the tone scheme's,
-    /// less `f` while Type - with f gives it the hyphen.
+    /// under TPS, whose window opens on demand, and under Sok-phah, whose
+    /// focused list this is (`sokphahPassive` before it); otherwise the tone
+    /// scheme's, less `f` while Type - with f gives it the hyphen.
     /// CROSS-PLATFORM INVARIANT — mirrors desktop-core
     /// `ComposingKeyBindings::slot_key_set`, which decides which key picks;
     /// drift draws a key beside a candidate that does not pick it.
     var candidateSlotKeySet: CandidateSlotKeySet {
         if inputMode == .tps {
             return .tpsDigits
+        }
+        if isTypingSokphah {
+            return .digits
         }
         let set = toneInputScheme.slotKeySet
         return set == .bareKeys && bool(Keys.isFHyphenEnabled) ? .bareKeysWithoutF : set
@@ -862,12 +881,12 @@ final class SettingsStore: @unchecked Sendable {
         set { userDefaults.set(newValue, forKey: Keys.isTelexGuideShown.name) }
     }
 
-    /// Whether the Telex guide should be up: asked for, and TPS, which types
-    /// no Telex keys, is not being typed.
+    /// Whether the Telex guide should be up: asked for, and neither TPS nor
+    /// Sok-phah, which type no Telex keys, is being typed.
     /// CROSS-PLATFORM INVARIANT — mirrors desktop-core
     /// `SettingsDocument::is_telex_guide_wanted`.
     var isTelexGuideWanted: Bool {
-        inputMode != .tps && isTelexGuideShown
+        inputMode != .tps && !isTypingSokphah && isTelexGuideShown
     }
 
     /// The symbol picker's recent picks, as stored; desktop-core normalizes

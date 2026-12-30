@@ -152,9 +152,10 @@ enum KeyRules {
     /// (desktop TPS roadmap D6) — no Swift copy of the glyphs.
     /// Reads no snapshot, so it answers before `Configure` too; nil (logged)
     /// when the bridge gave no reply.
-    static func tpsKeyboardRows(for mode: InputMode) -> [Taigi_DesktopShell_TpsKeyboardRow]? {
+    static func tpsKeyboardRows(for mode: InputMode, isSokphah: Bool = false) -> [Taigi_DesktopShell_TpsKeyboardRow]? {
         var request = Taigi_DesktopShell_TpsKeyboardRowsRequest()
         request.inputMode = mode.rawValue
+        request.isSokphah = isSokphah
         let reply = DesktopCoreBridge.roundtrip(.tpsKeyboardRows(request), op: "tpsKeyboardRows") {
             if case let .tpsKeyboardRows(reply) = $0 {
                 reply

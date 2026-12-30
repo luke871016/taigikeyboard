@@ -591,6 +591,11 @@ final class RecordingCandidatePresenter: CandidatePresenter {
         selectedIndex = min(selectedIndex, cells.count - 1)
     }
 
+    func setSlotKeySet(_ slotKeySet: CandidateSlotKeySet, ownedBy owner: ComposingSessionToken) {
+        guard self.owner == owner, !cells.isEmpty else { return }
+        self.slotKeySet = slotKeySet
+    }
+
     func navigate(_ direction: CandidateNavigation, ownedBy owner: ComposingSessionToken) {
         calls.append(.navigate(direction))
         guard self.owner == owner, !cells.isEmpty else { return }

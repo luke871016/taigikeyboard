@@ -66,6 +66,13 @@ enum CandidateSlotKeySet: CaseIterable, Sendable {
     /// the window is up, which under TPS opens on demand (desktop TPS
     /// roadmap D7). Drawn as the digits, as desktop-core labels it.
     case tpsDigits
+    /// `;` `'` `/` on slots 1…3, the first slot being Space's: Sok-phah's
+    /// live list while the digits are tones (`shorthand-input-roadmap.md`
+    /// D11). Twin of desktop-core `sokphah_passive_label_for_slot`.
+    case sokphahPassive
+
+    /// The keys `sokphahPassive` puts on slots 0…3, in slot order.
+    static let sokphahPassiveRow = ["", ";", "'", "/"]
 
     /// The keys `bareKeys` puts on slots 0…8, in slot order. Lowercase, as a
     /// bare key types its lowercase form.
@@ -89,6 +96,7 @@ enum CandidateSlotKeySet: CaseIterable, Sendable {
         case .bareKeys: Self.bareKeyRow[slot]
         case .bareKeysWithoutF: slot < Self.bareKeyRowWithoutF.count ? Self.bareKeyRowWithoutF[slot] : ""
         case .digits, .tpsDigits: String(slot + 1)
+        case .sokphahPassive: slot < Self.sokphahPassiveRow.count ? Self.sokphahPassiveRow[slot] : ""
         }
     }
 }

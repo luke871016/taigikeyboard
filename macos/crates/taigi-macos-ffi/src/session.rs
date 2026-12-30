@@ -53,6 +53,10 @@ use crate::runtime::{Refusal, DESKTOP_PLATFORM};
 #[derive(Default)]
 pub(crate) struct Session {
     candidates: CandidateSource,
+    /// Whether Sok-phah's live list takes the digit keys
+    /// (`shorthand-input-roadmap.md` D11). False outside Sok-phah and
+    /// whenever no list is up.
+    is_candidate_list_focused: bool,
 }
 
 impl Session {
@@ -72,6 +76,7 @@ impl Session {
             manager.disarm_auto_space();
         }
         self.candidates.clear();
+        self.is_candidate_list_focused = false;
         Ok(owner_reply(false, Vec::new(), manager))
     }
 
@@ -138,10 +143,11 @@ impl Session {
                 } else {
                     snapshot
                 };
-                let intent = ComposingKeyIntent::intent(
+                let intent = ComposingKeyIntent::intent_with_focus(
                     &key,
                     manager.composing_state(),
                     !candidates.is_empty(),
+                    surface.is_candidate_list_focused,
                     &bindings,
                     DESKTOP_PLATFORM,
                 );
@@ -244,8 +250,9 @@ impl Session {
     /// A click on a cap of the TPS key panel: its glyph typed through the
     /// engine's `TpsKey`, as the layout key would type it — but whatever the
     /// window or the slot keys would make of that key
-    /// (`ComposingKeyIntent::tps_keyboard_press`). Not handled outside TPS
-    /// or for a glyph the layout does not type: the panel may have been
+    /// (`ComposingKeyIntent::tps_keyboard_press`). Under Sok-phah the cap's
+    /// key, a digit always the tone (`sokphah_keyboard_press`). Not handled
+    /// outside the two or for a glyph the layout does not type: the panel may have been
     /// clicked after a switch Swift has not yet taken it down for.
     pub(crate) fn tps_keyboard_press(
         &mut self,
@@ -263,8 +270,11 @@ impl Session {
             |manager, candidates, surface| {
                 let settings = runtime.settings.current();
                 let input_mode = settings.choice(&keys::INPUT_MODE);
+                let is_sokphah = settings.is_typing_sokphah();
                 let Some(intent) =
-                    ComposingKeyIntent::tps_keyboard_press(&request.glyph, input_mode)
+                    ComposingKeyIntent::sokphah_keyboard_press(&request.glyph, is_sokphah).or_else(
+                        || ComposingKeyIntent::tps_keyboard_press(&request.glyph, input_mode),
+                    )
                 else {
                     return false;
                 };
@@ -399,8 +409,14 @@ impl Session {
         if !panel.is_list_on_screen {
             self.candidates.clear();
         }
-        let mut surface = RecordingSurface::new(panel);
+        let is_sokphah = runtime.settings.current().is_typing_sokphah();
+        if self.candidates.is_empty() || !is_sokphah {
+            self.is_candidate_list_focused = false;
+        }
+        let mut surface =
+            RecordingSurface::new(panel).in_sokphah(is_sokphah, self.is_candidate_list_focused);
         let handled = work(manager, &mut self.candidates, &mut surface);
+        self.is_candidate_list_focused = surface.is_candidate_list_focused;
         let effects = surface.finish(manager);
         Ok(owner_reply(handled, effects, manager))
     }
@@ -446,6 +462,13 @@ fn owner_reply(handled: bool, effects: Vec<Effect>, manager: &ComposingManager) 
 pub(crate) struct RecordingSurface<'a> {
     panel: &'a PanelState,
     effects: Vec<Effect>,
+    /// Sok-phah is being typed: the mini keyboard shows its rows, so only
+    /// its caps flash.
+    is_sokphah: bool,
+    /// Whether the list takes the digit keys now, and whether it did when
+    /// the request came in (`finish`).
+    is_candidate_list_focused: bool,
+    was_candidate_list_focused: bool,
 }
 
 impl<'a> RecordingSurface<'a> {
@@ -453,7 +476,17 @@ impl<'a> RecordingSurface<'a> {
         Self {
             panel,
             effects: Vec::new(),
+            is_sokphah: false,
+            is_candidate_list_focused: false,
+            was_candidate_list_focused: false,
         }
+    }
+
+    fn in_sokphah(mut self, is_sokphah: bool, is_focused: bool) -> Self {
+        self.is_sokphah = is_sokphah;
+        self.is_candidate_list_focused = is_focused;
+        self.was_candidate_list_focused = is_focused;
+        self
     }
 
     fn record(&mut self, effect: effect::Effect) {
@@ -485,6 +518,9 @@ impl<'a> RecordingSurface<'a> {
     /// caret's (desktop-tps-hanji-conversion-roadmap H4, As built in H-P5),
     /// so it anchors at the caret; any other list covers the composition to
     /// its end.
+    ///
+    /// A Sok-phah list that kept its cells but changed focus is told apart by
+    /// a `CandidateFocusChanged` of its own; one shown or closed says it.
     pub(crate) fn finish(mut self, manager: &ComposingManager) -> Vec<Effect> {
         let anchor_end = if manager.is_tps_composition() {
             manager.display_caret_utf16()
@@ -495,10 +531,24 @@ impl<'a> RecordingSurface<'a> {
         for effect in &mut self.effects {
             if let Some(effect::Effect::CandidatesChanged(list)) = &mut effect.effect {
                 list.anchor_end_utf16 = anchor_end;
+                list.is_focused = self.is_candidate_list_focused;
                 lists += 1;
             }
         }
         debug_assert!(lists <= 1, "one refresh per request");
+        let is_closed = self
+            .effects
+            .iter()
+            .any(|effect| matches!(effect.effect, Some(effect::Effect::CandidatesClosed(_))));
+        if lists == 0
+            && !is_closed
+            && self.is_candidate_list_focused != self.was_candidate_list_focused
+        {
+            let is_focused = self.is_candidate_list_focused;
+            self.record(effect::Effect::CandidateFocusChanged(
+                proto::CandidateFocusChanged { is_focused },
+            ));
+        }
         self.effects
     }
 }
@@ -618,10 +668,13 @@ impl IntentSurface for RecordingSurface<'_> {
             anchor_end_utf16: 0,
             // A refetched represent's only (`select_changed_list`).
             selected_index: None,
+            // Filled in by `finish`.
+            is_focused: false,
         }));
     }
 
     fn list_closed(&mut self) {
+        self.is_candidate_list_focused = false;
         self.record(effect::Effect::CandidatesClosed(proto::CandidatesClosed {}));
     }
 
@@ -646,6 +699,29 @@ impl IntentSurface for RecordingSurface<'_> {
 
     /// Swift's key panel flashes the cap.
     fn tps_keyboard_cap_typed(&mut self, cap: TpsKeyCapIndex) {
+        if !self.is_sokphah {
+            self.flash(cap);
+        }
+    }
+
+    fn sokphah_keyboard_cap_typed(&mut self, cap: TpsKeyCapIndex) {
+        self.flash(cap);
+    }
+
+    fn focus_candidates(&mut self, direction: Option<CandidateNavigation>) {
+        self.is_candidate_list_focused = true;
+        if let Some(direction) = direction {
+            self.navigate(direction);
+        }
+    }
+
+    fn unfocus_candidates(&mut self) {
+        self.is_candidate_list_focused = false;
+    }
+}
+
+impl RecordingSurface<'_> {
+    fn flash(&mut self, cap: TpsKeyCapIndex) {
         self.record(effect::Effect::TpsKeyboardKeyTyped(
             proto::TpsKeyboardKeyTyped {
                 row: cap.row as u32,
@@ -1102,6 +1178,93 @@ mod tests {
         let reply = typist.key(typed("w"), panel);
         assert!(reply.handled && !reply.is_composing);
         assert_eq!(effects(&reply), vec![insert(&cells[1].text), closed()]);
+    }
+
+    fn sokphah() -> Vec<SettingEntry> {
+        vec![boolean("sokphahEnabled", true)]
+    }
+
+    fn focus_changed(is_focused: bool) -> effect::Effect {
+        effect::Effect::CandidateFocusChanged(proto::CandidateFocusChanged { is_focused })
+    }
+
+    /// trace: `tj` = tâi without its tone (`t` + `j` = ai); with the live
+    /// list up and unfocused, `5` is the tone, not slot 4 (D11).
+    #[test]
+    fn a_sokphah_digit_over_the_live_list_types_the_tone() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, sokphah());
+        assert!(!shown_list(&typist.type_text("tj")).is_focused);
+        let reply = typist.key(typed("5"), list(Some(0)));
+        assert!(reply.handled && reply.is_composing);
+        assert!(effects(&reply).contains(&marked("tj5", 3)));
+        assert!(!shown_list(&reply).cells.is_empty());
+        assert!(effects(&reply).contains(&flashed(0, 4)));
+    }
+
+    /// `↓` hands the digits to the list, Escape hands them back, and the
+    /// next Escape cancels.
+    #[test]
+    fn a_sokphah_list_takes_the_digits_only_while_focused() {
+        const DOWN_ARROW: u32 = 0xF701;
+        const ESCAPE: &str = "\u{1B}";
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, sokphah());
+        let cells = shown_list(&typist.type_text("tj")).cells;
+        let down = || chord("\u{F701}", 0, Some(DOWN_ARROW));
+
+        let reply = typist.key(down(), list(Some(0)));
+        assert_eq!(
+            effects(&reply),
+            vec![
+                effect::Effect::Navigate(proto::Navigate {
+                    direction: proto::CandidateNavigation::Down as i32,
+                }),
+                focus_changed(true),
+            ]
+        );
+        let reply = typist.key(typed(ESCAPE), list(Some(1)));
+        assert!(reply.is_composing);
+        assert_eq!(effects(&reply), vec![focus_changed(false)]);
+
+        typist.key(down(), list(Some(0)));
+        let reply = typist.key(typed("3"), list(Some(1)));
+        assert!(effects(&reply).contains(&insert(&cells[2].text)));
+
+        typist.type_text("tj");
+        let reply = typist.key(typed(ESCAPE), list(Some(0)));
+        assert!(!reply.is_composing);
+        assert_eq!(effects(&reply), vec![cleared(), closed()]);
+    }
+
+    /// Typing on gives a focused list's digits back to the tones; so does a
+    /// click on a cap, a digit cap included.
+    #[test]
+    fn a_sokphah_key_or_cap_unfocuses_the_list() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, sokphah());
+        typist.type_text("t");
+        let down = || chord("\u{F701}", 0, Some(0xF701));
+        typist.key(down(), list(Some(0)));
+        let reply = typist.key(typed("j"), list(Some(1)));
+        assert!(effects(&reply).contains(&marked("tj", 2)));
+        assert!(!shown_list(&reply).is_focused);
+
+        typist.key(down(), list(Some(0)));
+        let reply = typist.tps_keyboard_press("5", list(Some(1)));
+        assert!(reply.handled);
+        assert!(effects(&reply).contains(&marked("tj5", 3)));
+        assert!(!shown_list(&reply).is_focused);
+    }
+
+    /// trace: D11 — bare `;` picks slot 1 of the unfocused list.
+    #[test]
+    fn a_sokphah_semicolon_picks_the_second_candidate() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, sokphah());
+        let cells = shown_list(&typist.type_text("tj")).cells;
+        let reply = typist.key(typed(";"), list(Some(0)));
+        assert!(effects(&reply).contains(&insert(&cells[1].text)));
     }
 
     /// A slot the page leaves empty is consumed and commits nothing.

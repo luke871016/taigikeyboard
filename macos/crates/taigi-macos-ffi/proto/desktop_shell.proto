@@ -346,6 +346,7 @@ message Effect {
     CandidatesClosed candidates_closed = 7;
     Navigate navigate = 8;
     TpsKeyboardKeyTyped tps_keyboard_key_typed = 9;
+    CandidateFocusChanged candidate_focus_changed = 10;
   }
 }
 
@@ -386,6 +387,16 @@ message CandidatesChanged {
   // (`CandidateSource::cell_following`). Unset: the window keeps its
   // selection on its index, as for a list re-rendered in place.
   optional uint32 selected_index = 4;
+  // Sok-phah only: the list takes the digit keys (`CandidateFocusChanged`).
+  bool is_focused = 5;
+}
+
+// Sok-phah's live list, still on screen, took the digit keys or gave them
+// back to the tones (`shorthand-input-roadmap.md` D11): the window redraws
+// the keys beside its cells. A list shown in the same reply carries the
+// answer itself (`CandidatesChanged.is_focused`).
+message CandidateFocusChanged {
+  bool is_focused = 1;
 }
 
 message CandidateCell {
@@ -593,6 +604,8 @@ message SwitchInputModeReply {
 message TpsKeyboardRowsRequest {
   // `tl`, `poj` or `tps`.
   string input_mode = 1;
+  // Sok-phah is being typed: its key map instead of the letters.
+  bool is_sokphah = 2;
 }
 
 message TpsKeyboardRowsReply {
@@ -617,6 +630,11 @@ message TpsKeyCap {
   optional string shift_glyph = 3;
   // A click on the cap's top half asks for the Shift layer.
   bool is_top_half_shift = 4;
+  // Sok-phah caps only: what the key writes as an initial, as a vowel (or
+  // packed final, tone, hyphen) and as a coda; empty where it writes none.
+  string initial = 5;
+  string vowel = 6;
+  string coda = 7;
 }
 
 // One key while the symbol picker is up, read under the settings snapshot

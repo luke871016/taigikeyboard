@@ -299,6 +299,11 @@ public final class TaigiInputController: IMKInputController {
     @MainActor
     private var inputModeObservation: AnyObject?
 
+    /// KVO on the Sok-phah toggle, armed and released with
+    /// `displayModeObservation`: the settings window writes it.
+    @MainActor
+    private var sokphahObservation: AnyObject?
+
     @MainActor
     private var keyboardLayoutObservation: AnyObject?
 
@@ -419,6 +424,16 @@ public final class TaigiInputController: IMKInputController {
             controller.inputModeObservation = controller.settings.observeChanges(
                 of: SettingsStore.Keys.inputMode,
                 skipping: controller.inputModeWriteGuard,
+                onMainActor: { [weak controller] in
+                    controller?.dismissPalettes()
+                    controller?.applyKeyboardLayout()
+                    controller?.syncPanels()
+                },
+            )
+            // Another key map, as a mode switch is: the list was fetched under
+            // the old one, and the panels and the layout follow.
+            controller.sokphahObservation = controller.settings.observeChanges(
+                of: SettingsStore.Keys.isSokphahEnabled,
                 onMainActor: { [weak controller] in
                     controller?.dismissPalettes()
                     controller?.applyKeyboardLayout()
@@ -647,6 +662,7 @@ public final class TaigiInputController: IMKInputController {
         if settings.isTpsKeyboardShown {
             TpsKeyboardPanel.shared.show(
                 mode: settings.inputMode,
+                isSokphah: settings.isTypingSokphah,
                 placement: settings.miniKeyboardPlacement,
                 ownedBy: sessionToken,
                 target: self,
@@ -681,7 +697,7 @@ public final class TaigiInputController: IMKInputController {
     private func applyKeyboardLayout() {
         guard isSessionActive, ComposingSessionCoordinator.shared.isOwnInputSourceSelected, let client = lastClient
         else { return }
-        let layout: KeyboardLayout = settings.inputMode == .tps ? .qwerty : settings.keyboardLayout
+        let layout = settings.keyReadingLayout
         guard appliedKeyboardLayout != layout else { return }
         client.overrideKeyboard(withKeyboardNamed: layout.inputSourceID)
         appliedKeyboardLayout = layout
@@ -800,6 +816,13 @@ public final class TaigiInputController: IMKInputController {
         }
     }
 
+    /// The keys drawn beside the list: Sok-phah's keep the digits for the
+    /// tones until the list is focused (D11).
+    @MainActor
+    private func slotKeySet(isFocused: Bool) -> CandidateSlotKeySet {
+        settings.isTypingSokphah && !isFocused ? .sokphahPassive : settings.candidateSlotKeySet
+    }
+
     /// A list as the window takes it — built the same way for the fresh-list
     /// path and the in-place update, so a repaint can never draw a different
     /// key row than a `show` of the same list would.
@@ -812,7 +835,7 @@ public final class TaigiInputController: IMKInputController {
             // cannot strand a stale hint: reaching the shortcut pane moves
             // focus off the client, and `finishComposition` takes the bar
             // down with the session.
-            slotKeySet: settings.candidateSlotKeySet,
+            slotKeySet: slotKeySet(isFocused: list.isFocused),
             // The §34 literal is what the user is already typing, not an offer
             // to pick, so it takes no key and the keys start on the cell after
             // it (USER 2026-09-09).
@@ -1255,6 +1278,8 @@ public final class TaigiInputController: IMKInputController {
                 presentCandidates(list, client: client)
             case .candidatesClosed:
                 dismissCandidates()
+            case let .candidateFocusChanged(isFocused):
+                candidatePresenter.setSlotKeySet(slotKeySet(isFocused: isFocused), ownedBy: sessionToken)
             case let .navigate(direction):
                 // The window interprets the direction for its layout and
                 // repaints itself — it is authoritative for the selection.
@@ -1398,7 +1423,7 @@ public final class TaigiInputController: IMKInputController {
             return lastClient
         }
         guard let clicked = liveClient() else { return }
-        guard settings.inputMode == .tps else {
+        guard settings.inputMode == .tps || settings.isTypingSokphah else {
             _ = handle(KeyEventSnapshot(miniKeyboardText: glyph), client: clicked)
             return
         }
@@ -1500,6 +1525,7 @@ public final class TaigiInputController: IMKInputController {
         displayModeObservation = nil
         candidateWindowObservation = nil
         inputModeObservation = nil
+        sokphahObservation = nil
         keyboardLayoutObservation = nil
         appliedKeyboardLayout = nil
         tpsKeyboardObservation = nil

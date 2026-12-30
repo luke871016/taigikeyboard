@@ -98,6 +98,12 @@ final class CandidatePanel: CandidatePresenter {
         panel.rerender(content.cells, selecting: content.selectedIndex)
     }
 
+    func setSlotKeySet(_ slotKeySet: CandidateSlotKeySet, ownedBy owner: ComposingSessionToken) {
+        guard let panel = livePanel(ownedBy: owner) else { return }
+        panel.slotKeySet = slotKeySet
+        panel.refreshCellDecorations()
+    }
+
     /// The panel `owner` may repaint in place, or nil.
     ///
     /// `isVisible` on top of the owner guard: ownership is cleared on every hide

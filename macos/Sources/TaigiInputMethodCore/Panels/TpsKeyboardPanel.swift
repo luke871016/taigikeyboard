@@ -30,8 +30,14 @@ final class TpsKeyboardPanel {
     private var panel: NSPanel?
     private var keys: MiniKeyboardView?
 
-    /// The mode whose caps the panel draws.
-    private var shownMode: InputMode?
+    /// Which caps the panel can draw: a mode's, or Sok-phah's over it.
+    private struct Layout: Hashable {
+        let mode: InputMode
+        let isSokphah: Bool
+    }
+
+    /// The layout whose caps the panel draws.
+    private var shownLayout: Layout?
 
     /// The caps the panel draws, row by row, as the core lists them.
     private var capViews: [[TpsKeyCapView]] {
@@ -73,18 +79,18 @@ final class TpsKeyboardPanel {
     }
 
     /// The panel's size at scale 1: the widest row of the core's four.
-    private static let baseSize = MiniKeyboardView.baseSize(of: rows(for: .tps))
+    private static let baseSize = MiniKeyboardView.baseSize(of: rows(for: Layout(mode: .tps, isSokphah: false)))
 
-    /// Each mode's rows, read once: the layout table is fixed for the life of
+    /// Each layout's rows, read once: the layout table is fixed for the life of
     /// the process. A failed read is not kept, so the next `show` asks again.
-    private static var cachedRows: [InputMode: [Taigi_DesktopShell_TpsKeyboardRow]] = [:]
-    private static func rows(for mode: InputMode) -> [Taigi_DesktopShell_TpsKeyboardRow] {
-        if let rows = cachedRows[mode] {
+    private static var cachedRows: [Layout: [Taigi_DesktopShell_TpsKeyboardRow]] = [:]
+    private static func rows(for layout: Layout) -> [Taigi_DesktopShell_TpsKeyboardRow] {
+        if let rows = cachedRows[layout] {
             return rows
         }
-        let rows = KeyRules.tpsKeyboardRows(for: mode) ?? []
+        let rows = KeyRules.tpsKeyboardRows(for: layout.mode, isSokphah: layout.isSokphah) ?? []
         if !rows.isEmpty {
-            cachedRows[mode] = rows
+            cachedRows[layout] = rows
         }
         return rows
     }
@@ -115,6 +121,7 @@ final class TpsKeyboardPanel {
     /// mode changes its caps, and AppKit re-colours it for the appearance.
     func show(
         mode: InputMode,
+        isSokphah: Bool,
         placement: MiniKeyboardPlacement,
         ownedBy owner: ComposingSessionToken,
         target: any TpsKeyboardTarget,
@@ -128,13 +135,14 @@ final class TpsKeyboardPanel {
         self.owner = owner
         self.target = target
         self.generation = generation
-        let rows = Self.rows(for: mode)
+        let layout = Layout(mode: mode, isSokphah: isSokphah)
+        let rows = Self.rows(for: layout)
         guard !rows.isEmpty else { return }
         let panel = panel ?? makePanel()
-        if shownMode != mode {
+        if shownLayout != layout {
             endFlash()
             keys?.setRows(rows)
-            shownMode = mode
+            shownLayout = layout
         }
         // A drag under way keeps the frame the mouse gave it.
         if keys?.isDragging != true, let area = HUDPanel.typingScreenFrame {
@@ -305,7 +313,10 @@ private final class MiniKeyboardView: NSView {
 
     func setRows(_ rows: [Taigi_DesktopShell_TpsKeyboardRow]) {
         capViews.joined().forEach { $0.removeFromSuperview() }
-        indents = rows.map { CGFloat($0.indent) }
+        // Narrower rows (Sok-phah's ten columns) sit centred in the panel,
+        // whose size is one for every layout.
+        let spare = max(0, (base.width - Self.baseSize(of: rows).width) / 2)
+        indents = rows.map { CGFloat($0.indent) + spare / (Self.capSize + Self.capGap) }
         capViews = rows.map { row in
             row.caps.map { cap in
                 let view = TpsKeyCapView(
@@ -417,6 +428,8 @@ private final class TpsKeyCapView: NSView {
     private static let shiftGlyphFontSize: CGFloat = 13
     private static let labelFontSize: CGFloat = 11
     private static let labelInset: CGFloat = 4
+    /// Sok-phah caps: each sound the key writes, up to three on one cap.
+    private static let soundFontSize: CGFloat = 13
     private static let cornerRadius: CGFloat = 6
 
     let cap: Taigi_DesktopShell_TpsKeyCap
@@ -425,15 +438,26 @@ private final class TpsKeyCapView: NSView {
 
     /// The key's label top left, the Shift glyph top right, the glyph large in
     /// the middle — as the Windows and Linux panels draw them. Empty where
-    /// the cap has none.
+    /// the cap has none. A Sok-phah cap draws its sounds instead: the
+    /// initial top right, the vowel in the middle, the coda bottom right.
     private let label: NSTextField
     private let shiftGlyph: NSTextField
     private let glyph: NSTextField
+    private let coda: NSTextField
+
+    /// The cap draws Sok-phah's sounds, not the glyph it types.
+    private let isSokphah: Bool
 
     /// The cap's texts and the colour each rests in, restored when a flash
     /// ends.
     private var labels: [(field: NSTextField, restingColor: NSColor)] {
-        [(label, .tertiaryLabelColor), (shiftGlyph, .secondaryLabelColor), (glyph, .labelColor)]
+        [
+            // Which key it is matters more where the cap names sounds.
+            (label, isSokphah ? .secondaryLabelColor : .tertiaryLabelColor),
+            (shiftGlyph, isSokphah ? .labelColor : .secondaryLabelColor),
+            (glyph, .labelColor),
+            (coda, .secondaryLabelColor),
+        ]
     }
 
     /// The key it types was just taken (`TpsKeyboardPanel.flash`).
@@ -497,8 +521,10 @@ private final class TpsKeyCapView: NSView {
         self.onPressDown = onPressDown
         self.onPress = onPress
         label = NSTextField(labelWithString: cap.label)
-        shiftGlyph = NSTextField(labelWithString: cap.shiftGlyph)
-        glyph = NSTextField(labelWithString: cap.glyph)
+        isSokphah = !(cap.initial.isEmpty && cap.vowel.isEmpty && cap.coda.isEmpty)
+        shiftGlyph = NSTextField(labelWithString: isSokphah ? cap.initial : cap.shiftGlyph)
+        glyph = NSTextField(labelWithString: isSokphah ? cap.vowel : cap.glyph)
+        coda = NSTextField(labelWithString: cap.coda)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.borderWidth = 1
@@ -516,8 +542,12 @@ private final class TpsKeyCapView: NSView {
     func layoutLabels(scale: CGFloat) {
         let inset = Self.labelInset * scale
         layer?.cornerRadius = Self.cornerRadius * scale
+        // A key with one sound draws it large, as the other layouts do.
+        let isLoneVowel = isSokphah && cap.initial.isEmpty && cap.coda.isEmpty
+        let glyphSize = isSokphah && !isLoneVowel ? Self.soundFontSize : Self.glyphFontSize
         for (field, size) in [
-            (label, Self.labelFontSize), (shiftGlyph, Self.shiftGlyphFontSize), (glyph, Self.glyphFontSize),
+            (label, Self.labelFontSize), (shiftGlyph, Self.shiftGlyphFontSize), (glyph, glyphSize),
+            (coda, Self.soundFontSize),
         ] {
             field.font = .systemFont(ofSize: size * scale)
             field.sizeToFit()
@@ -527,7 +557,10 @@ private final class TpsKeyCapView: NSView {
             x: bounds.width - inset - shiftGlyph.frame.width,
             y: bounds.height - inset - shiftGlyph.frame.height,
         ))
-        glyph.frame = NSRect(x: 0, y: inset, width: bounds.width, height: glyph.frame.height)
+        let glyphY = isSokphah && !isLoneVowel ? (bounds.height - glyph.frame.height) / 2 : inset
+        glyph.frame = NSRect(x: 0, y: glyphY, width: bounds.width, height: glyph.frame.height)
+        // Three lines share the cap: the coda's sits at its very foot.
+        coda.setFrameOrigin(NSPoint(x: bounds.width - inset - coda.frame.width, y: scale))
     }
 
     @available(*, unavailable)
