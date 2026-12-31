@@ -1,4 +1,4 @@
-// The TPS key panel end to end: the chord that asks for it, the modes it shows under, and who may take it down.
+// The mini keyboard end to end: the chord that asks for it, its caps per mode, its clicks and drags, and who may take it down.
 
 import InputMethodKit
 @testable import TaigiInputMethodCore
@@ -48,7 +48,7 @@ final class TaigiInputControllerTpsKeyboardTests: XCTestCase {
 
         session.controller.performShortcutAction(.showTpsKeyboard)
 
-        XCTAssertEqual(TpsKeyboardPanel.shared.capCount, 42)
+        XCTAssertEqual(TpsKeyboardPanel.shared.caps.count, 42)
     }
 
     func testTheChord_again_hidesThePanel_andClearsTheWish() throws {
@@ -61,36 +61,23 @@ final class TaigiInputControllerTpsKeyboardTests: XCTestCase {
         XCTAssertFalse(TpsKeyboardPanel.shared.isShowing)
     }
 
-    /// Inert outside TPS, as desktop-core's `is_inert_under` says: no write,
-    /// nothing shown.
-    func testTheChord_underARomanization_isInert() throws {
-        for mode in [InputMode.tl, .poj] {
-            let session = try makeSession(under: mode)
-
-            session.controller.performShortcutAction(.showTpsKeyboard)
-
-            XCTAssertNil(userDefaults.object(forKey: SettingsStore.Keys.isTpsKeyboardShown.name), "\(mode)")
-            XCTAssertFalse(TpsKeyboardPanel.shared.isShowing, "\(mode)")
-        }
-    }
-
     // MARK: - The mode
 
-    /// Leaving TPS takes the panel down and keeps the wish, so coming back
-    /// to TPS brings it back.
-    func testLeavingTps_hidesThePanel_andComingBack_showsItAgain() throws {
-        let session = try makeSession(under: .tps)
+    /// Up under every mode, its caps the mode's: a switch redraws them.
+    /// trace: `tps_keyboard_rows` — row 1 starts with `q`: ㄆ under TPS.
+    func testTheModeSwitch_keepsThePanel_andRedrawsItsCaps() throws {
+        let session = try makeSession(under: .tl)
         session.controller.performShortcutAction(.showTpsKeyboard)
-
-        session.controller.performShortcutAction(.toggleTps)
-
-        XCTAssertEqual(session.controller.settings.inputMode, .tl)
-        XCTAssertFalse(TpsKeyboardPanel.shared.isShowing)
-        XCTAssertTrue(session.controller.settings.isTpsKeyboardShown, "the wish is kept for the way back")
-
-        session.controller.performShortcutAction(.toggleTps)
-
         XCTAssertTrue(TpsKeyboardPanel.shared.isShowing)
+        XCTAssertEqual(TpsKeyboardPanel.shared.caps[12].glyph, "q")
+
+        session.controller.performShortcutAction(.toggleTps)
+        XCTAssertTrue(TpsKeyboardPanel.shared.isShowing)
+        XCTAssertEqual(TpsKeyboardPanel.shared.caps[12].glyph, "ㄆ")
+
+        session.controller.performShortcutAction(.toggleTps)
+        XCTAssertEqual(TpsKeyboardPanel.shared.caps[12].glyph, "q")
+        XCTAssertEqual(TpsKeyboardPanel.shared.caps.count, 42)
     }
 
     /// The wish stored by an earlier session: the next one to take focus
@@ -180,9 +167,8 @@ final class TaigiInputControllerTpsKeyboardTests: XCTestCase {
         XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄍ", selectionLocation: 1))
     }
 
-    /// Outside TPS nothing is typed and nothing is taken down: a click that
-    /// raced a switch.
-    func testAPress_underARomanization_typesNothing() throws {
+    /// A TPS glyph clicked as the mode changed under the panel types nothing.
+    func testAGlyphPress_underARomanization_typesNothing() throws {
         let session = try makeSession(under: .tl)
 
         // trace: one activation → tenure 1, the live one; only the mode refuses.
@@ -191,15 +177,162 @@ final class TaigiInputControllerTpsKeyboardTests: XCTestCase {
         XCTAssertEqual(session.client.writes, [])
     }
 
-    /// trace: `tps_keyboard_rows` — `E` ㄍ / ㆣ, `Q` ㄆ with no Shift glyph.
+    /// Under TL and POJ a click is the key pressed: letters compose, and a
+    /// digit with no composition is written, the client having got no key.
+    func testAPress_underARomanization_typesTheKey() throws {
+        for mode in [InputMode.tl, .poj] {
+            let session = try makeSession(under: mode)
+            session.controller.settings.isTpsKeyboardShown = false
+            session.controller.performShortcutAction(.showTpsKeyboard)
+
+            TpsKeyboardPanel.shared.press("7")
+            XCTAssertEqual(session.client.writes.last, .insertText("7"), "\(mode)")
+
+            TpsKeyboardPanel.shared.press("g")
+            TpsKeyboardPanel.shared.press("u")
+            XCTAssertEqual(session.client.writes.last, .setMarkedText("gu", selectionLocation: 2), "\(mode)")
+            XCTAssertEqual(TpsKeyboardPanel.shared.flashedCapIndex?.row, 1, "\(mode)")
+            XCTAssertEqual(TpsKeyboardPanel.shared.flashedCapIndex?.cap, 6, "\(mode)")
+            session.controller.deactivateServer(session.client)
+        }
+    }
+
+    /// trace: `tps_keyboard_rows` — `E` ㄍ / ㆣ, `Q` ㄆ with no Shift glyph;
+    /// the top half asks for the Shift layer under TPS alone.
     func testThePressedGlyph_isTheShiftGlyphOnlyWhereTheKeyHasOne() throws {
+        let session = try makeSession(under: .tps)
+        session.controller.performShortcutAction(.showTpsKeyboard)
         let caps = TpsKeyboardPanel.shared.caps
         let capE = try XCTUnwrap(caps.first { $0.label == "E" })
         let capQ = try XCTUnwrap(caps.first { $0.label == "Q" })
+        func pressed(_ cap: Taigi_DesktopShell_TpsKeyCap, isTopHalf: Bool, isShiftHeld: Bool) -> String {
+            TpsKeyboardPanel.pressedGlyph(of: cap, isTopHalf: isTopHalf, isShiftHeld: isShiftHeld)
+        }
 
-        XCTAssertEqual(TpsKeyboardPanel.pressedGlyph(of: capE, isShiftLayer: false), "ㄍ")
-        XCTAssertEqual(TpsKeyboardPanel.pressedGlyph(of: capE, isShiftLayer: true), "ㆣ")
-        XCTAssertEqual(TpsKeyboardPanel.pressedGlyph(of: capQ, isShiftLayer: true), "ㄆ")
+        XCTAssertEqual(pressed(capE, isTopHalf: false, isShiftHeld: false), "ㄍ")
+        XCTAssertEqual(pressed(capE, isTopHalf: true, isShiftHeld: false), "ㆣ")
+        XCTAssertEqual(pressed(capE, isTopHalf: false, isShiftHeld: true), "ㆣ")
+        XCTAssertEqual(pressed(capQ, isTopHalf: true, isShiftHeld: true), "ㄆ")
+
+        session.controller.performShortcutAction(.toggleTps)
+        let latinQ = try XCTUnwrap(TpsKeyboardPanel.shared.caps.first { $0.glyph == "q" })
+        XCTAssertEqual(pressed(latinQ, isTopHalf: true, isShiftHeld: false), "q")
+        XCTAssertEqual(pressed(latinQ, isTopHalf: false, isShiftHeld: true), "Q")
+    }
+
+    // MARK: - The mouse, through the window
+
+    /// A real click on a cap, dispatched by the window, types it.
+    /// trace: the `g` cap is row 2 (indent 0.75) cap 4 on a 54-point pitch
+    /// with 12 points of padding: centre x = 12 + 4.75 × 54 + 24, y from the
+    /// top = 12 + 2 × 54 + 24.
+    func testAClickOnACap_typesItsKey() throws {
+        let session = try makeSession(under: .tl)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        let window = try XCTUnwrap(TpsKeyboardPanel.shared.window)
+        let point = NSPoint(x: 292.5, y: window.frame.height - 144)
+
+        try drag(window, from: point, by: .zero)
+
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("g", selectionLocation: 1))
+        XCTAssertNil(session.controller.settings.miniKeyboardPlacement.shares, "a click moves nothing")
+    }
+
+    /// Dragging the ground moves the panel, the place is stored, and the next
+    /// session finds the panel there.
+    func testADragOnTheGround_movesThePanel_andTheNextSessionKeepsThePlace() throws {
+        let session = try makeSession(under: .tl)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        let window = try XCTUnwrap(TpsKeyboardPanel.shared.window)
+        let before = window.frame
+
+        try drag(window, from: NSPoint(x: 5, y: 40), by: CGVector(dx: -60, dy: 90))
+
+        XCTAssertEqual(window.frame.minX, before.minX - 60, accuracy: 1)
+        XCTAssertEqual(window.frame.minY, before.minY + 90, accuracy: 1)
+        XCTAssertEqual(window.frame.size, before.size)
+        XCTAssertEqual(session.client.writes, [], "a drag types nothing")
+
+        let moved = window.frame
+        session.controller.deactivateServer(session.client)
+        XCTAssertFalse(TpsKeyboardPanel.shared.isShowing)
+        _ = try makeSession(under: .poj)
+        XCTAssertEqual(window.frame.minX, moved.minX, accuracy: 1)
+        XCTAssertEqual(window.frame.minY, moved.minY, accuracy: 1)
+    }
+
+    /// Dragging the corner resizes the panel in proportion, its top left where
+    /// it was, and a cap still types at the new size.
+    func testADragOnTheCorner_resizesThePanel_andItsCapsStillType() throws {
+        let session = try makeSession(under: .tl)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        let window = try XCTUnwrap(TpsKeyboardPanel.shared.window)
+        // Room under the corner first.
+        try drag(window, from: NSPoint(x: 5, y: 40), by: CGVector(dx: -100, dy: 200))
+        let before = window.frame
+
+        try drag(window, from: NSPoint(x: before.width - 6, y: 6), by: CGVector(dx: before.width / 4, dy: 0))
+
+        XCTAssertEqual(window.frame.width, before.width * 1.25, accuracy: 1)
+        XCTAssertEqual(window.frame.height, before.height * 1.25, accuracy: 1)
+        XCTAssertEqual(window.frame.minX, before.minX, accuracy: 1)
+        XCTAssertEqual(window.frame.maxY, before.maxY, accuracy: 1)
+        XCTAssertEqual(session.controller.settings.miniKeyboardPlacement.scale, 1.25, accuracy: 0.01)
+
+        try drag(window, from: NSPoint(x: 292.5 * 1.25, y: window.frame.height - 144 * 1.25), by: .zero)
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("g", selectionLocation: 1))
+    }
+
+    /// From where it ships, just above the bottom of the screen, the corner
+    /// still takes the panel to a larger size: it grows upwards.
+    func testADragOnTheCorner_fromTheShippedPlace_growsUpwards() throws {
+        let session = try makeSession(under: .tl)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        let window = try XCTUnwrap(TpsKeyboardPanel.shared.window)
+        let before = window.frame
+
+        try drag(window, from: NSPoint(x: before.width - 6, y: 6), by: CGVector(dx: before.width / 2, dy: 0))
+
+        XCTAssertEqual(window.frame.width, before.width * 1.5, accuracy: 1)
+        XCTAssertEqual(window.frame.height, before.height * 1.5, accuracy: 1)
+        XCTAssertGreaterThan(window.frame.maxY, before.maxY)
+    }
+
+    /// A panel taken down in the middle of a drag comes back where it is
+    /// stored, not where the interrupted drag left it.
+    func testAPanelHiddenMidDrag_comesBackWhereItIsStored() throws {
+        let session = try makeSession(under: .tl)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        let window = try XCTUnwrap(TpsKeyboardPanel.shared.window)
+        let before = window.frame
+
+        try drag(window, from: NSPoint(x: 5, y: 40), by: CGVector(dx: -60, dy: 90), isReleased: false)
+        XCTAssertNotEqual(window.frame, before)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+
+        XCTAssertEqual(window.frame, before)
+    }
+
+    /// The guide clears a panel in its way: above it, or below where there is
+    /// no room above; untouched by one that is elsewhere.
+    func testTheTelexGuide_standsClearOfThePanel() {
+        let area = NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let guide = NSSize(width: 300, height: 200)
+        func origin(clearing keyboard: NSRect?) -> NSPoint {
+            TelexGuidePanel.origin(of: guide, in: area, clearing: keyboard)
+        }
+        let shipped = origin(clearing: nil)
+        XCTAssertEqual(origin(clearing: NSRect(x: 0, y: 500, width: 600, height: 200)), shipped)
+
+        let inTheWay = NSRect(x: 200, y: 24, width: 600, height: 230)
+        XCTAssertGreaterThanOrEqual(origin(clearing: inTheWay).y, inTheWay.maxY)
+        XCTAssertEqual(origin(clearing: inTheWay).x, shipped.x)
+
+        let tall = NSRect(x: 100, y: 210, width: 800, height: 460)
+        let below = NSRect(origin: origin(clearing: tall), size: guide)
+        XCTAssertFalse(below.intersects(tall))
+        XCTAssertTrue(area.contains(below))
     }
 
     // MARK: - Flash
@@ -382,7 +515,138 @@ final class TaigiInputControllerTpsKeyboardTests: XCTestCase {
         XCTAssertEqual(perRuleSession.client.writes.last, .setMarkedText("ㄐㄧㄚㄉ", selectionLocation: 4))
     }
 
+    // MARK: - Shift-tap manual conversion
+
+    func testTpsShiftTap_convertsSymbolBeforeCaret_andRespectsInnVariantAndThreshold() throws {
+        let session = try makeSession(under: .tps)
+        let leftShift: UInt16 = 56
+        let rightShift: UInt16 = 60
+
+        func tapShift(keyCode: UInt16 = leftShift, downAt: TimeInterval, upAt: TimeInterval) throws -> Bool {
+            let down = try TestFixtures.flagsChangedEvent(keyCode: keyCode, modifiers: .shift, timestamp: downAt)
+            XCTAssertFalse(session.controller.handle(down, client: session.client))
+            let up = try TestFixtures.flagsChangedEvent(keyCode: keyCode, modifiers: [], timestamp: upAt)
+            return session.controller.handle(up, client: session.client)
+        }
+
+        // Idle: Shift-tap is unhandled and writes nothing.
+        XCTAssertFalse(try tapShift(downAt: 1.0, upAt: 1.1))
+        XCTAssertEqual(session.client.writes, [])
+
+        // ㄚ (`8`) -> ㆩ -> ㄚ (left and right Shift both work).
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "8"), client: session.client)
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(keyCode: leftShift, downAt: 2.0, upAt: 2.15))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆩ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(keyCode: rightShift, downAt: 3.0, upAt: 3.15))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 1))
+
+        // Held >= 500 ms: does not trigger conversion.
+        XCTAssertFalse(try tapShift(downAt: 4.0, upAt: 4.5))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 1))
+
+        // Caret at index 0: unhandled, no conversion.
+        _ = try session.controller.handle(TestFixtures.arrowKeyDownEvent(.leftArrow), client: session.client)
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 0))
+        XCTAssertFalse(try tapShift(downAt: 5.0, upAt: 5.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 0))
+
+        // Option disabled: unhandled even with caret > 0.
+        _ = try session.controller.handle(TestFixtures.arrowKeyDownEvent(.rightArrow), client: session.client)
+        userDefaults.set(false, forKey: SettingsStore.Keys.isTpsManualConversionEnabled.name)
+        XCTAssertFalse(try tapShift(downAt: 6.0, upAt: 6.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄚ", selectionLocation: 1))
+
+        // Re-enable and verify ㄣ (`p`) <-> ㆬ and ㄇ (`a`) no-op.
+        userDefaults.set(true, forKey: SettingsStore.Keys.isTpsManualConversionEnabled.name)
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{1B}"), client: session.client)
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "p"), client: session.client)
+        XCTAssertTrue(try tapShift(downAt: 7.0, upAt: 7.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆬ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(downAt: 8.0, upAt: 8.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄣ", selectionLocation: 1))
+
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{1B}"), client: session.client)
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "a"), client: session.client)
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄇ", selectionLocation: 1))
+        _ = try tapShift(downAt: 9.0, upAt: 9.1)
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄇ", selectionLocation: 1))
+
+        // ㄧ (`u`) cycle: default OFF is ㄧ <-> ㆪ; ON is ㄧ -> ㆪ -> ㆳ -> ㄧ.
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\u{1B}"), client: session.client)
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "u"), client: session.client)
+        XCTAssertTrue(try tapShift(downAt: 10.0, upAt: 10.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆪ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(downAt: 11.0, upAt: 11.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄧ", selectionLocation: 1))
+
+        userDefaults.set(true, forKey: SettingsStore.Keys.isTpsManualConversionInnVariantEnabled.name)
+        XCTAssertTrue(try tapShift(downAt: 12.0, upAt: 12.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆪ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(downAt: 13.0, upAt: 13.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆳ", selectionLocation: 1))
+        XCTAssertTrue(try tapShift(downAt: 14.0, upAt: 14.1))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㄧ", selectionLocation: 1))
+    }
+
+    /// Holding physical Shift and clicking a Shift glyph on the TPS panel must
+    /// disarm the pending Shift-tap so releasing Shift does not immediately
+    /// convert the glyph that was just clicked.
+    func testTpsPanelShiftGlyphClick_bypassesPendingShiftTap() throws {
+        let session = try makeSession(under: .tps)
+        session.controller.performShortcutAction(.showTpsKeyboard)
+
+        let down = try TestFixtures.flagsChangedEvent(keyCode: 56, modifiers: .shift, timestamp: 1.0)
+        XCTAssertFalse(session.controller.handle(down, client: session.client))
+
+        // Simulate clicking the Shift glyph `ㆣ` on the TPS panel while Shift is held.
+        TpsKeyboardPanel.shared.press("ㆣ")
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆣ", selectionLocation: 1))
+
+        let up = try TestFixtures.flagsChangedEvent(keyCode: 56, modifiers: [], timestamp: 1.1)
+        XCTAssertFalse(session.controller.handle(up, client: session.client))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆣ", selectionLocation: 1))
+
+        // A subsequent standalone Shift tap still works normally (`ㆣ` -> `ㆻ`).
+        let nextDown = try TestFixtures.flagsChangedEvent(keyCode: 56, modifiers: .shift, timestamp: 2.0)
+        XCTAssertFalse(session.controller.handle(nextDown, client: session.client))
+        let nextUp = try TestFixtures.flagsChangedEvent(keyCode: 56, modifiers: [], timestamp: 2.1)
+        XCTAssertTrue(session.controller.handle(nextUp, client: session.client))
+        XCTAssertEqual(session.client.writes.last, .setMarkedText("ㆻ", selectionLocation: 1))
+    }
+
     // MARK: - Harness
+
+    /// Presses at `start` (window coordinates), drags by `delta` on screen and
+    /// releases — each event through `NSWindow.sendEvent`, as the system
+    /// delivers it. The window moves under the pointer, so each location is
+    /// worked out from where the window then is.
+    private func drag(
+        _ window: NSWindow,
+        from start: NSPoint,
+        by delta: CGVector,
+        isReleased: Bool = true,
+    ) throws {
+        let pressed = window.convertPoint(toScreen: start)
+        let released = NSPoint(x: pressed.x + delta.dx, y: pressed.y + delta.dy)
+        var steps = [(NSEvent.EventType.leftMouseDown, pressed), (.leftMouseDragged, released)]
+        if isReleased {
+            steps.append((.leftMouseUp, released))
+        }
+        for (type, pointer) in steps {
+            try window.sendEvent(XCTUnwrap(NSEvent.mouseEvent(
+                with: type,
+                location: window.convertPoint(fromScreen: pointer),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1,
+            )))
+        }
+    }
 
     private struct Session {
         let controller: TaigiInputController

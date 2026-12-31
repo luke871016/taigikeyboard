@@ -152,6 +152,12 @@ fn selected_rare_phrase_alone_under_its_key_beats_the_single_syllable_split() {
     let rows: Vec<Row> = fixture_rows()
         .into_iter()
         .filter(|r| r.hanji != "敬神")
+        // trace (fixture price ln(13,056,588 / (1 + freq)) / letters^0.2):
+        // 更新 15.69 / 7^0.2 = 10.63 > 經 4.95 / 4^0.2 + 身 4.79 / 3^0.2 = 7.60.
+        .map(|r| Row {
+            freq: if r.syll == 1 { r.freq * 10 } else { r.freq },
+            ..r
+        })
         .collect();
     let dict_path = write_temp("dictionary.bin", &build_tkdb_v4(&rows));
     let fst_path = build_dictionary_fst_tl_toned(&rows);
@@ -220,8 +226,8 @@ fn partial_pick_rows() -> Vec<Row> {
         row("tsuan", "全", "tsuân", 1, 20),
         row("si", "是", "sī", 1, 9000),
         row("sian", "先", "sian", 1, 20),
-        row("hoo", "予", "hōo", 1, 9000),
-        row("gua", "我", "guá", 1, 9000),
+        row("hoo", "予", "hōo", 1, 90_000),
+        row("gua", "我", "guá", 1, 90_000),
         row("hoogua", "予我", "hōo--guá", 2, 1),
     ]
 }
@@ -499,7 +505,7 @@ fn the_lab_reports_a_moved_path_as_placed_by_the_post_pass() {
     install_one_word_path_fixture();
     let config = config("tl");
     let engine = composing_engine(&config, "ko");
-    // The moved path sits outside the thirteen stages like the walker's
+    // The moved path sits outside the twelve stages like the walker's
     // sentence; 講 reads as moved behind it, not as a row 哥 beats.
     assert_eq!(
         lab_rows(

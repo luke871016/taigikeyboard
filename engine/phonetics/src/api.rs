@@ -169,17 +169,20 @@ pub fn is_word_material(c: char) -> bool {
 // op: the read side answers the dictionary search's custom entries (the
 // `DeriveCustomQueryKey` op went with its last caller on 2026-09-30).
 pub use crate::custom_search::{
-    custom_display_roman, custom_search_reading, custom_tps_reading, derive_custom_query_key,
-    derive_custom_search_keys, toneless_edge_key, CustomSearchKey,
+    custom_display_roman, custom_search_reading, custom_tl_literal_tps_reading, custom_tps_reading,
+    derive_custom_query_key, derive_custom_search_keys, tl_literal_custom_reading,
+    toneless_edge_key, CustomSearchKey,
 };
 
 pub use crate::display_rewrite::{
     canonical_tl_form, poj_display_to_tl_display, raise_taigi_roman_case_in_hanji,
     render_hanji_display, render_hanji_display_with_leading, tl_display_to_poj_display,
-    tl_roman_in_hanji_to_poj,
+    tl_roman_in_hanji_to_poj, HanjiDisplayOptions,
 };
 pub use crate::han_lo_spacing::{
-    format_han_lo_boundaries, is_han_lo_boundary, is_hanji_char, is_latin_letter, leading_script,
+    ends_with_ascii_digit, ends_with_han_lo_alphanumeric, format_han_lo_boundaries,
+    is_han_lo_alphanumeric_boundary, is_han_lo_boundary, is_hanji_char, is_latin_letter,
+    leading_script, starts_with_ascii_digit, starts_with_han_lo_alphanumeric, starts_with_hanji,
     trailing_script, BoundaryScript,
 };
 pub use crate::hanji::{is_hanji, is_roman_only_spelling, CJK_RANGES};

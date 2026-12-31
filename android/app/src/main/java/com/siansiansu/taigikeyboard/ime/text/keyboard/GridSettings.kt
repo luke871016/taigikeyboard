@@ -2,9 +2,9 @@
 
 package com.siansiansu.taigikeyboard.ime.text.keyboard
 
+import com.siansiansu.taigikeyboard.engine.LetterCase
 import com.siansiansu.taigikeyboard.engine.RustEngineBridge
 import com.siansiansu.taigikeyboard.engine.goodTaigi
-import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage
 import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiStroke
 import com.siansiansu.taigikeyboard.ime.settings.GoodTaigiLayoutSelection
 import com.siansiansu.taigikeyboard.ime.text.layout.GoodTaigiArrangement
@@ -16,7 +16,10 @@ internal class GridSettings(
     config: String,
 ) {
     private val parts = config.split('\u001e')
-    val flags = parts.first().take(5).padEnd(5, '0') + (parts.getOrNull(1) ?: "100").take(3).padEnd(3, '0')
+
+    // grid on, hints, dialect, en → ian, letters; then triples, triangle, direct ng, finger trail. A
+    // string from 2026-12 can carry one more digit (flick pages, removed): it is dropped on the next save.
+    val flags = parts.first().take(5).padEnd(5, '0') + (parts.getOrNull(1) ?: "1000").take(4).padEnd(4, '0')
     val quick = entries(parts.first().drop(5))
     val marks = entries(parts.getOrNull(2).orEmpty())
 
@@ -33,6 +36,7 @@ internal class GridSettings(
 
     val showsHints get() = flags[1] == '1'
     val hasLetters get() = flags[4] == '1'
+    val showsTrail get() = flags[8] == '1'
     val hasDigits get() = extra[0] == '1'
     val showsWheel get() = extra[1] == '1'
     val hasToneRing get() = extra[2] == '1'
@@ -85,22 +89,24 @@ internal class GridSettings(
 
     /** The engine request these settings make, asking for the grid's legends until a key is set. */
     fun request(
-        page: GoodTaigiPage,
         mode: String,
         raw: String,
         isFullWidth: Boolean,
         left: Boolean,
+        letterCase: LetterCase = LetterCase.LOWERCASED,
+        isNasalMarkerUppercaseEnabled: Boolean = true,
     ): GoodTaigiStroke =
         GoodTaigiStroke
             .newBuilder()
             .setKey(-1)
-            .setPage(page)
             .setRaw(raw)
             .setMode(mode)
             .setDialect(flags[2] == '1')
             .setKeepEn(flags[3] == '0')
             .setLetters(hasLetters)
             .setLeft(left)
+            .setLetterCase(letterCase.toProto())
+            .setForceLowercaseNasalMarker(!isNasalMarkerUppercaseEnabled)
             .setHanji(isFullWidth)
             .setHideTriples(flags[5] == '0')
             .setTriangle(flags[6] == '1')

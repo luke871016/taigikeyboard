@@ -79,10 +79,10 @@ Read-only next-word bigram/phrase table. Sibling to `dictionary.bin` with a dist
 
 - **Producer**: `dictionary/build/create_association_bin.py`.
 - **Header (20 bytes)**: magic `"TKWA"` (4) · `version: u32` (currently `2`) · `key_count: u32` · `entry_count: u32` · `build_ts: u32`.
-- **Cohesion contract**: `build_ts` **must match** `dictionary.bin`. Both writers (`dictionary/build/create_dictionary_bin.py` and `dictionary/build/create_association_bin.py`) fill it with `build.common.build_id()` — the CRC-32 of the `output/dictionary.csv` they are both built from, chained over `word_unigrams.tsv` and the walker α — so one build always matches and unchanged inputs (`dictionary.csv`, the corpus count TSVs, α) rebuild byte-identical. The engine readers (`lexicon::DictionaryReader` / `AssociationReader`) expose it as `build_timestamp()`.
+- **Cohesion contract**: `build_ts` **must match** `dictionary.bin`. Both writers (`dictionary/build/create_dictionary_bin.py` and `dictionary/build/create_association_bin.py`) fill it with `build.common.build_id()` — the CRC-32 of the `output/dictionary.csv` they are both built from, chained over the corpus and Mandarin count tables and the walker's α and D — so one build always matches and unchanged inputs (`dictionary.csv`, the corpus count TSVs, α) rebuild byte-identical. The engine readers (`lexicon::DictionaryReader` / `AssociationReader`) expose it as `build_timestamp()`.
 - **Key offset table**: `key_count × u32` absolute offsets.
 - **Key entry**: `prev_word_len: u8 · prev_word: utf8 · entry_offset: u32 · entry_count: u16`. Keys sorted by UTF-8 byte order for binary search.
-- **Key namespaces (v2)**: one hanji (intra-word pairs from `dictionary.csv`), `hanji\u{1}tl` word keys (corpus pairs from `dictionary/shared/data/word_bigrams.tsv`) — `docs/engine/binary-format.md` §2.1a.
+- **Key namespaces (v2)**: one hanji (intra-word pairs from `dictionary.csv`), `hanji\u{1}tl` word keys (corpus pairs from `dictionary/shared/data/word_bigrams.tsv.gz`) — `docs/engine/binary-format.md` §2.1a.
 - **Entry**: `bitmask: u16 · count: u32 · next_word_len: u8 · next_tl_len: u8 · next_word: utf8 · next_tl: utf8`.
 - **Bitmask (9 bits)**: `kautian, taigitv, itaigi, sitbut, taihoa, taijit, kungge, stti, khpoo`. Subset of dictionary.bin bits 0–8. No `is_variant`, no `khiin / dev / lkk`.
 
@@ -200,8 +200,8 @@ The search keys are pure functions of `roman`, derived in-process by the engine 
 | Concern | Native (before the engine) | Engine |
 |---|---|---|
 | Version tracking | iOS `PRAGMA user_version`; Android `SQLiteOpenHelper.DATABASE_VERSION`; macOS / desktop `user_version` 4 — one logical schema in three namespaces (D5) | `PRAGMA user_version` read as a hint only; shape detected from columns / tables; taken-over marker `PRAGMA application_id` (roadmap U7) |
-| Derivation version | iOS column-presence migrator could not tell a derivation change from the current state; Android recorded pure re-derivations (v2→v3, v3→v4) as version steps | every entry's keys re-derived once on the first engine open (`rederive_search_keys_if_needed`), whatever the stamp |
-| Stamp written | — | raised to 4, never lowered (a higher stamp — Android 5 / 7 / 10, iOS 6 — is kept); above 10 → the store stays closed, untouched |
+| Derivation version | iOS column-presence migrator could not tell a derivation change from the current state; Android recorded pure re-derivations (v2→v3, v3→v4) as version steps | every entry's keys re-derived once on the first engine open whatever the stamp, and once more whenever `SCHEMA_VERSION` rises (`rederive_search_keys_if_needed`) |
+| Stamp written | — | 11 on every platform (above each native namespace; roadmap U8, revised 2026-12-23); above 11 → the store stays closed, untouched |
 
 The unreleased v9 `origin` / `learn_count` columns (learned phrases parked in this table, `behavioral-invariants.md` §50) are dropped column by column on takeover (`drop_learned_rows_if_present`). Fixtures for every released shape: `engine/userdata/tests/takeover.rs`.
 
@@ -213,7 +213,7 @@ Dictionary updates today: `dictionary.fst` + `dictionary.bin` + `association.bin
 
 **Invariants the delivery mechanism must preserve**:
 
-1. The two binary artifacts with a header (`dictionary.bin`, `association.bin`) carry a matching `build_ts` — both are the CRC-32 of the same `output/dictionary.csv`, chained over `word_unigrams.tsv` and the walker α (`dictionary/build/common.py::build_id`).
+1. The two binary artifacts with a header (`dictionary.bin`, `association.bin`) carry a matching `build_ts` — both are the CRC-32 of the same `output/dictionary.csv`, chained over the corpus and Mandarin count tables and the walker's α and D (`dictionary/build/common.py::build_id`).
 2. `dictionary.fst` has **no timestamp or version in its bytes** — the format is a raw Burntsushi fst. Today the three artifacts' cohesion relies entirely on the build script producing all three in the same run; readers cannot detect a stale fst paired with fresh bins (see `binary-format.md` §5.1 no-checksum acknowledgement).
 3. User-writable SQLite databases (`user_frequency.db`, `user_association.db`, `custom_dictionary.db`, `learned_phrases.db`) are per-install and must not be shipped as read-only assets. They are engine-owned per `docs/contributing/rust-migration-policy.md` §6.
 4. Schema migrations run in the engine on the first open after an app update (`OpenUserData`; roadmap U7); the delivery mechanism does not modify these files directly.
@@ -230,7 +230,7 @@ Distribution-channel design (OTA vs app-bundle) is out of scope for this audit.
 | D2 | `dictionary.bin` + `association.bin` UTF-8 error policy | "hanzi-optional, tl-required"; an invalid record reads as `None` (§2). |
 | D3 | `dictionary.bin` + `association.bin` version policy | `dictionary.bin` `version` = 6, `association.bin` = 2; the Rust readers reject a mismatch at open, `dictionary.bin` v1–v5 with an explicit rebuild message (`dictionary_reader.rs` `SUPPORTED_VERSION`). |
 | D4 | One bitmask definition | Constants in Rust `engine/lexicon` (`KHIIN_BIT`, `VARIANT_BIT`); platform `EnabledDictionaries` DTOs mirror the layout for UI toggles only. |
-| D5 | `custom_dictionary` version namespaces | No unified number: the engine migrates by shape across the Android, iOS and desktop namespaces, re-derives every entry once, and raises the stamp to 4 without ever lowering it (§6). |
+| D5 | `custom_dictionary` version namespaces | No unified number: the engine migrates by shape across the Android, iOS and desktop namespaces, re-derives every entry once, and stamps its own number, 11, above all three (§6). |
 | D6 | Custom-dictionary key derivation | `engine/phonetics/src/derivation.rs`, called in-process by `engine/userdata` (§6). |
 | D7 | Cross-artifact cohesion check for the shipped trio | **Open** — `binary-format.md` §5.1; revisit only if OTA delivery ships. |
 
@@ -278,7 +278,7 @@ DataStore blobs are listed for completeness only; they are not candidates for en
 
 ## 8. macOS / Windows / Linux / Web stores
 
-The desktops run the same engine stores as the phones (`engine/userdata`, the same schemas and stamps as §4–§6: `user_frequency` **v3**, `user_association` **v7**, `custom_dictionary` **v4**, `learned_phrases` **v3**, and the same `LearningCapacity` caps of 20 000 / 50 000 rows): macOS under `~/Library/Application Support/<bundle id>/` with the `DELETE` journal, Windows under `%APPDATA%\TaigiKeyboard\` and Linux under `$XDG_DATA_HOME/taigikeyboard` with WAL — all three opened at launch by `taigi-desktop-core` (`runtime.rs` → `engine/user_data.rs` `open`, journal per `DesktopPlatform`). The web builds open the same stores in SQLite's memory VFS under `/taigi`; the page keeps their bytes (`taigi-web` `bindings.rs` `user_data_files` / `import_user_data`). The Windows / Linux settings apps read the custom dictionary in-process through the same `userdata` API. All three desktops export and import `.taigi` backups on the Learning Records pane (Windows / Linux: `taigi-desktop-core` `settings/learning_records.rs`; macOS: its Swift twin `LearningRecordsPageModel`; `docs/engine/custom-dictionary.md` § `.taigi` Backup). Desktop databases stay inside Time Machine / roaming-profile scope — the iOS OS-backup exclusion (`behavioral-invariants.md` §29) is not mirrored.
+The desktops run the same engine stores as the phones (`engine/userdata`, the same schemas and stamps as §4–§6: `user_frequency` **v3**, `user_association` **v7**, `custom_dictionary` **v11**, `learned_phrases` **v4**, and the same `LearningCapacity` caps of 20 000 / 50 000 rows): macOS under `~/Library/Application Support/<bundle id>/` with the `DELETE` journal, Windows under `%APPDATA%\TaigiKeyboard\` and Linux under `$XDG_DATA_HOME/taigikeyboard` with WAL — all three opened at launch by `taigi-desktop-core` (`runtime.rs` → `engine/user_data.rs` `open`, journal per `DesktopPlatform`). The web builds open the same stores in SQLite's memory VFS under `/taigi`; the page keeps their bytes (`taigi-web` `bindings.rs` `user_data_files` / `import_user_data`). The Windows / Linux settings apps read the custom dictionary in-process through the same `userdata` API. All three desktops export and import `.taigi` backups on the Learning Records pane (Windows / Linux: `taigi-desktop-core` `settings/learning_records.rs`; macOS: its Swift twin `LearningRecordsPageModel`; `docs/engine/custom-dictionary.md` § `.taigi` Backup). Desktop databases stay inside Time Machine / roaming-profile scope — the iOS OS-backup exclusion (`behavioral-invariants.md` §29) is not mirrored.
 
 ---
 

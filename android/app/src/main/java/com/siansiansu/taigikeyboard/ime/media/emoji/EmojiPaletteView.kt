@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -33,6 +31,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,7 +47,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.ceil
 
 private val EmojiCategoryValues = EmojiCategory.entries
-private val EmojiBaseWidth = 70.dp
+
+// Six cells and the padding fit a 320 dp wide screen.
+private val EmojiVariationCellSize = 48.dp
+private const val EMOJI_VARIATIONS_PER_ROW = 6
 private val EmojiDefaultFontSize = 35.sp
 
 private val VariantsTriangleShapeLtr = GenericShape { size, _ ->
@@ -176,8 +178,7 @@ private fun EmojiKey(
     onEmojiClick: (EmojiKeyData) -> Unit,
     onSkinToneSelected: (com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone) -> Unit,
 ) {
-    val variations = remember(emojiSet) { emojiSet.variations() }
-    val hasVariations = remember(emojiSet) { variations.isNotEmpty() }
+    val hasVariations = remember(emojiSet) { emojiSet.variations().isNotEmpty() }
     val base = remember(emojiSet, preferredSkinTone, hasVariations) {
         if (hasVariations && preferredSkinTone != com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone.DEFAULT) {
             emojiSet.base(withSkinTone = preferredSkinTone.codePoint)
@@ -185,6 +186,9 @@ private fun EmojiKey(
             emojiSet.base()
         }
     }
+    // The gesture block starts once, at the first touch; it must not keep that moment's skin tone.
+    val currentBase by rememberUpdatedState(base)
+    val currentOnEmojiClick by rememberUpdatedState(onEmojiClick)
     var showVariantsPopup by remember { mutableStateOf(false) }
 
     Box(
@@ -193,7 +197,7 @@ private fun EmojiKey(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        onEmojiClick(base)
+                        currentOnEmojiClick(currentBase)
                     },
                     onLongPress = {
                         if (hasVariations) {
@@ -229,12 +233,11 @@ private fun EmojiKey(
 
         if (showVariantsPopup) {
             EmojiVariationsPopup(
-                variations = variations,
+                // The base emoji comes first: it is the way back to the default tone.
+                emojis = emojiSet.emojis,
                 onEmojiTap = { emoji, skinTone ->
                     onEmojiClick(emoji)
-                    if (skinTone != null) {
-                        onSkinToneSelected(skinTone)
-                    }
+                    onSkinToneSelected(skinTone)
                     showVariantsPopup = false
                 },
                 onDismiss = {
@@ -247,36 +250,32 @@ private fun EmojiKey(
 
 @Composable
 private fun EmojiVariationsPopup(
-    variations: List<EmojiKeyData>,
-    onEmojiTap: (EmojiKeyData, com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone?) -> Unit,
+    emojis: List<EmojiKeyData>,
+    onEmojiTap: (EmojiKeyData, com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val emojiKeyHeight = 48.dp
-
     Popup(
         alignment = Alignment.TopCenter,
         offset = with(LocalDensity.current) {
-            val y = -emojiKeyHeight * ceil(variations.size / 6f)
+            val y = -EmojiVariationCellSize * ceil(emojis.size / EMOJI_VARIATIONS_PER_ROW.toFloat())
             IntOffset(x = 0, y = y.toPx().toInt())
         },
         onDismissRequest = onDismiss,
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = EmojiBaseWidth * 6)
                 .background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant)
                 .padding(8.dp),
         ) {
             Column {
-                variations.chunked(6).forEach { row ->
+                emojis.chunked(EMOJI_VARIATIONS_PER_ROW).forEach { row ->
                     androidx.compose.foundation.layout.Row {
                         row.forEach { emoji ->
                             val skinTone = detectSkinToneFromEmoji(emoji)
 
                             Box(
                                 modifier = Modifier
-                                    .width(EmojiBaseWidth)
-                                    .height(emojiKeyHeight)
+                                    .size(EmojiVariationCellSize)
                                     .pointerInput(Unit) {
                                         detectTapGestures { onEmojiTap(emoji, skinTone) }
                                     },
@@ -296,7 +295,7 @@ private fun EmojiVariationsPopup(
     }
 }
 
-private fun detectSkinToneFromEmoji(emoji: EmojiKeyData): com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone? {
+private fun detectSkinToneFromEmoji(emoji: EmojiKeyData): com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone {
     val skinToneCodePoints = com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone
         .availableTones()
         .map { it.codePoint }
@@ -308,5 +307,5 @@ private fun detectSkinToneFromEmoji(emoji: EmojiKeyData): com.siansiansu.taigike
         }
     }
 
-    return null
+    return com.siansiansu.taigikeyboard.ime.media.emoji.EmojiSkinTone.DEFAULT
 }

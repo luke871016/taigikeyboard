@@ -1068,7 +1068,7 @@ final class AutoSpaceControllerTests: XCTestCase {
         // `𣍐` is a UTF-16 surrogate pair (length 2).
         client.documentTextForReads = "𣍐"
         client.selectedRangeToReturn = NSRange(location: 2, length: 0)
-        let before = TaigiInputController.probeHostCursor(in: client, armedAt: nil, isComposing: false)
+        let before = TaigiInputController.probeHostCursorWithAnchor(in: client, armedAnchor: nil, isComposing: false).snapshot
         XCTAssertEqual(before.availability, .available)
         XCTAssertEqual(before.charBefore, "𣍐")
         XCTAssertEqual(before.charAfter, "")
@@ -1076,7 +1076,7 @@ final class AutoSpaceControllerTests: XCTestCase {
 
         // Caret before `𣍐` (BOF): `charBefore == ""`, `canDeleteSurrounding == false`, `charAfter == "𣍐"`.
         client.selectedRangeToReturn = NSRange(location: 0, length: 0)
-        let after = TaigiInputController.probeHostCursor(in: client, armedAt: nil, isComposing: false)
+        let after = TaigiInputController.probeHostCursorWithAnchor(in: client, armedAnchor: nil, isComposing: false).snapshot
         XCTAssertEqual(after.availability, .available)
         XCTAssertEqual(after.charBefore, "")
         XCTAssertEqual(after.charAfter, "𣍐")
@@ -1224,13 +1224,13 @@ final class AutoSpaceControllerTests: XCTestCase {
         // Simulate fast-typing race where both markedRange() ({0, 1}) and
         // selectedRange() ({1, 0}) are still stuck on Word 1 ("我").
         session.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
-        let probe = TaigiInputController.probeHostCursor(
+        let probe = TaigiInputController.probeHostCursorWithAnchor(
             in: session.client,
-            armedAt: nil,
+            armedAnchor: nil,
             isComposing: true,
             expectedMarkedText: "ê",
             expectedCaretUTF16: 1,
-        )
+        ).snapshot
         XCTAssertEqual(probe.availability, .unavailable)
 
         session.client.clearWrites()
@@ -1275,7 +1275,7 @@ final class AutoSpaceControllerTests: XCTestCase {
         try session.walk(to: "ê")
         _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client)
         XCTAssertEqual(session.client.documentTextForReads, "ê ")
-        XCTAssertEqual(session.controller.armedAutoSpaceCaret, 2)
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 2)
 
         session.client.availableTextLagOverride = nil
         try session.type("gua")
@@ -1291,7 +1291,7 @@ final class AutoSpaceControllerTests: XCTestCase {
         try session.walk(to: "ê")
         _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client)
         XCTAssertEqual(session.client.documentTextForReads, "ê ")
-        XCTAssertEqual(session.controller.armedAutoSpaceCaret, 2)
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 2)
 
         // Word 2: both markedRange() ({0, 3}) and selectedRange() ({3, 0}) are
         // pinned at Word 1's offset by Chromium's `setMarkedText:`.
@@ -1400,6 +1400,865 @@ final class AutoSpaceControllerTests: XCTestCase {
             queued.removeFirst()()
             XCTAssertEqual(session.client.insertedTexts, ["我"])
             XCTAssertEqual(session.client.documentTextForReads, "ê我")
+        }
+    }
+
+    func testCommitThenPassThroughLeadingHyphen_swallowsSynchronouslyWithoutDeferringPastHostKey() throws {
+        // Use the shipped default (`isLiteralRomanCandidateEnabled = false`) so
+        // non-dictionary `"-xyz"` has zero candidates and hits
+        // `CommitThenPassThrough` rather than `CommitHighlightedCandidate`.
+        UserDefaults.standard.set(false, forKey: SettingsStore.Keys.isLiteralRomanCandidateEnabled.name)
+        defer { UserDefaults.standard.set(true, forKey: SettingsStore.Keys.isLiteralRomanCandidateEnabled.name) }
+        for buffer in ["-", "--", "-xyz"] {
+            var queued: [@MainActor () -> Void] = []
+            let session = try leadingHyphenSession(firstWord: "tsiah8")
+            session.controller.scheduleAfterClearMarkedText = { queued.append($0) }
+            for ch in buffer.map(String.init) {
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+            }
+            session.client.clearWrites()
+
+            let handled = try session.controller.handle(
+                TestFixtures.keyDownEvent(characters: "\r"), client: session.client,
+            )
+
+            XCTAssertFalse(handled, "buffer=\(buffer)")
+            XCTAssertTrue(queued.isEmpty, "buffer=\(buffer): must swallow synchronously before returning false")
+            XCTAssertEqual(session.client.documentTextForReads, "tsia̍h\(buffer)", "buffer=\(buffer)")
+            XCTAssertNil(session.controller.armedAutoSpaceAnchor, "buffer=\(buffer)")
+
+            let dotHandled = try session.controller.handle(
+                TestFixtures.keyDownEvent(characters: "."), client: session.client,
+            )
+            XCTAssertFalse(dotHandled, "buffer=\(buffer): arm must not leak past pass-through key")
+        }
+    }
+
+    func testOpenSymbolPicker_swallowsSynchronouslyBeforeMarkingPlaceholder() throws {
+        var queued: [@MainActor () -> Void] = []
+        let pickerPresenter = RecordingCandidatePresenter()
+        let session = try leadingHyphenSession(firstWord: "tsiah8")
+        session.controller.symbolPickerPresenter = pickerPresenter
+        session.controller.scheduleAfterClearMarkedText = { queued.append($0) }
+        for ch in "--ah".map(String.init) {
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ch), client: session.client)
+        }
+        session.client.clearWrites()
+
+        session.controller.openSymbolPicker(client: session.client)
+
+        XCTAssertTrue(queued.isEmpty, "symbol picker commit must swallow synchronously before placeholder")
+        XCTAssertTrue(session.controller.isSymbolPickerOpen)
+        // Committed `"tsia̍h--ah "` plus the open picker's `" "` placeholder.
+        XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--ah  ")
+        session.controller.dismissSymbolPicker()
+        XCTAssertEqual(session.client.documentTextForReads, "tsia̍h--ah ")
+    }
+
+    func testSymbolPickerPickAndFallthroughSwap_deferPastPlaceholderClear() throws {
+        // 1. Picking an attaching symbol (`,`) from the symbol picker clears the
+        // placeholder outside `replay`, so the swap must defer past that clear.
+        var queuedPick: [@MainActor () -> Void] = []
+        let pickPresenter = RecordingCandidatePresenter()
+        let pickSession = try composedSession()
+        pickSession.client.documentTextForReads = ""
+        pickSession.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        for index in 0 ... 30 {
+            pickSession.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+        pickSession.controller.symbolPickerPresenter = pickPresenter
+        pickSession.controller.scheduleAfterClearMarkedText = { queuedPick.append($0) }
+        try pickSession.walkToFirstTwoScriptCell()
+        _ = try pickSession.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: pickSession.client)
+        let beforeOpen = try XCTUnwrap(pickSession.client.documentTextForReads)
+        pickSession.controller.openSymbolPicker(client: pickSession.client)
+        XCTAssertTrue(pickSession.controller.isSymbolPickerPlaceholderMarked)
+        let commaIndex = try XCTUnwrap(pickSession.controller.symbolPickerCells.firstIndex(of: "，"))
+        for _ in 0 ..< commaIndex {
+            _ = try pickSession.controller.handle(
+                TestFixtures.arrowKeyDownEvent(.rightArrow),
+                client: pickSession.client,
+            )
+        }
+        pickSession.client.clearWrites()
+
+        _ = try pickSession.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: pickSession.client)
+
+        XCTAssertEqual(queuedPick.count, 1, "symbol-picker swap must defer past placeholder clear")
+        XCTAssertTrue(
+            pickSession.client.insertedTexts.isEmpty,
+            "replacement must not execute synchronously before deferred flush",
+        )
+        XCTAssertEqual(pickSession.client.documentTextForReads, beforeOpen)
+        queuedPick.forEach { $0() }
+        XCTAssertEqual(pickSession.client.documentTextForReads, String(beforeOpen.dropLast()) + "，")
+
+        // 2. Typing an attaching punctuation key directly while the picker is open
+        // dismisses the placeholder and falls through — its swap must also defer.
+        var queuedFallthrough: [@MainActor () -> Void] = []
+        let fallPresenter = RecordingCandidatePresenter()
+        let fallSession = try composedSession()
+        fallSession.client.documentTextForReads = ""
+        fallSession.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        for index in 0 ... 30 {
+            fallSession.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+        fallSession.controller.symbolPickerPresenter = fallPresenter
+        fallSession.controller.scheduleAfterClearMarkedText = { queuedFallthrough.append($0) }
+        try fallSession.walkToFirstTwoScriptCell()
+        _ = try fallSession.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: fallSession.client)
+        let fallBeforeOpen = try XCTUnwrap(fallSession.client.documentTextForReads)
+        XCTAssertTrue(fallBeforeOpen.hasSuffix(" "))
+        fallSession.controller.openSymbolPicker(client: fallSession.client)
+        XCTAssertTrue(fallSession.controller.isSymbolPickerPlaceholderMarked)
+        fallSession.client.clearWrites()
+
+        let handled = try fallSession.controller.handle(
+            TestFixtures.keyDownEvent(characters: ","),
+            client: fallSession.client,
+        )
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(queuedFallthrough.count, 1, "fallthrough swap must defer past placeholder clear")
+        XCTAssertTrue(
+            fallSession.client.insertedTexts.isEmpty,
+            "fallthrough replacement must not execute synchronously before deferred flush",
+        )
+        queuedFallthrough.forEach { $0() }
+        XCTAssertEqual(fallSession.client.documentTextForReads, String(fallBeforeOpen.dropLast()) + ", ")
+    }
+
+    func testSymbolPickerLaggedAvailableText_preservesTrailingSpaceForHalfWidthMark() throws {
+        var queued: [@MainActor () -> Void] = []
+        let presenter = RecordingCandidatePresenter()
+        let session = try composedSession()
+        session.client.documentTextForReads = ""
+        session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        for index in 0 ... 30 {
+            session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+        session.controller.symbolPickerPresenter = presenter
+        session.controller.scheduleAfterClearMarkedText = { queued.append($0) }
+        try session.walkToFirstTwoScriptCell()
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+        let beforeOpen = try XCTUnwrap(session.client.documentTextForReads)
+        XCTAssertTrue(beforeOpen.hasSuffix(" "))
+        session.controller.openSymbolPicker(client: session.client)
+        XCTAssertTrue(session.controller.isSymbolPickerPlaceholderMarked)
+        // Simulate Chromium `_availableText` still holding the `" "` placeholder
+        // even after `dismissSymbolPicker()` clears the marked region.
+        session.client.availableTextLagOverride = beforeOpen + " "
+        session.client.clearWrites()
+
+        let handled = try session.controller.handle(
+            TestFixtures.keyDownEvent(characters: ","),
+            client: session.client,
+        )
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(queued.count, 1)
+        queued.forEach { $0() }
+        let expected = String(beforeOpen.dropLast()) + ", "
+        XCTAssertEqual(session.client.documentTextForReads, expected)
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, (expected as NSString).length)
+    }
+
+    func testOpenSymbolPicker_flushesPendingDeferredSwallowCommit() throws {
+        var queued: [@MainActor () -> Void] = []
+        let presenter = RecordingCandidatePresenter()
+        let session = try composedSession()
+        session.client.documentTextForReads = ""
+        session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+        for index in 0 ... 30 {
+            session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+        session.controller.symbolPickerPresenter = presenter
+        session.controller.scheduleAfterClearMarkedText = { queued.append($0) }
+        try session.walkToFirstTwoScriptCell()
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+        let beforeComma = try XCTUnwrap(session.client.documentTextForReads)
+        XCTAssertTrue(beforeComma.hasSuffix(" "))
+        session.controller.openSymbolPicker(client: session.client)
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+        XCTAssertEqual(queued.count, 1, "comma swap should still be pending")
+        XCTAssertEqual(session.client.documentTextForReads, beforeComma)
+
+        // Opening the picker again without draining `queued` must flush the pending swap first.
+        session.controller.openSymbolPicker(client: session.client)
+        let expected = String(beforeComma.dropLast()) + ", "
+        XCTAssertTrue(session.controller.isSymbolPickerOpen)
+        XCTAssertEqual(session.client.documentTextForReads, expected + " ")
+        session.controller.dismissSymbolPicker()
+        XCTAssertEqual(session.client.documentTextForReads, expected)
+    }
+
+    func testProbeHostCursor_walksCombiningMarksAndVariationSelectors_andRefusesSpacePlusMark() throws {
+        let client = RecordingTextInputClient()
+        let samples: [(text: String, expected: String)] = [
+            ("h\u{014D}\u{0358}", "\u{014D}\u{0358}"),
+            ("m\u{0304}", "m\u{0304}"),
+            ("漢\u{FE00}", "漢\u{FE00}"),
+            (" \u{0301}", " \u{0301}"),
+        ]
+        for (text, expected) in samples {
+            client.documentTextForReads = text
+            client.selectedRangeToReturn = NSRange(location: (text as NSString).length, length: 0)
+            let snap = TaigiInputController.probeHostCursorWithAnchor(
+                in: client,
+                armedAnchor: AutoSpaceCaretAnchor(caret: (text as NSString).length),
+                isComposing: false,
+            ).snapshot
+            XCTAssertEqual(snap.availability, .available)
+            XCTAssertEqual(snap.charBefore, expected, "text=\(text)")
+            XCTAssertTrue(snap.canDeleteSurrounding)
+        }
+
+        // Han-Lo ON: decomposed POJ/TL and IVS Hanji prepend a space; `" \u{0301}"` never swallows.
+        try withHanjiFirst(true) {
+            for latin in ["h\u{014D}\u{0358}", "m\u{0304}"] {
+                let session = try makeDocumentSession {
+                    $0.isAutoSpaceEnabled = true
+                    $0.isHanLoAutoSpaceEnabled = true
+                }
+                session.client.documentTextForReads = latin
+                session.client.selectedRangeToReturn = NSRange(location: (latin as NSString).length, length: 0)
+                try session.type("gua")
+                try session.walk(to: "我")
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+                XCTAssertEqual(session.client.documentTextForReads, "\(latin) 我", "latin=\(latin)")
+            }
+        }
+        let session = try makeDocumentSession {
+            $0.isAutoSpaceEnabled = true
+            $0.isHanLoAutoSpaceEnabled = true
+        }
+        session.client.documentTextForReads = "漢\u{FE00}"
+        session.client.selectedRangeToReturn = NSRange(location: ("漢\u{FE00}" as NSString).length, length: 0)
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "漢\u{FE00} guá ")
+    }
+
+    func testIdleAlphanumericKeys_prependHanLoSpaceAfterHanji_withoutTrailingAutoSpace() throws {
+        // Telex: 我 + q + w -> "我 qw", then Hanji 人 -> "我 qw 人".
+        let telex = try makeChromiumTelexHanLoSession(staleMarkedRange: false, documentText: "我")
+        XCTAssertTrue(try telex.controller.handle(TestFixtures.keyDownEvent(characters: "q"), client: telex.client))
+        XCTAssertEqual(telex.client.documentTextForReads, "我 q")
+        XCTAssertFalse(try telex.controller.handle(TestFixtures.keyDownEvent(characters: "w"), client: telex.client))
+        telex.client.documentTextForReads = "我 qw"
+        telex.client.selectedRangeToReturn = NSRange(location: 4, length: 0)
+        try telex.type("lang")
+        try telex.walk(to: "人")
+        _ = try telex.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: telex.client)
+        XCTAssertEqual(telex.client.documentTextForReads, "我 qw 人")
+
+        // Standard: 我 + 1 + 0 -> "我 10".
+        let standard = try makeDocumentSession {
+            $0.isAutoSpaceEnabled = true
+            $0.isHanLoAutoSpaceEnabled = true
+        }
+        standard.client.documentTextForReads = "我"
+        standard.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+        XCTAssertTrue(try standard.controller.handle(TestFixtures.keyDownEvent(characters: "1"), client: standard.client))
+        XCTAssertEqual(standard.client.documentTextForReads, "我 1")
+        XCTAssertFalse(try standard.controller.handle(TestFixtures.keyDownEvent(characters: "0"), client: standard.client))
+
+        // Han-Lo OFF and TPS do not prepend.
+        let hanLoOff = try makeDocumentSession {
+            $0.isAutoSpaceEnabled = true
+            $0.isHanLoAutoSpaceEnabled = false
+        }
+        hanLoOff.client.documentTextForReads = "我"
+        hanLoOff.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+        XCTAssertFalse(try hanLoOff.controller.handle(TestFixtures.keyDownEvent(characters: "1"), client: hanLoOff.client))
+
+        let tps = try makeDocumentSession {
+            $0.userDefaults.set(InputMode.tps.rawValue, forKey: SettingsStore.Keys.inputMode.name)
+            $0.isAutoSpaceEnabled = true
+            $0.isHanLoAutoSpaceEnabled = true
+        }
+        tps.client.documentTextForReads = "我"
+        tps.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+        // Use a non-TPS-layout alphanumeric key (`é`); ASCII `1` types `ㄅ` under TPS.
+        XCTAssertFalse(try tps.controller.handle(TestFixtures.keyDownEvent(characters: "é"), client: tps.client))
+    }
+
+    func testDigitCursorLookAround_prependsBeforeHanjiUnderHanLo_andBeforeLatinUnderAutoSpace() throws {
+        // Standalone test so `makeChromiumTelexHanLoSession`'s swapped Space/Return bindings do not leak in.
+        // Commit look-around across digits: (ON, ON) 100| + 我 -> "100 我", 我 + 1 + 0 + 人 -> "我 10 人",
+        // 100| + guá (raw Latin) -> "100 guá "; (ON, OFF) 100| + guá -> "100 guá " and 100| + 我 -> "100我";
+        // (OFF, *, *) 100| + guá -> "100guá".
+        try withHanjiFirst(true) {
+            let digitBeforeHanji = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = true
+            }
+            for index in 0 ... 20 {
+                digitBeforeHanji.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            digitBeforeHanji.client.documentTextForReads = "100"
+            digitBeforeHanji.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            try digitBeforeHanji.type("gua")
+            try digitBeforeHanji.walk(to: "我")
+            _ = try digitBeforeHanji.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: digitBeforeHanji.client)
+            XCTAssertEqual(digitBeforeHanji.client.documentTextForReads, "100 我")
+
+            let hanjiDigitsHanji = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = true
+            }
+            for index in 0 ... 20 {
+                hanjiDigitsHanji.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            hanjiDigitsHanji.client.documentTextForReads = "我"
+            hanjiDigitsHanji.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+            XCTAssertTrue(try hanjiDigitsHanji.controller.handle(TestFixtures.keyDownEvent(characters: "1"), client: hanjiDigitsHanji.client))
+            XCTAssertFalse(try hanjiDigitsHanji.controller.handle(TestFixtures.keyDownEvent(characters: "0"), client: hanjiDigitsHanji.client))
+            hanjiDigitsHanji.client.documentTextForReads = "我 10"
+            hanjiDigitsHanji.client.selectedRangeToReturn = NSRange(location: 4, length: 0)
+            try hanjiDigitsHanji.type("lang")
+            try hanjiDigitsHanji.walk(to: "人")
+            _ = try hanjiDigitsHanji.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: hanjiDigitsHanji.client)
+            XCTAssertEqual(hanjiDigitsHanji.client.documentTextForReads, "我 10 人")
+
+            let digitBeforeLatin = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = true
+            }
+            for index in 0 ... 20 {
+                digitBeforeLatin.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            digitBeforeLatin.client.documentTextForReads = "100"
+            digitBeforeLatin.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            try digitBeforeLatin.type("gua2")
+            _ = try digitBeforeLatin.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: digitBeforeLatin.client)
+            XCTAssertEqual(digitBeforeLatin.client.documentTextForReads, "100 guá ")
+
+            let hanLoOffLatin = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = false
+            }
+            for index in 0 ... 20 {
+                hanLoOffLatin.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            hanLoOffLatin.client.documentTextForReads = "100"
+            hanLoOffLatin.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            try hanLoOffLatin.type("gua2")
+            _ = try hanLoOffLatin.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: hanLoOffLatin.client)
+            XCTAssertEqual(hanLoOffLatin.client.documentTextForReads, "100 guá ")
+
+            let hanLoOffHanji = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = false
+            }
+            for index in 0 ... 20 {
+                hanLoOffHanji.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            hanLoOffHanji.client.documentTextForReads = "100"
+            hanLoOffHanji.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            try hanLoOffHanji.type("gua")
+            try hanLoOffHanji.walk(to: "我")
+            _ = try hanLoOffHanji.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: hanLoOffHanji.client)
+            XCTAssertEqual(hanLoOffHanji.client.documentTextForReads, "100我")
+
+            let allOffLatin = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = false
+                $0.isHanLoAutoSpaceEnabled = false
+            }
+            for index in 0 ... 20 {
+                allOffLatin.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            allOffLatin.client.documentTextForReads = "100"
+            allOffLatin.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            try allOffLatin.type("gua2")
+            _ = try allOffLatin.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: allOffLatin.client)
+            XCTAssertEqual(allOffLatin.client.documentTextForReads, "100guá")
+        }
+    }
+
+    // MARK: - Slate zero-width sentinel, stale marked range recovery, and own NBSP
+
+    private func makeSlateDocumentSession(
+        stripSentinel: Bool = true,
+        normalizeNBSP: Bool = false,
+        staleMarkedRange: Bool = false,
+        staleSelectionMatchesMarkedRange: Bool = false,
+        schedule: ((@escaping @MainActor () -> Void) -> Void)? = nil,
+        configure: ((SettingsStore) -> Void)? = nil,
+    ) throws -> Session {
+        let session = try makeDocumentSession(configure: configure)
+        session.client.documentTextForReads = "\u{FEFF}"
+        session.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+        session.client.stripLeadingZeroWidthSentinelOnCommit = stripSentinel
+        session.client.normalizeTrailingSpaceToNBSP = normalizeNBSP
+        session.client.staleMarkedRangeAfterInsert = staleMarkedRange
+        session.client.staleSelectionMatchesMarkedRange = staleSelectionMatchesMarkedRange
+        if let schedule {
+            session.controller.scheduleAfterClearMarkedText = schedule
+        }
+        for index in 0 ... 30 {
+            session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+        return session
+    }
+
+    func testSlateZeroWidthSentinel_swallowsLeadingHyphenAndSwapsPunctuation() throws {
+        // Synchronous replay.
+        do {
+            let session = try makeSlateDocumentSession()
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá ")
+            XCTAssertEqual(session.controller.armedAutoSpaceAnchor, AutoSpaceCaretAnchor(caret: 5, sentinelIndex: 0))
+
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá--ah ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá--ah, ")
+        }
+
+        // Deferred `pendingSwallowCommit` via `scheduleAfterClearMarkedText`.
+        do {
+            var queued: [@MainActor () -> Void] = []
+            let session = try makeSlateDocumentSession(schedule: { queued.append($0) })
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+            try session.type("--ah")
+            session.client.clearWrites()
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.writes, [.setMarkedText("", selectionLocation: 0)])
+            XCTAssertTrue(session.client.insertedTexts.isEmpty)
+            XCTAssertEqual(queued.count, 1)
+
+            queued.removeFirst()()
+            XCTAssertEqual(session.client.documentTextForReads, "guá--ah ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá--ah, ")
+        }
+    }
+
+    func testSlateZeroWidthSentinel_swapsAttachingPunctuationWhenIdle() throws {
+        // Half-width `,`.
+        do {
+            let session = try makeSlateDocumentSession()
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá, ")
+        }
+
+        // Full-width `，`.
+        do {
+            let session = try makeSlateDocumentSession()
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: "，"), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá，")
+        }
+    }
+
+    func testSlateZeroWidthSentinel_swallowsIdleBareSpace() throws {
+        let session = try makeSlateDocumentSession()
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+        session.client.clearWrites()
+        let handled = try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client)
+        XCTAssertTrue(handled)
+        XCTAssertTrue(session.client.insertedTexts.isEmpty, "idle bare Space must swallow instead of doubling space")
+        XCTAssertEqual(session.client.documentTextForReads, "guá ")
+        XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+    }
+
+    func testNonSlateZeroWidthBOM_doesNotMatchShiftedCaretWhenCaretMovesLeft() throws {
+        let session = try makeSlateDocumentSession(stripSentinel: false)
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "\u{FEFF}guá ")
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor, AutoSpaceCaretAnchor(caret: 5, sentinelIndex: 0))
+
+        // Move caret left by 1 while `\u{FEFF}` is still intact at index 0.
+        session.client.selectedRangeToReturn = NSRange(location: 4, length: 0)
+        session.client.clearWrites()
+        let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+        XCTAssertFalse(swapped)
+        XCTAssertEqual(session.client.documentTextForReads, "\u{FEFF}guá ")
+        XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+    }
+
+    func testSlateZeroWidthSentinel_withChromiumStaleMarkedRangeAndSelection_swallowsLeadingHyphen() throws {
+        let session = try makeSlateDocumentSession(
+            stripSentinel: true,
+            staleMarkedRange: true,
+            staleSelectionMatchesMarkedRange: true,
+        )
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá ")
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor, AutoSpaceCaretAnchor(caret: 5, sentinelIndex: 0))
+
+        try session.type("--ah")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá--ah ")
+
+        let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+        XCTAssertTrue(swapped)
+        XCTAssertEqual(session.client.documentTextForReads, "guá--ah, ")
+    }
+
+    func testNonArmingHanjiCommit_thenRomanCommitWithStaleMarkedRange_recoversViaLastCommittedCaretAnchor() throws {
+        try withHanjiFirst(true) {
+            let session = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = false
+            }
+            session.client.staleMarkedRangeAfterInsert = true
+            session.client.staleSelectionMatchesMarkedRange = true
+            for index in 0 ... 30 {
+                session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+
+            // Word 1: non-arming Hanji commit ("我").
+            try session.type("gua")
+            try session.walk(to: "我")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "我")
+            XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+
+            // Word 2: Roman commit under Chromium stale `_markedRange.location`.
+            // `lastCommittedCaretAnchor` (caret: 1) recovers `writeStart` and arms the trailing space.
+            try session.type("gua2")
+            XCTAssertEqual(session.client.markedRange(), NSRange(location: 0, length: 3))
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "我guá ")
+            XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 5)
+
+            // Word 3: leading hyphen swallows the space using the recovered arm.
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "我guá--ah ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            // Under Hanji-first mode, `,` maps to full-width `，`.
+            XCTAssertEqual(session.client.documentTextForReads, "我guá--ah，")
+        }
+    }
+
+    func testOwnNBSP_swapsAndSwallowsWhenArmed_andNeverDeletesUnarmedOrMovedCaretNBSP() throws {
+        // Armed trailing NBSP swaps on punctuation.
+        do {
+            let session = try makeSlateDocumentSession(stripSentinel: false, normalizeNBSP: true)
+            session.client.documentTextForReads = ""
+            session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá\u{00A0}")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá,\u{00A0}")
+        }
+
+        // Armed trailing NBSP swallows on leading hyphen.
+        do {
+            let session = try makeSlateDocumentSession(stripSentinel: false, normalizeNBSP: true)
+            session.client.documentTextForReads = ""
+            session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá\u{00A0}")
+
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá--ah\u{00A0}")
+        }
+
+        // Unarmed NBSP is never deleted on leading hyphen or punctuation.
+        do {
+            let session = try makeDocumentSession()
+            session.client.documentTextForReads = "guá\u{00A0}"
+            session.client.selectedRangeToReturn = NSRange(location: 4, length: 0)
+            session.client.caretRects[0] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client))
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá\u{00A0}--ah ")
+        }
+
+        // Moved caret over own NBSP disarms and never deletes NBSP.
+        do {
+            let session = try makeSlateDocumentSession(stripSentinel: false, normalizeNBSP: true)
+            session.client.documentTextForReads = "x"
+            session.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "xguá\u{00A0}")
+
+            // Pretend another identical NBSP sits earlier and caret moved there.
+            session.client.documentTextForReads = "x\u{00A0}guá\u{00A0}"
+            session.client.selectedRangeToReturn = NSRange(location: 2, length: 0)
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client))
+            XCTAssertEqual(session.client.documentTextForReads, "x\u{00A0}guá\u{00A0}")
+            XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+        }
+    }
+
+    func testSlateZeroWidthSentinel_withIdenticalTextAfterCaret_staysAtShiftedOffset() throws {
+        for stale in [false, true] {
+            let session = try makeSlateDocumentSession(
+                stripSentinel: true,
+                staleMarkedRange: stale,
+                staleSelectionMatchesMarkedRange: stale,
+            )
+            session.client.documentTextForReads = "\u{FEFF}a"
+            session.client.selectedRangeToReturn = NSRange(location: 1, length: 0)
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá a", "stale=\(stale)")
+            XCTAssertEqual(
+                session.controller.armedAutoSpaceAnchor,
+                AutoSpaceCaretAnchor(caret: 5, sentinelIndex: 0),
+                "stale=\(stale)",
+            )
+
+            try session.type("a")
+            let resolved = TaigiInputController.resolveMarkedRange(
+                in: session.client,
+                armedAnchor: session.controller.composingAutoSpaceAnchor,
+                expectedMarkedText: "a",
+                expectedCaretUTF16: 1,
+                recentMarkedTexts: ["a"],
+            )
+            XCTAssertEqual(resolved, NSRange(location: 4, length: 1), "stale=\(stale): must stay at shifted offset 4, not jump to 5")
+
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá a a", "stale=\(stale)")
+        }
+    }
+
+    func testStaleMarkedRangeAfterPassedThroughKey_recoversViaCompositionStartAnchor() throws {
+        // Case 1: `guá ` + unhandled `1` + `lí ` + `--ah` + `,` under stale `_markedRange`
+        // (Switch 1 prepends before `lí` after ASCII `1`).
+        do {
+            let session = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = false
+            }
+            session.client.staleMarkedRangeAfterInsert = true
+            session.client.staleSelectionMatchesMarkedRange = true
+            for index in 0 ... 40 {
+                session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            try session.type("gua2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+            // Simulate passed-through digit `1` inserted by the host.
+            XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: "1"), client: session.client))
+            session.client.documentTextForReads = "guá 1"
+            session.client.selectedRangeToReturn = NSRange(location: 5, length: 0)
+            XCTAssertNil(session.controller.lastCommittedCaretAnchor)
+
+            try session.type("li2")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá 1 lí ")
+            XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 9)
+
+            try session.type("--ah")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "guá 1 lí--ah ")
+
+            let swapped = try session.controller.handle(TestFixtures.keyDownEvent(characters: ","), client: session.client)
+            XCTAssertTrue(swapped)
+            XCTAssertEqual(session.client.documentTextForReads, "guá 1 lí--ah, ")
+        }
+
+        // Case 2: Hanji `我` + unhandled Space + `guá ` + `--ah`.
+        do {
+            try withHanjiFirst(true) {
+                let session = try makeDocumentSession {
+                    $0.isAutoSpaceEnabled = true
+                    $0.isHanLoAutoSpaceEnabled = false
+                }
+                session.client.staleMarkedRangeAfterInsert = true
+                session.client.staleSelectionMatchesMarkedRange = true
+                for index in 0 ... 40 {
+                    session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+                }
+                try session.type("gua")
+                try session.walk(to: "我")
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+                XCTAssertEqual(session.client.documentTextForReads, "我")
+
+                XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client))
+                session.client.documentTextForReads = "我 "
+                session.client.selectedRangeToReturn = NSRange(location: 2, length: 0)
+
+                try session.type("gua2")
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+                XCTAssertEqual(session.client.documentTextForReads, "我 guá ")
+                XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 6)
+
+                try session.type("--ah")
+                _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+                XCTAssertEqual(session.client.documentTextForReads, "我 guá--ah ")
+            }
+        }
+    }
+
+    func testSlateShiftEnterNewParagraph_recoversViaCompositionStartAnchorAndSentinelShift() throws {
+        let session = try makeSlateDocumentSession(
+            stripSentinel: true,
+            staleMarkedRange: true,
+            staleSelectionMatchesMarkedRange: true,
+        )
+        session.client.documentTextForReads = "hello"
+        session.client.selectedRangeToReturn = NSRange(location: 5, length: 0)
+        // First IME commit primes Chromium's stale `_markedRange.location`.
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "helloguá ")
+
+        // Simulate passed-through `Shift+Enter` opening a new Slate paragraph with `\u{FEFF}`.
+        XCTAssertFalse(try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client))
+        session.client.documentTextForReads = "helloguá \n\u{FEFF}"
+        session.client.selectedRangeToReturn = NSRange(location: 11, length: 0)
+        XCTAssertNil(session.controller.lastCommittedCaretAnchor)
+
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "helloguá \nguá ")
+        XCTAssertEqual(
+            session.controller.armedAutoSpaceAnchor,
+            AutoSpaceCaretAnchor(caret: 15, sentinelIndex: 10),
+        )
+
+        try session.type("--ah")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "helloguá \nguá--ah ")
+    }
+
+    func testStaleMarkedRangeReduplication_prefersFallbackHintOverIdenticalStaleWord() throws {
+        let session = try makeDocumentSession {
+            $0.isAutoSpaceEnabled = true
+            $0.isHanLoAutoSpaceEnabled = false
+        }
+        session.client.staleMarkedRangeAfterInsert = true
+        session.client.staleSelectionMatchesMarkedRange = true
+        for index in 0 ... 40 {
+            session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+        }
+
+        // Word 1: `guá `
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá ")
+
+        // Swallowed bare Space disarms `armedAutoSpaceAnchor` while keeping `lastCommittedCaretAnchor = 4`.
+        XCTAssertTrue(try session.controller.handle(TestFixtures.keyDownEvent(characters: " "), client: session.client))
+        XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+
+        // Word 2: identical `guá ` must recover offset 4 instead of matching old `guá` at offset 0.
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá guá ")
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 8)
+
+        // Word 3: identical `guá ` keeps its trailing space and arms offset 12.
+        try session.type("gua2")
+        _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r", modifiers: .shift), client: session.client)
+        XCTAssertEqual(session.client.documentTextForReads, "guá guá guá ")
+        XCTAssertEqual(session.controller.armedAutoSpaceAnchor?.caret, 12)
+    }
+
+    func testSymbolPickerAfterClick_staleCommittedHintDoesNotOverrideLivePlaceholderPosition() throws {
+        try withHanjiFirst(true) {
+            let session = try makeDocumentSession {
+                $0.isAutoSpaceEnabled = true
+                $0.isHanLoAutoSpaceEnabled = true
+            }
+            session.controller.symbolPickerPresenter = RecordingCandidatePresenter()
+            for index in 0 ... 20 {
+                session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+            }
+            session.client.documentTextForReads = " x"
+            session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+
+            try session.type("gua")
+            try session.walk(to: "我")
+            _ = try session.controller.handle(TestFixtures.keyDownEvent(characters: "\r"), client: session.client)
+            XCTAssertEqual(session.client.documentTextForReads, "我 x")
+            XCTAssertEqual(session.controller.lastCommittedCaretAnchor, AutoSpaceCaretAnchor(caret: 1))
+            XCTAssertNil(session.controller.armedAutoSpaceAnchor)
+
+            // Simulate a mouse click to the end of the line (no keyDown event to clear hints).
+            session.client.selectedRangeToReturn = NSRange(location: 3, length: 0)
+            session.controller.openSymbolPicker(client: session.client)
+            XCTAssertTrue(session.controller.isSymbolPickerOpen)
+            XCTAssertTrue(session.controller.isSymbolPickerPlaceholderMarked)
+
+            let handled = try session.controller.handle(
+                TestFixtures.keyDownEvent(characters: "0"),
+                client: session.client,
+            )
+            XCTAssertFalse(handled)
+            XCTAssertFalse(session.controller.isSymbolPickerOpen)
+            XCTAssertEqual(session.client.documentTextForReads, "我 x")
+        }
+    }
+
+    func testSymbolPickerMidCompositionWithLaggingSelection_usesCommittedAnchorNotStaleSelection() throws {
+        for staleMarked in [false, true] {
+            try withHanjiFirst(true) {
+                let session = try makeDocumentSession {
+                    $0.isAutoSpaceEnabled = true
+                    $0.isHanLoAutoSpaceEnabled = true
+                }
+                session.controller.symbolPickerPresenter = RecordingCandidatePresenter()
+                for index in 0 ... 20 {
+                    session.client.caretRects[index] = CGRect(x: 120, y: 400, width: 1, height: 18)
+                }
+                session.client.documentTextForReads = "x y"
+                session.client.selectedRangeToReturn = NSRange(location: 0, length: 0)
+                session.client.staleMarkedRangeAfterInsert = staleMarked
+                session.client.staleSelectionMatchesMarkedRange = staleMarked
+                session.client.selectionLagsWrites = true
+
+                try session.type("gua")
+                session.client.settleSelection()
+                try session.walk(to: "我")
+                session.controller.openSymbolPicker(client: session.client)
+                XCTAssertTrue(session.controller.isSymbolPickerOpen, "staleMarked=\(staleMarked)")
+                XCTAssertTrue(session.controller.isSymbolPickerPlaceholderMarked, "staleMarked=\(staleMarked)")
+                XCTAssertEqual(
+                    session.controller.compositionStartAnchor,
+                    AutoSpaceCaretAnchor(caret: 1),
+                    "staleMarked=\(staleMarked)",
+                )
+
+                session.client.settleSelection()
+                let handled = try session.controller.handle(
+                    TestFixtures.keyDownEvent(characters: "0"),
+                    client: session.client,
+                )
+                XCTAssertTrue(handled, "staleMarked=\(staleMarked)")
+                XCTAssertEqual(session.client.documentTextForReads, "我 0x y", "staleMarked=\(staleMarked)")
+            }
         }
     }
 }

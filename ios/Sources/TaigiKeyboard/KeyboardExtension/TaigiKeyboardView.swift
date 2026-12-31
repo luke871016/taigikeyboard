@@ -150,7 +150,7 @@ struct TaigiKeyboardView: View {
         // KeyboardContext extension, so a mode change re-renders exactly like a swap does.
         let candidateDisplayMode = keyboardContext.candidateDisplayMode
         // A flick can move the selection while composing.
-        let selectedCandidateIndex = composingManager.isComposing ? (goodTaigi && suggestions.indices.contains(gridChoice) ? gridChoice : 0) : -1
+        let selectedCandidateIndex = composingManager.isComposing ? (isGoodTaigiGridUp && suggestions.indices.contains(gridChoice) ? gridChoice : 0) : -1
         let theme = CandidateTheme.resolved(
             candidateTextSizeScale: p.settings.candidateTextSizeScale,
             colorSettings: colors,
@@ -259,19 +259,21 @@ struct TaigiKeyboardView: View {
         showsGoodTaigi ?? isGoodTaigiOn
     }
 
-    /// The GoodTaigi grid takes the place of the key rows, which stay laid out but hidden.
+    /// The GoodTaigi grid takes the place of the key rows, which keep their height but draw no keys.
     private var isGoodTaigiGridUp: Bool {
-        goodTaigiPage != nil
+        goodTaigi && !isSplit && GoodTaigiKeys.showsGrid(for: keyboardContext.keyboardType, mode: currentInputMode)
     }
 
-    /// The grid's flick page now, nil while the key rows show.
-    private var goodTaigiPage: Taigi_Engine_GoodTaigiPage? {
-        guard goodTaigi, !isSplit else { return nil }
-        return GoodTaigiKeys.page(for: keyboardContext.keyboardType, mode: currentInputMode)
+    /// The grid or the emoji keyboard shows in place of the key rows. KeyboardKit keeps the rows under the emoji
+    /// keyboard too, transparent.
+    private var areKeyRowsCovered: Bool {
+        isGoodTaigiGridUp || keyboardContext.keyboardType == .emojis
     }
 
     /// Writes the input mode and moves the view with it, so no frame shows the old one.
     func switchInputMode(to mode: InputMode) {
+        // The theme editor's preview shows the Taigi keyboards only; its switch between them stands in the Taigi candidate row.
+        guard showsGoodTaigi == nil || mode != .english else { return }
         currentInputMode = mode
         settings.inputMode = mode
     }
@@ -300,10 +302,11 @@ struct TaigiKeyboardView: View {
             isTPSLayout: isTPSLayout,
         )
         .overlay(alignment: .bottom) {
-            if let page = goodTaigiPage {
+            if isGoodTaigiGridUp {
                 OneHandedDockLayout(mode: effectiveOneHandedMode) {
-                    GoodTaigiGrid(parent: self, mode: currentInputMode, page: page, isFullWidth: SharedSettings.shared.isFullWidthPunctuation,
-                                  left: effectiveOneHandedMode == .left, suggestions: suggestions, selection: $gridChoice)
+                    GoodTaigiGrid(parent: self, mode: currentInputMode, isFullWidth: SharedSettings.shared.isFullWidthPunctuation,
+                                  left: effectiveOneHandedMode == .left, selection: $gridChoice)
+                        .candidateViewStyle(candidateStyle)
                         .frame(height: layout.totalHeight)
                 }
             }
@@ -433,7 +436,11 @@ struct TaigiKeyboardView: View {
                 let spaceBarFrame = SpaceBarFrameReporter(
                     isSpaceBar: activeFlickSurface != nil && params.item.action == .space,
                 )
-                if borderWidth > 0, params.item.action != .none {
+                if areKeyRowsCovered {
+                    // The rows hold their height and draw no key, because a key that is only transparent
+                    // keeps its whole view tree in the extension's memory.
+                    Color.clear.frame(height: params.item.size.height)
+                } else if borderWidth > 0, params.item.action != .none {
                     // Border follows the key text color (role-first → adaptive
                     // Color(.label) when the theme leaves keyTextColor nil), so the
                     // The Outlined family's outline stays visible on both light and adaptive-dark
@@ -444,11 +451,9 @@ struct TaigiKeyboardView: View {
                             .padding(params.item.edgeInsets),
                     )
                     .modifier(spaceBarFrame)
-                    .opacity(isGoodTaigiGridUp ? 0 : 1)
                 } else {
                     params.view
                         .modifier(spaceBarFrame)
-                        .opacity(isGoodTaigiGridUp ? 0 : 1)
                 }
             },
             collapsedView: { $0.view },
@@ -521,7 +526,11 @@ struct TaigiKeyboardView: View {
             // The split keyboard's gap is a `.none` item: keep KeyboardKit's invisible style, or
             // the theme's shadow below would draw a key there.
             guard params.action != .none else { return params.standardStyle() }
-            var style = params.standardStyle()
+            // `台` and `ABC` of the GoodTaigi grid look like the `123` / `ABC` keys: KeyboardKit
+            // fills a custom action as a letter key.
+            var style = params.action.isGoodTaigiSwitch
+                ? KeyboardAction.keyboardType(.alphabetic).standardButtonStyle(for: keyboardContext, isPressed: params.isPressed)
+                : params.standardStyle()
             style.keyboardFont = p.font.buttonKeyboardFont(for: params.action)
             style.cornerRadius = p.settings.keyCornerRadius
 

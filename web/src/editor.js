@@ -2,7 +2,19 @@
 // never its markers. Its document is the stored Markdown (`markdown.js`), read
 // in and written out as blocks. Every write the page makes goes through here.
 
-import { encodeUrl, parse, serialize } from "./markdown.js";
+import {
+  blockShortcut,
+  encodeUrl,
+  inlineShortcut,
+  parse,
+  serialize,
+} from "./markdown.js";
+import {
+  SELECTION_CURSOR,
+  scalarAfter,
+  takeClusterBefore,
+  UNAVAILABLE_CURSOR,
+} from "./surface.js";
 import {
   $createHeadingNode,
   $createLineBreakNode,
@@ -13,6 +25,7 @@ import {
   $createQuoteNode,
   $createTextNode,
   $findMatchingParent,
+  $getNodeByKey,
   $getRoot,
   $getSelection,
   $isElementNode,
@@ -21,6 +34,7 @@ import {
   $isLinkNode,
   $isListItemNode,
   $isListNode,
+  $isParagraphNode,
   $isQuoteNode,
   $isRangeSelection,
   $isTextNode,
@@ -32,6 +46,7 @@ import {
   createEmptyHistoryState,
   FORMAT_TEXT_COMMAND,
   HeadingNode,
+  HISTORIC_TAG,
   HISTORY_PUSH_TAG,
   INSERT_ORDERED_LIST_COMMAND,
   INSERT_UNORDERED_LIST_COMMAND,
@@ -39,6 +54,7 @@ import {
   LinkNode,
   ListItemNode,
   ListNode,
+  PASTE_TAG,
   QuoteNode,
   REMOVE_LIST_COMMAND,
   registerHistory,
@@ -46,6 +62,7 @@ import {
   registerRichText,
 } from "./vendor/lexical.js";
 
+/** @typedef {import("../types/shared.d.ts").HostCursor} HostCursor */
 /** @typedef {import("../types/shared.d.ts").RunSpan} RunSpan */
 /** @typedef {import("../types/shared.d.ts").MarkdownBlock} MarkdownBlock */
 /** @typedef {import("lexical").BaseSelection} BaseSelection */
@@ -54,6 +71,7 @@ import {
 /** @typedef {import("lexical").LexicalNode} LexicalNode */
 /** @typedef {import("lexical").RangeSelection} RangeSelection */
 /** @typedef {import("lexical").TextFormatType} TextFormatType */
+/** @typedef {import("lexical").TextNode} TextNode */
 /** @typedef {import("@lexical/rich-text").HeadingTagType} HeadingTagType */
 /** @typedef {import("@lexical/list").ListType} ListType */
 /** @typedef {import("@lexical/history").HistoryState} HistoryState */
@@ -271,6 +289,113 @@ function $textBefore(node, parent) {
 }
 
 /**
+ * The first text node at or after `node`, inside an inline element (a link)
+ * or out of one, without crossing block boundaries.
+ *
+ * @param {LexicalNode | null} node
+ * @param {ElementNode | null} parent
+ * @returns {LexicalNode | null}
+ */
+function $textAfter(node, parent) {
+  let current = node;
+  let holder = parent;
+  while (current === null && holder !== null && holder.isInline()) {
+    current = holder.getNextSibling();
+    holder = holder.getParent();
+  }
+  while ($isElementNode(current) && current.isInline()) {
+    current = current.getFirstChild();
+  }
+  return current;
+}
+
+/**
+ * The base+combining cluster immediately before and the single scalar
+ * immediately after a collapsed caret within the same block.
+ *
+ * @returns {HostCursor}
+ */
+function $cursorContext() {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) {
+    return UNAVAILABLE_CURSOR;
+  }
+  if (!selection.isCollapsed()) {
+    return SELECTION_CURSOR;
+  }
+  const anchorNode = selection.anchor.getNode();
+  const anchorOffset = selection.anchor.offset;
+
+  let charBefore = "";
+  /** @type {LexicalNode | null} */
+  let beforeNode = anchorNode;
+  let beforeOffset = anchorOffset;
+  if ($isElementNode(beforeNode)) {
+    beforeNode = $textBefore(
+      beforeNode.getChildAtIndex(beforeOffset - 1),
+      beforeNode,
+    );
+    beforeOffset = $isTextNode(beforeNode)
+      ? beforeNode.getTextContentSize()
+      : 0;
+  }
+  while (beforeNode !== null) {
+    if ($isTextNode(beforeNode)) {
+      const step = takeClusterBefore(
+        beforeNode.getTextContent(),
+        beforeOffset,
+        charBefore,
+      );
+      charBefore = step.text;
+      if (step.done) {
+        break;
+      }
+    } else if ($isLineBreakNode(beforeNode)) {
+      if (charBefore === "") {
+        charBefore = "\n";
+      }
+      break;
+    } else {
+      break;
+    }
+    beforeNode = $textBefore(
+      beforeNode.getPreviousSibling(),
+      beforeNode.getParent(),
+    );
+    beforeOffset = $isTextNode(beforeNode)
+      ? beforeNode.getTextContentSize()
+      : 0;
+  }
+
+  let charAfter = "";
+  /** @type {LexicalNode | null} */
+  let afterNode = anchorNode;
+  let afterOffset = anchorOffset;
+  if ($isElementNode(afterNode)) {
+    afterNode = $textAfter(afterNode.getChildAtIndex(afterOffset), afterNode);
+    afterOffset = 0;
+  }
+  while (afterNode !== null) {
+    if ($isTextNode(afterNode)) {
+      const next = scalarAfter(afterNode.getTextContent(), afterOffset);
+      if (next !== "") {
+        charAfter = next;
+        break;
+      }
+    } else if ($isLineBreakNode(afterNode)) {
+      charAfter = "\n";
+      break;
+    } else {
+      break;
+    }
+    afterNode = $textAfter(afterNode.getNextSibling(), afterNode.getParent());
+    afterOffset = 0;
+  }
+
+  return { available: true, charBefore, charAfter };
+}
+
+/**
  * Deletes `count` Unicode scalars before the caret, in its paragraph. Not
  * Lexical's character deletion, which goes by grapheme: a combining tone mark
  * is a scalar of its own.
@@ -371,6 +496,121 @@ function $selectedLink(selection) {
   return $findMatchingParent(selection.anchor.getNode(), $isLinkNode);
 }
 
+/**
+ * A paragraph whose text before the caret is a block's marker and its space
+ * (`blockShortcut`) becomes that block, the marker gone. A list item joins a
+ * list of its kind just above.
+ *
+ * @param {TextNode} node the caret's text node
+ * @param {number} offset the caret's offset in it
+ * @returns {boolean} whether it did
+ */
+function $blockShortcut(node, offset) {
+  const block = node.getParent();
+  if (!$isParagraphNode(block) || block.getFirstChild() !== node) {
+    return false;
+  }
+  const shortcut = blockShortcut(node.getTextContent().slice(0, offset));
+  if (shortcut === null) {
+    return false;
+  }
+  node.spliceText(0, offset, "", true);
+  const isEmpty = node.getTextContentSize() === 0;
+  if (isEmpty) {
+    node.remove();
+  }
+  /** @type {ElementNode} */
+  let target;
+  if (shortcut.type === "heading") {
+    const tag = /** @type {HeadingTagType} */ (`h${shortcut.level}`);
+    target = $createHeadingNode(tag);
+    block.replace(target, true);
+  } else if (shortcut.type === "quote") {
+    target = $createQuoteNode();
+    block.replace(target, true);
+  } else {
+    const type = shortcut.ordered ? "number" : "bullet";
+    target = $createListItemNode().append(...block.getChildren());
+    const above = block.getPreviousSibling();
+    if ($isListNode(above) && above.getListType() === type) {
+      above.append(target);
+      block.remove();
+    } else {
+      block.replace($createListNode(type, shortcut.start).append(target));
+    }
+  }
+  if (isEmpty) {
+    target.selectStart();
+  }
+  return true;
+}
+
+/**
+ * A span just closed before the caret (`inlineShortcut`) takes its format in
+ * place of its markers; the caret, after it, keeps the text's own format, so
+ * what is typed next is not bold.
+ *
+ * @param {TextNode} node the caret's text node
+ * @param {number} offset the caret's offset in it
+ * @returns {boolean} whether it did
+ */
+function $inlineShortcut(node, offset) {
+  const shortcut = inlineShortcut(node.getTextContent().slice(0, offset));
+  if (shortcut === null) {
+    return false;
+  }
+  const { url, ...formats } = shortcut.format;
+  if (url !== undefined && $findMatchingParent(node, $isLinkNode) !== null) {
+    return false;
+  }
+  const format = node.getFormat();
+  const end = shortcut.index + shortcut.length;
+  const parts = node.splitText(shortcut.index, end);
+  const span = parts[shortcut.index === 0 ? 0 : 1];
+  span.setTextContent(shortcut.text);
+  for (const name of FORMATS) {
+    if (formats[name] && !span.hasFormat(name)) {
+      span.toggleFormat(name);
+    }
+  }
+  if (url) {
+    const link = $createLinkNode(url);
+    span.replace(link);
+    link.append(span);
+    link.selectNext(0, 0);
+  } else {
+    const size = span.getTextContentSize();
+    span.select(size, size);
+  }
+  const caret = $getSelection();
+  if ($isRangeSelection(caret)) {
+    caret.format = format;
+    caret.style = node.getStyle();
+  }
+  return true;
+}
+
+/**
+ * Markdown typed into the text turns into the formatting it stands for, as
+ * the format bubble would set it: a block's marker and a space at a
+ * paragraph's start, an inline span on its closing marker. Only text just
+ * typed at a collapsed caret.
+ *
+ * @param {LexicalNode | null} node
+ * @param {number} offset
+ * @returns {boolean}
+ */
+function $markdownShortcut(node, offset) {
+  if (!$isTextNode(node) || offset === 0) {
+    return false;
+  }
+  const typed = node.getTextContent()[offset - 1];
+  if (typed === " ") {
+    return $blockShortcut(node, offset);
+  }
+  return "*＊>)".includes(typed) && $inlineShortcut(node, offset);
+}
+
 export class Editor {
   /** @type {LexicalEditor} */
   #lexical;
@@ -406,6 +646,57 @@ export class Editor {
       KEY_DOWN_COMMAND,
       (event) => event.defaultPrevented,
       COMMAND_PRIORITY_CRITICAL,
+    );
+    this.#lexical.registerUpdateListener((update) =>
+      this.#markdownShortcuts(update),
+    );
+  }
+
+  /**
+   * After an update that typed text at a collapsed caret, the Markdown it
+   * closed (`$markdownShortcut`), as an undo step of its own: undo brings the
+   * markers back. Not for a load, a paste, an undo or redo, or another input
+   * method's open composition.
+   *
+   * @param {import("lexical").UpdateListenerPayload} update
+   * @returns {void}
+   */
+  #markdownShortcuts({ editorState, prevEditorState, dirtyLeaves, tags }) {
+    if (
+      tags.has(LOAD_TAG) ||
+      tags.has(PASTE_TAG) ||
+      tags.has(HISTORIC_TAG) ||
+      dirtyLeaves.size === 0 ||
+      this.#lexical.isComposing()
+    ) {
+      return;
+    }
+    const caret = editorState.read(() => {
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+        return null;
+      }
+      const { key, offset } = selection.anchor;
+      const node = $getNodeByKey(key);
+      if (!$isTextNode(node) || !dirtyLeaves.has(key)) {
+        return null;
+      }
+      return { key, offset, size: $getRoot().getTextContentSize() };
+    });
+    if (caret === null) {
+      return;
+    }
+    // Typed, not deleted: the whole text grew. The caret's node alone also
+    // grows when Backspace joins two paragraphs.
+    const before = prevEditorState.read(() => $getRoot().getTextContentSize());
+    if (before >= caret.size) {
+      return;
+    }
+    this.#lexical.update(
+      () => {
+        $markdownShortcut($getNodeByKey(caret.key), caret.offset);
+      },
+      { tag: HISTORY_PUSH_TAG },
     );
   }
 
@@ -487,7 +778,7 @@ export class Editor {
    * inside run in this update at once: a nested update would only be queued.
    *
    * @param {() => void} edit
-   * @returns {void}
+   * @returns {string | null}
    */
   batch(edit) {
     this.#lexical.update(
@@ -501,6 +792,7 @@ export class Editor {
       },
       { discrete: true, tag: HISTORY_PUSH_TAG },
     );
+    return null;
   }
 
   /**
@@ -544,6 +836,16 @@ export class Editor {
    */
   deleteBefore(count) {
     this.#write(() => $deleteBefore(count));
+  }
+
+  /**
+   * The base+combining cluster before and single scalar after a collapsed
+   * caret, or `UNAVAILABLE_CURSOR` when no collapsed range selection exists.
+   *
+   * @returns {HostCursor}
+   */
+  cursorContext() {
+    return this.#lexical.getEditorState().read($cursorContext);
   }
 
   /**

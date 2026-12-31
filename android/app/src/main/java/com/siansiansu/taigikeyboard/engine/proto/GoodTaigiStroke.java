@@ -8,7 +8,7 @@ package com.siansiansu.taigikeyboard.engine.proto;
 /**
  * <pre>
  * Stateless mobile UI protocol. Coordinates are hundredths of a key pitch,
- * relative to the first touch. Never send host text or screen coordinates.
+ * relative to the first touch. Never send screen coordinates, or host text other than `committed`.
  * </pre>
  *
  * Protobuf type {@code taigi.engine.GoodTaigiStroke}
@@ -28,6 +28,7 @@ public  final class GoodTaigiStroke extends
     marks_ = emptyProtobufList();
     tones_ = emptyProtobufList();
     ring_ = emptyProtobufList();
+    committed_ = "";
   }
   public static final int MODE_FIELD_NUMBER = 1;
   private java.lang.String mode_;
@@ -1069,47 +1070,177 @@ public  final class GoodTaigiStroke extends
     ring_.add(value.toStringUtf8());
   }
 
-  public static final int PAGE_FIELD_NUMBER = 21;
-  private int page_;
+  public static final int LETTER_CASE_FIELD_NUMBER = 22;
+  private int letterCase_;
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @return The enum numeric value on the wire for page.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @return The enum numeric value on the wire for letterCase.
    */
   @java.lang.Override
-  public int getPageValue() {
-    return page_;
+  public int getLetterCaseValue() {
+    return letterCase_;
   }
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @return The page.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @return The letterCase.
    */
   @java.lang.Override
-  public com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage getPage() {
-    com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage result = com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage.forNumber(page_);
-    return result == null ? com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage.UNRECOGNIZED : result;
+  public com.siansiansu.taigikeyboard.engine.proto.LetterCase getLetterCase() {
+    com.siansiansu.taigikeyboard.engine.proto.LetterCase result = com.siansiansu.taigikeyboard.engine.proto.LetterCase.forNumber(letterCase_);
+    return result == null ? com.siansiansu.taigikeyboard.engine.proto.LetterCase.UNRECOGNIZED : result;
   }
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @param value The enum numeric value on the wire for page to set.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @param value The enum numeric value on the wire for letterCase to set.
    */
-  private void setPageValue(int value) {
-      page_ = value;
+  private void setLetterCaseValue(int value) {
+      letterCase_ = value;
   }
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @param value The page to set.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @param value The letterCase to set.
    * @throws IllegalArgumentException if UNRECOGNIZED is provided.
    */
-  private void setPage(com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage value) {
-    page_ = value.getNumber();
+  private void setLetterCase(com.siansiansu.taigikeyboard.engine.proto.LetterCase value) {
+    letterCase_ = value.getNumber();
 
   }
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
    */
-  private void clearPage() {
+  private void clearLetterCase() {
 
-    page_ = 0;
+    letterCase_ = 0;
+  }
+
+  public static final int FORCE_LOWERCASE_NASAL_MARKER_FIELD_NUMBER = 23;
+  private boolean forceLowercaseNasalMarker_;
+  /**
+   * <pre>
+   * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+   * </pre>
+   *
+   * <code>bool force_lowercase_nasal_marker = 23;</code>
+   * @return The forceLowercaseNasalMarker.
+   */
+  @java.lang.Override
+  public boolean getForceLowercaseNasalMarker() {
+    return forceLowercaseNasalMarker_;
+  }
+  /**
+   * <pre>
+   * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+   * </pre>
+   *
+   * <code>bool force_lowercase_nasal_marker = 23;</code>
+   * @param value The forceLowercaseNasalMarker to set.
+   */
+  private void setForceLowercaseNasalMarker(boolean value) {
+
+    forceLowercaseNasalMarker_ = value;
+  }
+  /**
+   * <pre>
+   * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+   * </pre>
+   *
+   * <code>bool force_lowercase_nasal_marker = 23;</code>
+   */
+  private void clearForceLowercaseNasalMarker() {
+
+    forceLowercaseNasalMarker_ = false;
+  }
+
+  public static final int COMMITTED_FIELD_NUMBER = 24;
+  private java.lang.String committed_;
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @return The committed.
+   */
+  @java.lang.Override
+  public java.lang.String getCommitted() {
+    return committed_;
+  }
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @return The bytes for committed.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCommittedBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(committed_);
+  }
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @param value The committed to set.
+   */
+  private void setCommitted(
+      java.lang.String value) {
+    java.util.Objects.requireNonNull(value);
+
+    committed_ = value;
+  }
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   */
+  private void clearCommitted() {
+
+    committed_ = getDefaultInstance().getCommitted();
+  }
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @param value The bytes for committed to set.
+   */
+  private void setCommittedBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    committed_ = value.toStringUtf8();
+
   }
 
   public static com.siansiansu.taigikeyboard.engine.proto.GoodTaigiStroke parseFrom(
@@ -1198,7 +1329,7 @@ public  final class GoodTaigiStroke extends
   /**
    * <pre>
    * Stateless mobile UI protocol. Coordinates are hundredths of a key pitch,
-   * relative to the first touch. Never send host text or screen coordinates.
+   * relative to the first touch. Never send screen coordinates, or host text other than `committed`.
    * </pre>
    *
    * Protobuf type {@code taigi.engine.GoodTaigiStroke}
@@ -2279,49 +2410,183 @@ public  final class GoodTaigiStroke extends
     }
 
     /**
-     * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-     * @return The enum numeric value on the wire for page.
+     * <pre>
+     * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+     * </pre>
+     *
+     * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+     * @return The enum numeric value on the wire for letterCase.
      */
     @java.lang.Override
-    public int getPageValue() {
-      return instance.getPageValue();
+    public int getLetterCaseValue() {
+      return instance.getLetterCaseValue();
     }
     /**
-     * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-     * @param value The page to set.
+     * <pre>
+     * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+     * </pre>
+     *
+     * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+     * @param value The letterCase to set.
      * @throws IllegalArgumentException if UNRECOGNIZED is provided.
      * @return This builder for chaining.
      */
-    public Builder setPageValue(int value) {
+    public Builder setLetterCaseValue(int value) {
       copyOnWrite();
-      instance.setPageValue(value);
+      instance.setLetterCaseValue(value);
       return this;
     }
     /**
-     * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-     * @return The page.
+     * <pre>
+     * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+     * </pre>
+     *
+     * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+     * @return The letterCase.
      */
     @java.lang.Override
-    public com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage getPage() {
-      return instance.getPage();
+    public com.siansiansu.taigikeyboard.engine.proto.LetterCase getLetterCase() {
+      return instance.getLetterCase();
     }
     /**
-     * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-     * @param value The enum numeric value on the wire for page to set.
+     * <pre>
+     * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+     * </pre>
+     *
+     * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+     * @param value The enum numeric value on the wire for letterCase to set.
      * @return This builder for chaining.
      */
-    public Builder setPage(com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage value) {
+    public Builder setLetterCase(com.siansiansu.taigikeyboard.engine.proto.LetterCase value) {
       copyOnWrite();
-      instance.setPage(value);
+      instance.setLetterCase(value);
       return this;
     }
     /**
-     * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
+     * <pre>
+     * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+     * </pre>
+     *
+     * <code>.taigi.engine.LetterCase letter_case = 22;</code>
      * @return This builder for chaining.
      */
-    public Builder clearPage() {
+    public Builder clearLetterCase() {
       copyOnWrite();
-      instance.clearPage();
+      instance.clearLetterCase();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+     * </pre>
+     *
+     * <code>bool force_lowercase_nasal_marker = 23;</code>
+     * @return The forceLowercaseNasalMarker.
+     */
+    @java.lang.Override
+    public boolean getForceLowercaseNasalMarker() {
+      return instance.getForceLowercaseNasalMarker();
+    }
+    /**
+     * <pre>
+     * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+     * </pre>
+     *
+     * <code>bool force_lowercase_nasal_marker = 23;</code>
+     * @param value The forceLowercaseNasalMarker to set.
+     * @return This builder for chaining.
+     */
+    public Builder setForceLowercaseNasalMarker(boolean value) {
+      copyOnWrite();
+      instance.setForceLowercaseNasalMarker(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+     * </pre>
+     *
+     * <code>bool force_lowercase_nasal_marker = 23;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearForceLowercaseNasalMarker() {
+      copyOnWrite();
+      instance.clearForceLowercaseNasalMarker();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+     * the tone or shortcut key, and only while nothing is composed.
+     * </pre>
+     *
+     * <code>string committed = 24;</code>
+     * @return The committed.
+     */
+    @java.lang.Override
+    public java.lang.String getCommitted() {
+      return instance.getCommitted();
+    }
+    /**
+     * <pre>
+     * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+     * the tone or shortcut key, and only while nothing is composed.
+     * </pre>
+     *
+     * <code>string committed = 24;</code>
+     * @return The bytes for committed.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCommittedBytes() {
+      return instance.getCommittedBytes();
+    }
+    /**
+     * <pre>
+     * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+     * the tone or shortcut key, and only while nothing is composed.
+     * </pre>
+     *
+     * <code>string committed = 24;</code>
+     * @param value The committed to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommitted(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCommitted(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+     * the tone or shortcut key, and only while nothing is composed.
+     * </pre>
+     *
+     * <code>string committed = 24;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCommitted() {
+      copyOnWrite();
+      instance.clearCommitted();
+      return this;
+    }
+    /**
+     * <pre>
+     * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+     * the tone or shortcut key, and only while nothing is composed.
+     * </pre>
+     *
+     * <code>string committed = 24;</code>
+     * @param value The bytes for committed to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCommittedBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCommittedBytes(value);
       return this;
     }
 
@@ -2361,13 +2626,15 @@ public  final class GoodTaigiStroke extends
             "toneRing_",
             "tones_",
             "ring_",
-            "page_",
+            "letterCase_",
+            "forceLowercaseNasalMarker_",
+            "committed_",
           };
           java.lang.String info =
-              "\u0000\u0015\u0000\u0000\u0001\u0015\u0015\u0000\u0005\u0000\u0001\u0208\u0002\u0004" +
+              "\u0000\u0017\u0000\u0000\u0001\u0018\u0017\u0000\u0005\u0000\u0001\u0208\u0002\u0004" +
               "\u0003/\u0004\u0208\u0005\u0208\u0006\u0007\u0007\u0007\b\u0007\t\u0007\n\u021a\u000b" +
               "\u0007\f\u0007\r\u0007\u000e\u0007\u000f\u021a\u0010\u0007\u0011\u0007\u0012\u0007" +
-              "\u0013\u021a\u0014\u021a\u0015\f";
+              "\u0013\u021a\u0014\u021a\u0016\f\u0017\u0007\u0018\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       case GET_DEFAULT_INSTANCE: {

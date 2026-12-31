@@ -1,5 +1,7 @@
 //! Shared layout, hint and follow-through rules for the native grid.
-use super::{checked, encode, legend, nearest, quick, shortcut, Output, Row, Stroke};
+use super::{
+    cased, cased_tail, checked, encode, legend, nearest, quick, shortcut, Output, Row, Stroke,
+};
 
 pub(super) const OPEN: Row<'static> = ["1", "--", "3", "6", "2", "7", "9", "␣", "5"];
 pub(super) const STOP: Row<'static> = ["4", "--", "", "8", "", "", "9", "␣", ""];
@@ -28,7 +30,29 @@ pub(super) fn label(s: &Stroke, v: &str) -> String {
     if v == "--" && s.mode == "poj" && s.poj_dot {
         return "·".into();
     }
+    if s.mode == "tps" {
+        return match v {
+            "--" => crate::tps::TPS_NEUTRAL_MARK.into(),
+            // The mark over a coda, as the preedit shows it; a bare dot is the neutral tone.
+            "8" => "◌\u{307}".into(),
+            // Tones 1 and 4 have no mark.
+            "2" | "3" | "5" | "6" | "7" | "9" => encode(s, v),
+            _ => v.into(),
+        };
+    }
     v.into()
+}
+
+/// What the bubble shows for a TPS syllable that ends in a tone-wheel pick, in the marks of [`label`].
+/// `encode` spells the same text as it is typed.
+pub(super) fn toned(s: &Stroke, t: &str) -> String {
+    if let Some(head) = t.strip_suffix("--") {
+        return format!("{}{}", encode(s, head), crate::tps::TPS_NEUTRAL_MARK);
+    }
+    if let Some(head) = t.strip_suffix('8') {
+        return format!("{}\u{307}", encode(s, head));
+    }
+    encode(s, t)
 }
 
 pub(super) fn display(out: &mut Output, s: &Stroke, key: i32, row: Row<'_>, slot: usize) {
@@ -38,24 +62,40 @@ pub(super) fn display(out: &mut Output, s: &Stroke, key: i32, row: Row<'_>, slot
             if v.is_empty() {
                 String::new()
             } else if key == 16 {
-                label(s, v)
+                // Text tagged `@` is committed as it is.
+                let text = label(s, v);
+                if v.starts_with('@') {
+                    text
+                } else {
+                    cased(s, text)
+                }
             } else {
-                legend(s, key, v)
+                cased(s, legend(s, key, v))
             }
         })
         .to_vec();
 }
-pub(super) fn coda(out: &mut Output, s: &Stroke, base: &str, row: Row<'_>, slot: usize) {
+pub(super) fn coda(
+    out: &mut Output,
+    s: &Stroke,
+    base: &str,
+    row: Row<'_>,
+    slot: usize,
+    e_shortcut: bool,
+) {
     out.picked = slot as i32;
     out.labels = row
         .map(|v| match v {
             "-á" if s.tone_ring => "1/4".to_owned(),
-            "" | "-á" => v.to_owned(),
+            "" | "-á" => cased_tail(s, v.to_owned()),
             _ if s.mode == "tps" => encode(
                 s,
-                &format!("{}{v}", super::nasal_stem(base).unwrap_or(base)),
+                &format!(
+                    "{}{v}",
+                    super::coda_stem(base, v, e_shortcut).unwrap_or(base)
+                ),
             ),
-            _ => encode(s, v),
+            _ => cased_tail(s, encode(s, v)),
         })
         .to_vec();
 }
@@ -98,10 +138,15 @@ pub(super) fn tone(s: &Stroke, out: &mut Output, x: i32, y: i32, held: bool) {
     } else {
         tones(s, stop, false)
     };
-    let slot = nearest(bank, x, y);
+    // Find the direction first: a blank one types nothing, rather than the tone of a neighbor.
+    let direction = nearest(["x"; 9], x, y);
+    let v = bank[direction];
+    let slot = if v.is_empty() { 0 } else { direction };
     display(out, s, 16, bank, slot);
-    let v = bank[slot];
     let mut token = tone_value(s, out, v);
+    if s.raw.is_empty() && matches!(v, "#↻" | "#重拍") {
+        out.literal = super::repeat_committed(s);
+    }
     out.preview = label(s, v);
     if bank[1] == "--"
         && s.path
@@ -134,8 +179,8 @@ pub(super) fn tone(s: &Stroke, out: &mut Output, x: i32, y: i32, held: bool) {
 
 // The left landing opens the configured ring. Space-prefixed text must not
 // enter the phonetic preedit, where a space can select an unrelated candidate.
-pub(super) fn ring(s: &Stroke, out: &mut Output, base: &str, x: i32, y: i32) -> String {
-    let stop = checked(base);
+// The pick is returned behind `base`; `stop` says whether the syllable before the wheel is checked.
+pub(super) fn ring(s: &Stroke, out: &mut Output, base: &str, stop: bool, x: i32, y: i32) -> String {
     let row = if s.tone_ring {
         let mut r = tones(s, stop, false);
         r[0] = if stop { "4" } else { "1" };
@@ -156,10 +201,21 @@ pub(super) fn ring(s: &Stroke, out: &mut Output, base: &str, x: i32, y: i32) -> 
     };
     out.labels = row
         .map(|v| {
-            if s.tone_ring {
+            let text = if s.tone_ring {
                 label(s, v)
             } else {
                 legend(s, 17, v.trim())
+            };
+            // The other slots are literal text, committed as they are.
+            let is_typed = if s.tone_ring {
+                !v.starts_with('@')
+            } else {
+                v == RING[0] || v.starts_with("--")
+            };
+            if is_typed {
+                cased_tail(s, text)
+            } else {
+                text
             }
         })
         .to_vec();

@@ -47,6 +47,7 @@ pub(crate) const ZHUYIN_VOWELS: &[(&str, &str)] = &[
     ("unn", "\u{31ab}"),
     ("ang", "\u{3124}"),
     ("ong", "\u{31b2}"),
+    ("eng", "\u{311d}\u{3125}"),
     ("oo", "\u{31a6}"),
     ("ee", "\u{311d}"),
     ("er", "\u{311c}"),
@@ -155,6 +156,7 @@ static REV_INITIALS: Lazy<Vec<(&'static str, &'static str)>> = Lazy::new(|| {
 static REV_VOWELS: Lazy<Vec<(&'static str, &'static str)>> = Lazy::new(|| {
     let mut rev: Vec<(&'static str, &'static str)> =
         ZHUYIN_VOWELS.iter().map(|(tl, tps)| (*tps, *tl)).collect();
+    rev.push(("\u{311d}\u{31ad}", "eng"));
     rev.push(("\u{3125}", "ng"));
     rev.sort_by_key(|entry| std::cmp::Reverse(entry.0.len()));
     rev
@@ -537,6 +539,23 @@ pub fn tps_notone_boundary_tones(
     Some(tones)
 }
 
+fn is_tps_oral_vowel(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3127}' // ㄧ
+            | '\u{3128}' // ㄨ
+            | '\u{31a8}' // ㆨ
+            | '\u{311a}' // ㄚ
+            | '\u{311b}' // ㄛ
+            | '\u{311c}' // ㄜ
+            | '\u{311d}' // ㄝ
+            | '\u{311e}' // ㄞ
+            | '\u{31a4}' // ㆤ
+            | '\u{3120}' // ㄠ
+            | '\u{31a6}' // ㆦ
+    )
+}
+
 /// v3.5.9 D / C-3b — runtime mirror of
 /// `dictionary/common/notone.py::apply_or_dialect_variant`. Returns the
 /// `or_maps_to_er = false` variant of a primary TPS notone surface by
@@ -596,26 +615,222 @@ fn tps_num_collecting(record_tl: &str, mut ends: Option<&mut Vec<u32>>) -> Strin
     out
 }
 
+static VALID_TPS_SYLLABLE_CHUNK_FOLDS: Lazy<HashSet<String>> = Lazy::new(|| {
+    VALID_TPS_SYLLABLE_BODIES
+        .iter()
+        .map(|body| crate::tps_ambiguity::fold_tps_ambiguity(body))
+        .collect()
+});
+
+/// True when any §35 dual-form reading of `token` (including `reads_as_tps_eng`
+/// and `ㆳ` → `ㆪ`) is a single phonotactically valid TPS syllable.
+///
+/// Used by TPS boundary-abbreviation parsing so auto-correct-off phonetic
+/// chunks (`ㄧㄋ`, `ㄧㄍ`, `ㄍㄧㄅ`, `ㄅㆤㄥ`, `ㆤㄥ`) are never treated as
+/// multi-syllable abbreviation clusters.
+pub fn is_valid_tps_syllable_chunk(token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    let body = match token.chars().next_back() {
+        Some(last) if is_tps_tone_mark(last) => &token[..token.len() - last.len_utf8()],
+        _ => token,
+    };
+    if body.is_empty() {
+        return false;
+    }
+    let folded = if body.contains('\u{31b3}') {
+        let aliased: String = body.chars().map(fold_tps_glyph_alias).collect();
+        crate::tps_ambiguity::fold_tps_ambiguity(&aliased)
+    } else {
+        crate::tps_ambiguity::fold_tps_ambiguity(body)
+    };
+    VALID_TPS_SYLLABLE_CHUNK_FOLDS.contains(&folded)
+}
+
+/// Number of non-empty TL syllable tokens [`matches_tps_abbrev_chunks`] walks
+/// in `tl_reading`, computed without allocating or converting to TPS.
+pub fn tps_syllable_count(tl_reading: &str) -> usize {
+    tl_syllable_tokens(tl_reading).count()
+}
+
+/// Match `tl_reading`'s per-syllable leading TPS glyphs sequentially against
+/// `(expected, single_unit)` chunks without heap allocation for canonical TL
+/// syllables:
+/// - `single_unit == true`: `expected` must hold exactly 1 char and consumes 1
+///   syllable.
+/// - `single_unit == false`: `expected` must hold `>= 2` chars and consumes
+///   that many contiguous syllables.
+///
+/// Matches each glyph under §35 dual-form ambiguity (without
+/// [`crate::tps_ambiguity::reads_as_tps_eng`]), folds `ㆳ` → `ㆪ`, and accepts
+/// either the reading's primary `tps_abbrev` (all `ㄜ`) or, when it holds any
+/// `'ㄜ'` leading glyph, its `tps_notone_or_variant` (all `ㄛ`).
+///
+/// Before consuming chunk `i > 0`, calls `on_boundary(i - 1, next_syll_idx)`
+/// and aborts with `None` if it returns `false`. Returns
+/// `Some(total_syllables)` when every chunk matched and all syllables of
+/// `tl_reading` were consumed.
+pub fn matches_tps_abbrev_chunks<'a>(
+    tl_reading: &str,
+    chunks: impl IntoIterator<Item = (&'a str, bool)>,
+    mut on_boundary: impl FnMut(usize, usize) -> bool,
+) -> Option<usize> {
+    let mut syllables = tl_syllable_tokens(tl_reading);
+    let mut syll_idx = 0usize;
+    let mut primary_ok = true;
+    let mut variant_ok = true;
+    let mut has_er = false;
+
+    for (chunk_idx, (expected, single_unit)) in chunks.into_iter().enumerate() {
+        if chunk_idx > 0 && !on_boundary(chunk_idx - 1, syll_idx) {
+            return None;
+        }
+        let expected_len = expected.chars().count();
+        if (single_unit && expected_len != 1) || (!single_unit && expected_len < 2) {
+            return None;
+        }
+        for expected_ch in expected.chars() {
+            let syllable = syllables.next()?;
+            let glyph = tps_syllable_leading_glyph(syllable)?;
+            if glyph == 'ㄜ' {
+                has_er = true;
+            }
+            primary_ok &= crate::tps_ambiguity::tps_glyph_ambiguity_eq(glyph, expected_ch);
+            let var_glyph = if glyph == 'ㄜ' { 'ㄛ' } else { glyph };
+            variant_ok &= crate::tps_ambiguity::tps_glyph_ambiguity_eq(var_glyph, expected_ch);
+            if !primary_ok && !variant_ok {
+                return None;
+            }
+            syll_idx += 1;
+        }
+    }
+
+    (syllables.next().is_none() && (primary_ok || (has_er && variant_ok))).then_some(syll_idx)
+}
+
+fn starts_with_zhuyin_vowel(s: &str) -> bool {
+    ZHUYIN_VOWELS.iter().any(|(tl, _)| s.starts_with(tl))
+}
+
+fn tps_syllable_leading_glyph_slow(syllable: &str) -> Option<char> {
+    let numeric = crate::api::to_tone_number(syllable);
+    let tps = to_zhuyin(&numeric, false, true);
+    tps.chars()
+        .find(|&c| c != '-' && !c.is_whitespace() && !is_tps_tone_mark(c))
+}
+
+fn tps_syllable_leading_glyph(syllable: &str) -> Option<char> {
+    let mut ascii = [0u8; 32];
+    let mut len = 0usize;
+    let mut saw_digit = false;
+    let mut saw_mark = false;
+    let mut tone_digit: Option<u8> = None;
+    for raw_ch in syllable.chars() {
+        for lower_ch in raw_ch.to_lowercase() {
+            if lower_ch.is_ascii() {
+                if lower_ch.is_ascii_alphabetic() {
+                    if saw_digit || len == ascii.len() {
+                        return tps_syllable_leading_glyph_slow(syllable);
+                    }
+                    ascii[len] = lower_ch as u8;
+                    len += 1;
+                } else if lower_ch.is_ascii_digit() {
+                    if len == 0 || saw_mark || saw_digit {
+                        return tps_syllable_leading_glyph_slow(syllable);
+                    }
+                    saw_digit = true;
+                    tone_digit = Some(lower_ch as u8);
+                } else {
+                    return tps_syllable_leading_glyph_slow(syllable);
+                }
+            } else {
+                let mut fallback = false;
+                unicode_normalization::char::decompose_canonical(lower_ch, |ch| {
+                    if fallback {
+                        return;
+                    }
+                    if crate::is_combining_tone_mark(ch) {
+                        if len == 0 || saw_mark || saw_digit {
+                            fallback = true;
+                        } else {
+                            saw_mark = true;
+                            tone_digit = Some(if ch == '\u{030d}' { b'8' } else { b'2' });
+                        }
+                        return;
+                    }
+                    if ch.is_ascii_alphabetic() && !saw_digit && len < ascii.len() {
+                        ascii[len] = ch as u8;
+                        len += 1;
+                    } else {
+                        fallback = true;
+                    }
+                });
+                if fallback {
+                    return tps_syllable_leading_glyph_slow(syllable);
+                }
+            }
+        }
+    }
+    if len == 0 {
+        return tps_syllable_leading_glyph_slow(syllable);
+    }
+    let letters = std::str::from_utf8(&ascii[..len]).ok()?;
+    for &(tl, tps) in ZHUYIN_INITIALS {
+        if let Some(rest) = letters.strip_prefix(tl) {
+            if tl.ends_with('i') && rest.starts_with('r') {
+                continue;
+            }
+            let first = tps.chars().next()?;
+            if first == '\u{3107}' && !starts_with_zhuyin_vowel(rest) {
+                return Some('\u{31ac}');
+            }
+            if first == '\u{312b}' && !starts_with_zhuyin_vowel(rest) {
+                return Some('\u{31ad}');
+            }
+            return Some(first);
+        }
+    }
+    for &(tl, tps) in ZHUYIN_VOWELS {
+        if let Some(mut rem) = letters.strip_prefix(tl) {
+            let first = tps.chars().next()?;
+            if first == '\u{311b}' {
+                if matches!(letters, "op" | "ot" | "ok") {
+                    let o_dot = match letters {
+                        "op" | "ok" => matches!(tone_digit, None | Some(b'4' | b'8')),
+                        "ot" => matches!(tone_digit, Some(b'4' | b'8')),
+                        _ => false,
+                    };
+                    return Some(if o_dot { '\u{31a6}' } else { '\u{311b}' });
+                }
+                while let Some((_, next_rem)) = ZHUYIN_VOWELS
+                    .iter()
+                    .find_map(|&(v, _)| rem.strip_prefix(v).map(|r| (v, r)))
+                {
+                    rem = next_rem;
+                }
+                if rem.starts_with(['p', 't', 'k']) {
+                    return tps_syllable_leading_glyph_slow(syllable);
+                }
+            }
+            return Some(first);
+        }
+    }
+    tps_syllable_leading_glyph_slow(syllable)
+}
+
 /// v3.6.1 R3 — TPS abbrev mirror of build pipeline
 /// `dictionary/common/abbrev.py::extract_tps_abbrev`. First Bopomofo glyph
 /// (leading initial / vowel) per TL syllable; "" for fewer than 2 syllables.
 /// Used as the `tps:abbrev` custom-dictionary search key.
 pub fn tps_abbrev_from_tl(record_tl: &str) -> String {
-    let syllables: Vec<&str> = record_tl
-        .split(['-', ' ', '\t'])
-        .filter(|s| !s.is_empty())
-        .collect();
+    let syllables: Vec<&str> = tl_syllable_tokens(record_tl).collect();
     if syllables.len() < 2 {
         return String::new();
     }
     let mut out = String::new();
     for syllable in syllables {
-        let numeric = crate::api::to_tone_number(syllable);
-        let tps = to_zhuyin(&numeric, false, true);
-        match tps
-            .chars()
-            .find(|&c| c != '-' && !c.is_whitespace() && !is_tps_tone_mark(c))
-        {
+        match tps_syllable_leading_glyph(syllable) {
             Some(glyph) => out.push(glyph),
             None => return String::new(),
         }
@@ -727,8 +942,9 @@ pub fn to_zhuyin(text: &str, encode_safe: bool, or_maps_to_er: bool) -> String {
         vowel = "\u{31ad}".to_string();
     }
     let cv = format!("{consonant}{vowel}");
-    if cv.ends_with('\u{31ad}') && cv.chars().rev().nth(1) == Some('\u{3127}') {
-        vowel = vowel.replace('\u{31ad}', "\u{3125}");
+    if vowel.ends_with('\u{31ad}') && cv.chars().rev().nth(1).is_some_and(is_tps_oral_vowel) {
+        vowel.pop();
+        vowel.push('\u{3125}');
     }
     if consonant.ends_with('\u{3127}') && vowel == "\u{3123}\u{3123}" {
         consonant.pop();
@@ -762,10 +978,11 @@ pub fn to_zhuyin(text: &str, encode_safe: bool, or_maps_to_er: bool) -> String {
 }
 
 /// Convert a TPS string to a TL tone-numbered string. Mirrors `fromZhuyin` in
-/// `zhuyin.js`, except that a `˙` with no syllable before it is dropped here
-/// (`REV_TONES` consumes it as a toneless tone 8); the converter restores it as
-/// a neutral-tone `--`. Word segmentation is **not** performed here — that is
-/// the segmenter's job, which belongs with the Lexicon slice.
+/// `zhuyin.js`: a syllable-initial `˙` (U+02D9, when no initial or vowel
+/// precedes it) emits the neutral-tone marker `--`, while a syllable-final `˙`
+/// is consumed by `REV_TONES` as tone 8. Word segmentation is **not**
+/// performed here — that is the segmenter's job, which belongs with the Lexicon
+/// slice.
 pub fn from_zhuyin(text: &str) -> String {
     let rev_punct = [
         ("\u{3002}", "."),
@@ -787,6 +1004,12 @@ pub fn from_zhuyin(text: &str) -> String {
 
     while !remaining.is_empty() {
         let mut matched = false;
+
+        if initial.is_empty() && vowel.is_empty() && remaining.starts_with(TPS_NEUTRAL_MARK) {
+            remaining = remaining[TPS_NEUTRAL_MARK.len()..].to_string();
+            parts.push(Part::Neutral);
+            continue;
+        }
 
         for (tps, tl) in REV_TONES.iter() {
             if remaining.starts_with(*tps) {
@@ -869,6 +1092,7 @@ pub fn from_zhuyin(text: &str) -> String {
         }
         match part {
             Part::Syllable(s) => out.push_str(s),
+            Part::Neutral => out.push_str("--"),
             Part::Other(c) => out.push(*c),
         }
     }
@@ -877,6 +1101,7 @@ pub fn from_zhuyin(text: &str) -> String {
 
 enum Part {
     Syllable(String),
+    Neutral,
     Other(char),
 }
 
@@ -1035,6 +1260,14 @@ mod tests {
         assert_eq!(from_zhuyin("ㄉㄧㄠˊ"), "tiau5");
     }
 
+    #[test]
+    fn from_zhuyin_leading_neutral_dot_maps_to_double_hyphen() {
+        assert_eq!(from_zhuyin("˙ㄐㄧㄚˋ"), "--tsia2");
+        assert_eq!(from_zhuyin("ㆭˊ ˙ㄘㄨ˪"), "ng5--tshu3");
+        // Trailing ˙ (U+02D9) after a syllable remains tone 8.
+        assert_eq!(from_zhuyin("ㄘㄚㆷ˙"), "tshah8");
+    }
+
     /// `ir` [ɨ] central vowel after a sibilant/affricate initial must NOT
     /// palatalize — the greedy `tsi`/`tshi`/`si`/`ji` initial used to eat the
     /// `i` and strand `r`, emptying `tps_num` for ~426 dict rows (自 tsir7,
@@ -1048,12 +1281,45 @@ mod tests {
         assert_eq!(to_zhuyin("jir5", false, true), "ㆡㆨˊ");
         // ir-family codas (irinn / irng) ride the same fix.
         assert_eq!(to_zhuyin("tsirinn5", false, true), "ㄗㆨㆪˊ");
-        assert_eq!(to_zhuyin("sirng1", false, true), "ㄙㆨㆭ ");
+        assert_eq!(to_zhuyin("sirng1", false, true), "ㄙㆨㄥ ");
         // Non-sibilant `ir` was always fine; genuine palatalization (non-`r`
         // medial) is unchanged — the guard fires only before `r`.
         assert_eq!(to_zhuyin("kir1", false, true), "ㄍㆨ ");
         assert_eq!(to_zhuyin("tsinn5", false, true), "ㄐㆪˊ");
         assert_eq!(to_zhuyin("tsia2", false, true), "ㄐㄧㄚˋ");
+    }
+
+    #[test]
+    fn to_zhuyin_oral_vowel_ng_coda_maps_to_eng() {
+        assert_eq!(to_zhuyin("ing1", false, true), "ㄧㄥ ");
+        assert_eq!(to_zhuyin("ung1", false, true), "ㄨㄥ ");
+        assert_eq!(to_zhuyin("tsung7", false, true), "ㄗㄨㄥ˫");
+        assert_eq!(to_zhuyin("irng1", false, true), "ㆨㄥ ");
+        assert_eq!(to_zhuyin("erng1", false, true), "ㄜㄥ ");
+        assert_eq!(to_zhuyin("terng2", false, true), "ㄉㄜㄥˋ");
+        assert_eq!(to_zhuyin("orng1", false, true), "ㄜㄥ ");
+        assert_eq!(to_zhuyin("orng1", false, false), "ㄛㄥ ");
+        assert_eq!(to_zhuyin("aing1", false, true), "ㄞㄥ ");
+        assert_eq!(to_zhuyin("eng1", false, true), "ㄝㄥ ");
+        assert_eq!(to_zhuyin("teng2", false, true), "ㄉㄝㄥˋ");
+        assert_eq!(to_zhuyin("aung1", false, true), "ㄠㄥ ");
+        // ang/ong and syllabic ng keep existing TPS finals.
+        assert_eq!(to_zhuyin("ang1", false, true), "ㄤ ");
+        assert_eq!(to_zhuyin("ong1", false, true), "ㆲ ");
+        assert_eq!(to_zhuyin("ng5", false, true), "ㆭˊ");
+        assert_eq!(to_zhuyin("kng1", false, true), "ㄍㆭ ");
+        // Reverse conversion accepts ㄥ and legacy oral-vowel + ㆭ back to TL ng.
+        assert_eq!(from_zhuyin("ㄨㄥ "), "ung1");
+        assert_eq!(from_zhuyin("ㄨㆭ "), "ung1");
+        assert_eq!(from_zhuyin("ㄧㆭ "), "ing1");
+        assert_eq!(from_zhuyin("ㆨㆭ "), "irng1");
+        assert_eq!(from_zhuyin("ㄜㆭ "), "erng1");
+        assert_eq!(from_zhuyin("ㄞㆭ "), "aing1");
+        assert_eq!(from_zhuyin("ㄠㆭ "), "aung1");
+        assert_eq!(from_zhuyin("ㄝㄥ "), "eng1");
+        assert_eq!(from_zhuyin("ㄝㆭ "), "eng1");
+        assert_eq!(from_zhuyin("ㄉㄝㄥˋ"), "teng2");
+        assert_eq!(from_zhuyin("ㄉㄝㆭˋ"), "teng2");
     }
 
     /// `canonicalize_tps_syllable` splits a trailing tone mark off a
@@ -1205,5 +1471,169 @@ mod tests {
                 "{tok:?} must NOT be accepted as a single TPS syllable"
             );
         }
+    }
+
+    #[test]
+    fn is_valid_tps_syllable_chunk_accepts_eng_aliases_and_rejects_clusters() {
+        for valid in [
+            "ㄍㄧ",
+            "ㄒㄧ",
+            "ㄧㆴ",
+            "ㄍㄧㄅ",
+            "ㄧㄋ",
+            "ㄧㄍ",
+            "ㄧㄅ",
+            "ㄧㄉ",
+            "ㄧㄇ",
+            "ㄍㄫ",
+            "ㆬㄚ",
+            "ㄇㆭ",
+            "ㄅㆤㄥ",
+            "ㄅㆤㆭ",
+            "ㄅㆤㄫ",
+            "ㆤㄥ",
+            "ㆳ",
+        ] {
+            assert!(is_valid_tps_syllable_chunk(valid), "{valid:?}");
+        }
+        for invalid in ["ㄎㄌ", "ㄏㄍ", "ㄉㄣ", "ㆠㄐㄅ", "ㄍㄎㄌ"] {
+            assert!(!is_valid_tps_syllable_chunk(invalid), "{invalid:?}");
+        }
+    }
+
+    #[test]
+    fn tps_syllable_leading_glyph_matches_slow_path_exhaustively() {
+        for &initial in TL_INITIALS.iter() {
+            for &final_str in TL_FINALS.iter() {
+                let plain = format!("{initial}{final_str}");
+                assert_eq!(
+                    tps_syllable_leading_glyph(&plain),
+                    tps_syllable_leading_glyph_slow(&plain),
+                    "{plain:?}"
+                );
+                let tone = if crate::syllable::is_stop_tone(final_str) {
+                    "8"
+                } else {
+                    "5"
+                };
+                let toned = format!("{initial}{final_str}{tone}");
+                assert_eq!(
+                    tps_syllable_leading_glyph(&toned),
+                    tps_syllable_leading_glyph_slow(&toned),
+                    "{toned:?}"
+                );
+            }
+        }
+        for sample in [
+            "kì",
+            "io̍k",
+            "m̄",
+            "m̀h",
+            "mn̂g",
+            "n̂g",
+            "ngóo",
+            "erē",
+            "o̍rh",
+            "o̍h",
+            "o̍k",
+            "o̍p",
+            "o̍t",
+            "ok",
+            "ok4",
+            "ok8",
+            "ok2",
+            "op",
+            "ot",
+            "ot4",
+            "ot8",
+            "ot2",
+            "ók",
+            "oap",
+            "\u{0301}a",
+            "ó\u{0300}",
+            "ó2",
+            "tsîr",
+            "tsia̍h",
+            "sînn",
+            "īnn",
+            "Tân",
+            "101",
+            "so͘",
+            "",
+            " ",
+        ] {
+            assert_eq!(
+                tps_syllable_leading_glyph(sample),
+                tps_syllable_leading_glyph_slow(sample),
+                "{sample:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn matches_tps_abbrev_chunks_checks_units_clusters_boundaries_and_aliases() {
+        let matches = |tl: &str, chunks: &[(&str, bool)]| {
+            matches_tps_abbrev_chunks(tl, chunks.iter().copied(), |_, _| true)
+        };
+
+        // Exact units and syllable-count mismatch.
+        assert_eq!(
+            matches("kàu-io̍k-pōo", &[("ㄍ", true), ("ㄧ", true), ("ㄅ", true)]),
+            Some(3)
+        );
+        assert_eq!(matches("kàu-io̍k-pōo", &[("ㄍ", true), ("ㄧ", true)]), None);
+
+        // Cluster + on_boundary callback sees cumulative syllable index.
+        let mut seen_boundaries = Vec::new();
+        assert_eq!(
+            matches_tps_abbrev_chunks(
+                "kì--khí-lâi",
+                [("ㄍ", true), ("ㄎㄌ", false)],
+                |chunk_idx, next_syll_idx| {
+                    seen_boundaries.push((chunk_idx, next_syll_idx));
+                    next_syll_idx == 1
+                },
+            ),
+            Some(3)
+        );
+        assert_eq!(seen_boundaries, vec![(0, 1)]);
+        assert_eq!(
+            matches_tps_abbrev_chunks("kì--khí-lâi", [("ㄍ", true), ("ㄎㄌ", false)], |_, _| false,),
+            None
+        );
+
+        // §35 dual-form ambiguity.
+        assert_eq!(matches("m̄-sī", &[("ㄇ", true), ("ㄒ", true)]), Some(2));
+        assert_eq!(matches("n̂g-sng", &[("ㄫ", true), ("ㄙ", true)]), Some(2));
+        assert_eq!(matches("tiān-náu", &[("ㄉ", true), ("ㄣ", true)]), Some(2));
+
+        // Dialect variant `ㄜ` ↔ `ㄛ`: all-primary or all-variant, never mixed.
+        assert_eq!(
+            matches("erē-īng-tit", &[("ㄜ", true), ("ㄧ", true), ("ㄉ", true)]),
+            Some(3)
+        );
+        assert_eq!(
+            matches("erē-īng-tit", &[("ㄛ", true), ("ㄧ", true), ("ㄉ", true)]),
+            Some(3)
+        );
+        assert_eq!(matches("li̍p-o̍h", &[("ㄌ", true), ("ㄛ", true)]), Some(2));
+        assert_eq!(matches("li̍p-o̍h", &[("ㄌ", true), ("ㄜ", true)]), None);
+        assert_eq!(matches("li̍p-o̍rh", &[("ㄌ", true), ("ㄜ", true)]), Some(2));
+        assert_eq!(matches("li̍p-o̍rh", &[("ㄌ", true), ("ㄛ", true)]), Some(2));
+        assert_eq!(matches("erē-o̍rh", &[("ㄜ", true), ("ㄛ", true)]), None);
+
+        // `ㆳ` → `ㆪ` alias.
+        assert_eq!(
+            matches("io̍k-iù-īnn", &[("ㄧ", true), ("ㄧ", true), ("ㆳ", true)]),
+            Some(3)
+        );
+
+        // No `reads_as_tps_eng` across syllable boundaries.
+        assert_eq!(matches("ee-ngóo", &[("ㆤ", true), ("ㄫ", true)]), None);
+        assert_eq!(matches("ê-ngóo", &[("ㆤ", true), ("ㄫ", true)]), Some(2));
+
+        // Invalid chunk widths rejected.
+        assert_eq!(matches("kàu-io̍k-pōo", &[("ㄍㄧ", true)]), None);
+        assert_eq!(matches("kàu-io̍k-pōo", &[("ㄍ", false)]), None);
     }
 }

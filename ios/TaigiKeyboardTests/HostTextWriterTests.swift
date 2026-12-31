@@ -183,6 +183,56 @@ final class HostTextWriterTests: XCTestCase {
         }
     }
 
+    func testHostTextWriter_echoOfOwnCommit_matchesWhenHostReportsAnotherStretchOfTheSameText() {
+        // Near a line or sentence end the proxy's text before the caret starts
+        // at another place after the commit — seen on the iOS 27 simulator; the
+        // NBSP case combines that with a WebKit host's trailing space.
+        // (case, text before the composition, commit, text before the caret after it)
+        let cases: [(String, String, String, String)] = [
+            ("first word on a new line", "焦\n", "焦", "焦"),
+            ("a line dropped", "順紲食飯。\n真好。\n", "焦", "真好。\n焦"),
+            ("a sentence dropped", "順紲食飯。真好。", "焦", "真好。焦"),
+            ("earlier lines added", "焦", "焦", "真好\n真好\n焦焦"),
+            ("trailing space reported as NBSP", "焦\n", "guá ", "guá\u{00A0}"),
+        ]
+        for (name, base, commit, reported) in cases {
+            clock = 0
+            proxy.textBeforeCaret = base
+            proxy.textAfterCaret = nil
+            writer.update("ta")
+            writer.beginEvent()
+            writer.commit(commit)
+            writer.endEvent()
+            clock = 0.04
+            proxy.textBeforeCaret = reported
+
+            XCTAssertTrue(writer.isEchoOfOwnCommit(), name)
+        }
+    }
+
+    func testHostTextWriter_echoOfOwnCommit_rejectsAStretchWithoutTheWholeCommit() {
+        // (case, text before the caret after `台語` was committed on a new line)
+        let cases: [(String, String?)] = [
+            ("only the end of the commit", "語"),
+            ("caret back on the line before", "焦"),
+            ("commit under another line", "真\n台語"),
+            ("nothing", nil),
+        ]
+        for (name, reported) in cases {
+            clock = 0
+            proxy.textBeforeCaret = "焦\n"
+            proxy.textAfterCaret = nil
+            writer.update("taigi")
+            writer.beginEvent()
+            writer.commit("台語")
+            writer.endEvent()
+            clock = 0.04
+            proxy.textBeforeCaret = reported
+
+            XCTAssertFalse(writer.isEchoOfOwnCommit(), name)
+        }
+    }
+
     func testHostTextWriter_echoOfOwnCommit_onlyFirstCallbackIsChecked() {
         // Flutter never echoes: the next callback is a real edit, and a later
         // one that happens to look like the echo must not be swallowed.
@@ -341,6 +391,247 @@ final class HostTextWriterTests: XCTestCase {
             .setMarked("", NSRange(location: 0, length: 0)),
             .unmark,
             .insert("--ah"),
+        ])
+    }
+
+    // MARK: - HostCursorContext and armed caret anchor (auto-space revamp D6, D10)
+
+    func testMakeCursorContext_preservesSupplementaryHanjiAndCombiningMarks() {
+        // Supplementary-plane Hanji U+2334D ("𣍐") and decomposed POJ ("o\u{0358}") stay intact.
+        let hanji = HostTextWriter.makeCursorContext(
+            hasSelection: false,
+            before: "我𣍐",
+            after: "。rest",
+            caretMatchesArm: true,
+        )
+        XCTAssertEqual(
+            hanji,
+            .available(caretMatchesArm: true, charBefore: "𣍐", charAfter: "。", canDeleteSurrounding: true),
+        )
+
+        let combining = HostTextWriter.makeCursorContext(
+            hasSelection: false,
+            before: "to\u{0358}",
+            after: "\u{00A0}x",
+            caretMatchesArm: false,
+        )
+        XCTAssertEqual(
+            combining,
+            .available(caretMatchesArm: false, charBefore: "o\u{0358}", charAfter: "\u{00A0}", canDeleteSurrounding: true),
+        )
+
+        let selected = HostTextWriter.makeCursorContext(
+            hasSelection: true,
+            before: "guá ",
+            after: "",
+            caretMatchesArm: true,
+        )
+        XCTAssertEqual(selected, .selection)
+    }
+
+    func testCursorContext_whileMarkedTextActive_usesPreMarkedBeforeText() {
+        proxy.textBeforeCaret = "我 "
+        proxy.textAfterCaret = ", rest"
+        writer.update("gua")
+        // UIKit includes marked text in `documentContextBeforeInput` while composing.
+        proxy.textBeforeCaret = "我 gua"
+
+        XCTAssertEqual(
+            writer.cursorContext(caretMatchesArm: true),
+            .available(caretMatchesArm: true, charBefore: " ", charAfter: ",", canDeleteSurrounding: true),
+        )
+    }
+
+    func testMatchesArmedCaretAnchor_detectsTouchCaretMoveAndSelection() {
+        proxy.textBeforeCaret = "guá "
+        proxy.textAfterCaret = ""
+        writer.snapshotArmedCaretAnchor(preWriteBefore: "guá", writtenText: " ", after: "")
+        XCTAssertTrue(writer.matchesArmedCaretAnchor())
+
+        // Touch-caret move to earlier in field.
+        proxy.textBeforeCaret = "gu"
+        proxy.textAfterCaret = "á "
+        XCTAssertFalse(writer.matchesArmedCaretAnchor())
+
+        // Back at armed offset, non-collapsed selection fails.
+        proxy.textBeforeCaret = "guá "
+        proxy.textAfterCaret = ""
+        proxy.selectedTextOverride = " "
+        XCTAssertFalse(writer.matchesArmedCaretAnchor())
+    }
+
+    func testReplaceMarkedText_withMidPreeditCaret_stripsMarkedSuffixFromAnchorAndEcho() {
+        proxy.textBeforeCaret = "我 "
+        proxy.textAfterCaret = " next"
+        writer.update("gua", caret: 1)
+        // UIKit reports text around the mid-preedit caret, including the marked suffix after it.
+        proxy.textBeforeCaret = "我 g"
+        proxy.textAfterCaret = "ua next"
+
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        // After commit, the marked suffix is gone.
+        proxy.textBeforeCaret = "我 guá "
+        proxy.textAfterCaret = " next"
+        clock = 0.05
+
+        XCTAssertTrue(writer.matchesArmedCaretAnchor())
+        XCTAssertTrue(writer.isEchoOfOwnCommit())
+
+        // End of document: `effectiveAfterText()` strips the marked suffix to `""`, while a host may report `nil`.
+        proxy.textBeforeCaret = "我 "
+        proxy.textAfterCaret = nil
+        writer.update("gua", caret: 1)
+        proxy.textBeforeCaret = "我 g"
+        proxy.textAfterCaret = "ua"
+
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        proxy.textBeforeCaret = "我 guá "
+        proxy.textAfterCaret = nil
+        clock = 0.05
+
+        XCTAssertTrue(writer.matchesArmedCaretAnchor())
+        XCTAssertTrue(writer.isEchoOfOwnCommit())
+    }
+
+    func testHostTextWriter_cancelDeferredWrite_clearsOldFieldBaselineWhileKeepingMarkedFlag() {
+        proxy.textBeforeCaret = "我"
+        proxy.textAfterCaret = nil
+        writer.update("g")
+        XCTAssertTrue(writer.hasMarkedText)
+        XCTAssertTrue(writer.hasActiveMarkedRegion)
+
+        writer.cancelDeferredWrite()
+        XCTAssertTrue(writer.hasMarkedText, "Flutter #352 keeps hasMarkedText across field switches")
+        XCTAssertFalse(writer.hasActiveMarkedRegion)
+
+        proxy.textBeforeCaret = ""
+        let cursor = writer.cursorContext(caretMatchesArm: false)
+        XCTAssertEqual(cursor, .available(caretMatchesArm: false, charBefore: "", charAfter: "", canDeleteSurrounding: true))
+
+        writer.update("gua")
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        proxy.textBeforeCaret = "guá "
+        XCTAssertTrue(writer.matchesArmedCaretAnchor(), "anchor must reflect Field B, not Field A's '我'")
+    }
+
+    func testSlateZeroWidthSentinel_matchesEchoAndAnchor_andRejectsKeptNonSlateBOM() {
+        // Empty Slate block: `\u{FEFF}` before marked text is removed on commit.
+        proxy.textBeforeCaret = "\u{FEFF}"
+        proxy.textAfterCaret = ""
+        writer.update("gua")
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        proxy.textBeforeCaret = "guá "
+        proxy.textAfterCaret = ""
+        clock = 0.05
+        XCTAssertTrue(writer.matchesArmedCaretAnchor())
+        XCTAssertTrue(writer.isEchoOfOwnCommit())
+
+        // Non-Slate BOM kept immediately before stripped suffix must not falsely match.
+        proxy.textBeforeCaret = "x\u{FEFF}"
+        proxy.textAfterCaret = ""
+        writer.update("gua")
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        // Caret now sits after `\u{FEFF}xguá ` — exact fails, stripped matches, BOM guard rejects.
+        proxy.textBeforeCaret = "\u{FEFF}xguá "
+        clock = 0.1
+        XCTAssertFalse(writer.matchesArmedCaretAnchor())
+        XCTAssertFalse(writer.isEchoOfOwnCommit())
+    }
+
+    func testOwnNBSP_promotesOnlyWhenArmed_andTwoTurnSwallowDeletesOwnNBSP() {
+        // Slate `\u{FEFF}` removal + trailing ASCII `" "` normalized to `\u{00A0}`.
+        proxy.textBeforeCaret = "\u{FEFF}"
+        proxy.textAfterCaret = ""
+        writer.update("gua")
+        writer.beginEvent()
+        writer.commit("guá ")
+        writer.armCaretAnchorOnEndEvent()
+        writer.endEvent()
+
+        proxy.textBeforeCaret = "guá\u{00A0}"
+        proxy.textAfterCaret = ""
+        clock = 0.05
+        XCTAssertTrue(writer.matchesArmedCaretAnchor())
+        XCTAssertTrue(writer.isEchoOfOwnCommit())
+
+        // Armed cursor context promotes own NBSP to ASCII `" "`.
+        XCTAssertEqual(
+            writer.cursorContext(caretMatchesArm: true),
+            .available(caretMatchesArm: true, charBefore: " ", charAfter: "", canDeleteSurrounding: true),
+        )
+        // Unarmed cursor context keeps `\u{00A0}` verbatim.
+        XCTAssertEqual(
+            writer.cursorContext(caretMatchesArm: false),
+            .available(caretMatchesArm: false, charBefore: "\u{00A0}", charAfter: "", canDeleteSurrounding: true),
+        )
+        // Pure helper never promotes `\u{00A0}`.
+        XCTAssertEqual(
+            HostTextWriter.makeCursorContext(hasSelection: false, before: "guá\u{00A0}", after: "", caretMatchesArm: true),
+            .available(caretMatchesArm: true, charBefore: "\u{00A0}", charAfter: "", canDeleteSurrounding: true),
+        )
+
+        // Two-turn swallow deletes own trailing `\u{00A0}`.
+        var queued: [() -> Void] = []
+        writer = HostTextWriter(
+            proxy: { self.proxy },
+            now: { [unowned self] in clock },
+            performAsSelfCommit: { $0() },
+            schedule: { queued.append($0) },
+        )
+        proxy.textBeforeCaret = "guá"
+        proxy.textAfterCaret = ""
+        writer.snapshotArmedCaretAnchor(preWriteBefore: "guá", writtenText: " ", after: "")
+        proxy.textBeforeCaret = "guá\u{00A0}"
+        writer.update("--ah")
+        proxy.calls.removeAll()
+        writer.beginEvent()
+        writer.commit("--ah ")
+        writer.requestSwallowPrecedingSpace()
+        // Models `applyEngineArm(.autoSpaceArmNone)` clearing the anchor before `endEvent()`.
+        writer.clearArmedCaretAnchor()
+        writer.endEvent()
+        XCTAssertEqual(queued.count, 1)
+        queued.removeFirst()()
+        XCTAssertEqual(proxy.calls, [
+            .setMarked("", NSRange(location: 0, length: 0)),
+            .unmark,
+            .deleteBackward,
+            .insert("--ah "),
+        ])
+
+        // Foreign NBSP without armed trailing space is never deleted.
+        writer.clearArmedCaretAnchor()
+        proxy.textBeforeCaret = "guá\u{00A0}"
+        writer.update("--ah")
+        proxy.calls.removeAll()
+        writer.beginEvent()
+        writer.commit("--ah")
+        writer.requestSwallowPrecedingSpace()
+        writer.endEvent()
+        XCTAssertTrue(queued.isEmpty)
+        XCTAssertEqual(proxy.calls, [
+            .setMarked("--ah", NSRange(location: 4, length: 0)),
+            .unmark,
         ])
     }
 }

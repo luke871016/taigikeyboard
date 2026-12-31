@@ -52,7 +52,7 @@ enum GoodTaigiSlotBank: String, CaseIterable, Codable {
     static let shortcutPrefix = "#"
 
     /// What the editor's tray offers.
-    static let punctuation = "-!?,.、：；…—「」『』（）《》〈〉～".map(String.init)
+    static let punctuation = "-!?,.、：；…—「」『』（）《》〈〉～⋯/@&<>".map(String.init) + ["（）", "「」", "〈〉", "《》"]
     static let toneCodes = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "--", "␣"]
     static let commands = ["斷候選", "↻"]
 
@@ -181,15 +181,10 @@ struct GoodTaigiCustomLayout: StoredLayout, Hashable {
         return copy
     }
 
-    /// The layout in `layouts` selected for `inputMode` (TPS has its own selection), while that is a
-    /// mode it shows in; elsewhere the built-in grid shows and the selection waits.
-    static func active(
-        in layouts: [GoodTaigiCustomLayout],
-        romanizationId: UUID?,
-        tpsId: UUID?,
-        inputMode: InputMode,
-    ) -> GoodTaigiCustomLayout? {
-        guard let selectedId = inputMode == .tps ? tpsId : romanizationId else { return nil }
+    /// The layout in `layouts` with `selectedId`, while `inputMode` is a mode it shows in; elsewhere the
+    /// built-in grid shows.
+    static func active(in layouts: [GoodTaigiCustomLayout], selectedId: UUID?, inputMode: InputMode) -> GoodTaigiCustomLayout? {
+        guard let selectedId else { return nil }
         return layouts.first { $0.id == selectedId && $0.use.shows(in: inputMode) }
     }
 
@@ -213,6 +208,11 @@ extension LayoutUse {
         }
     }
 
+    /// The Taigi modes a layout with this use shows in.
+    var modes: [InputMode] {
+        [.tl, .poj, .tps].filter(shows(in:))
+    }
+
     /// The script a GoodTaigi card with this use pictures: its own, or the current one's.
     func cardMode(current: InputMode) -> InputMode {
         switch self {
@@ -221,5 +221,12 @@ extension LayoutUse {
         case .poj: .poj
         case .tps: .tps
         }
+    }
+
+    /// The use a GoodTaigi layout takes from this one: itself, or for universal the script of `current`,
+    /// the romanization mode used last.
+    func goodTaigiUse(current: InputMode) -> LayoutUse {
+        guard self == .universal else { return self }
+        return cardMode(current: current) == .poj ? .poj : .tl
     }
 }

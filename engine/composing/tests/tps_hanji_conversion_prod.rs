@@ -10,10 +10,9 @@ use protos::engine::{AppConfig, TpsKey};
 
 use crate::common::{config_converting, converted_words, production_lexicon_ready, req};
 
-// trace (candidate_dump slot 0, the same neutral walk): `ㄍㄧㄣ ㄚˋ` → roman
-// `kin-á`, one edge (0, 15): the dictionary word 巾仔 (walker_cost 12,348 →
-// 10.75 with the length terms) beats the 今 / 根 (10,402 → 8.35) + 仔
-// (7,643) split since E1 P3. Closing ㆢㄧㆵ˙ (11 bytes) →
+// trace (walker, `word_bigrams.tsv.gz`): `ㄍㄧㄣ ㄚˋ` → 今 + 仔, two edges: 仔 follows
+// 今 157 times of 266 (p 0.59), so the pair is cheaper than the rare
+// dictionary word 巾仔 (count 13). Closing ㆢㄧㆵ˙ (11 bytes) →
 // `kin-á-ji̍t`, one edge (0, 26): the two words become 今仔日. The rest of
 // the sentence, typed key by key, ends on 今仔日天氣真好; before ㄏㄛ's tone
 // mark the reading is open and shows as glyphs.
@@ -34,7 +33,7 @@ fn a_production_sentence_converts_and_resegments_as_readings_close() {
     );
     assert_eq!(
         converted_words(&engine),
-        vec![((0, 15), "巾仔".to_string())]
+        vec![((0, 10), "今".to_string()), ((10, 15), "仔".to_string())]
     );
 
     let preedit = type_keys(&mut engine, "ㆢㄧㆵ˙", &config);
@@ -154,10 +153,9 @@ fn a_toneless_first_syllable_a_longer_one_straddles_is_listed() {
     assert_eq!(type_keys(&mut engine, " ", &config).display_text, "你熇");
 }
 
-// The conversion walks the same lattice as slot 0, so it takes the walker
-// bigram too (`bigram-lm-roadmap.md` D6). trace: `ㄨㆤˊ` = uê5; the unigram
-// walk split it 有 4.496 + 的 4.173 = 8.669 < 鞋 8.726; 的 after 有 costs
-// 4.687 → 9.183, and the one word wins.
+// The conversion walks the same lattice as slot 0, so one syllable with its
+// tone is never cut in two there either (`walk_buffer`). trace: `ㄨㆤˊ` = uê5;
+// 有 + 的 costs 8.71 and 鞋 8.81 by the counts alone.
 #[test]
 fn a_split_of_two_frequent_syllables_converts_as_the_one_word() {
     if !production_lexicon_ready() {
@@ -249,11 +247,10 @@ fn partial_tone_phrases_with_only_final_tone_mark_convert_to_dictionary_words() 
     }
 }
 
-// §17 case 4: the word list orders the tone an interior space writes first
-// among the words of one length, with text typed past them too, and keeps
-// longer words ahead of shorter ones.
+// §17 case 4: the word list offers only the tone an interior space writes, with
+// text typed past it too, and keeps longer words ahead of shorter ones.
 #[test]
-fn a_front_word_list_puts_the_tone_the_space_writes_first() {
+fn a_front_word_list_keeps_only_the_tone_the_space_writes() {
     if !production_lexicon_ready() {
         eprintln!("production artifacts absent — run `make dict`; skipping.");
         return;
@@ -275,7 +272,7 @@ fn a_front_word_list_puts_the_tone_the_space_writes_first() {
     let at = |tl: &str| rows.iter().position(|(_, _, row_tl)| row_tl == tl);
     let (kongko, kongko2, kong) = (at("kong-kò"), at("kóng-kò"), at("kong"));
     assert!(
-        kongko.is_some() && kongko < kongko2 && kongko2 < kong,
+        kongko.is_some() && kongko2.is_none() && kongko < kong,
         "{rows:?}"
     );
     // One Hanji with both readings: the row kept is the reading typed.

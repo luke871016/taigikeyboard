@@ -6,6 +6,7 @@ import SwiftUI
 struct GoodTaigiSwitches: DynamicProperty {
     @AppStorage("gridDigits", store: SharedSettings.sharedUserDefaults) var digits = false
     @AppStorage("gridWheel", store: SharedSettings.sharedUserDefaults) var wheel = true
+    @AppStorage("gridTrail", store: SharedSettings.sharedUserDefaults) var trail = false
     @AppStorage("gridToneRing", store: SharedSettings.sharedUserDefaults) var toneRing = false
     @AppStorage("gridHints", store: SharedSettings.sharedUserDefaults) var hints = true
     @AppStorage("gridLetters", store: SharedSettings.sharedUserDefaults) var letters = false
@@ -23,19 +24,20 @@ struct GoodTaigiSwitches: DynamicProperty {
         let isOn: Binding<Bool>
     }
 
-    /// The rows of the Settings tab's section and the keyboard's settings panel, in order: hints, extra
+    /// The rows of the Settings tab's section and the keyboard's settings panel, in order: what shows, extra
     /// flicks on the page keys, how finals are flicked, which finals come out, then tones.
     @MainActor
     func rows(_ lang: DisplayLanguageStore) -> [Row] {
         [
             Row(id: "gridHints", label: lang.string(.layoutGridHints), isOn: $hints),
             Row(id: "gridWheel", label: lang.string(.layoutGridWheel), isOn: $wheel),
+            Row(id: "gridTrail", label: lang.string(.layoutGridTrail), isOn: $trail),
             Row(id: "gridLetters", label: lang.string(.layoutGridLetters), isOn: $letters),
             Row(id: "gridDigits", label: lang.string(.layoutGridDigits), isOn: $digits),
             Row(id: "gridTriples", label: "iau · uai / oai  \(lang.string(.layoutGridTriples))", isOn: $triples),
             Row(id: "gridTriangle", label: lang.string(.layoutGridTriangle), isOn: $triangle),
             Row(id: "gridNg", label: lang.string(.layoutGridNg), isOn: $directNg),
-            Row(id: "gridConvert", label: "en → ian", isOn: $convert),
+            Row(id: "gridConvert", label: "en → ian  ·  TL e↗↓ enn", isOn: $convert),
             Row(id: "gridDialect", label: lang.string(.layoutGridDialect), isOn: $dialect),
             Row(id: "gridToneRing", label: lang.string(.layoutGridToneRing), isOn: $toneRing),
             // Shown in every mode, like the POJ section's rows.
@@ -46,20 +48,21 @@ struct GoodTaigiSwitches: DynamicProperty {
     /// Key -1 asks for every key's labels. A bank `layout` leaves out is the engine's.
     func request(
         key: Int = -1,
-        page: Taigi_Engine_GoodTaigiPage = .taigi,
         raw: String = "",
         mode: InputMode,
         isFullWidth: Bool,
         left: Bool = false,
+        letterCase: Taigi_Engine_LetterCase = .lowercased,
         layout: GoodTaigiCustomLayout?,
     ) -> Taigi_Engine_GoodTaigiStroke {
         var s = Taigi_Engine_GoodTaigiStroke()
         s.key = Int32(key)
-        s.page = page
         s.raw = raw
         s.mode = mode.rawValue
         s.hanji = isFullWidth
         s.left = left
+        s.letterCase = letterCase
+        s.forceLowercaseNasalMarker = !SharedSettings.shared.isNasalMarkerUppercaseEnabled
         s.dialect = dialect
         s.keepEn = !convert
         s.letters = letters

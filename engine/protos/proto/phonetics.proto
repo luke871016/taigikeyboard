@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package taigi.engine;
 
+import "case.proto";
+
 option java_package = "com.siansiansu.taigikeyboard.engine.proto";
 option java_multiple_files = true;
 
@@ -82,7 +84,8 @@ message IsJoinerPunctuation { string text = 1; }
 // itself: the half-width (Latin) marks (`guá ` + `?` → `guá? `). A
 // full-width mark takes the space's place and leaves none (`taigi ` + `，` →
 // `taigi，`), and arms nothing; behavioral-invariants §23. Answers
-// `BoolResult`; false for empty or multi-character text.
+// `BoolResult`; `...` is one mark; false for empty text or text with anything
+// beside the mark.
 message IsSpacedPunctuation { string text = 1; }
 
 // `DoubleSpacePeriod` — what a second space press writes in place of the
@@ -151,7 +154,7 @@ message ToneVariationList { repeated string variations = 1; }
 
 
 // Stateless mobile UI protocol. Coordinates are hundredths of a key pitch,
-// relative to the first touch. Never send host text or screen coordinates.
+// relative to the first touch. Never send screen coordinates, or host text other than `committed`.
 message GoodTaigiStroke {
   string mode = 1;
   int32 key = 2; // row-major, 0..19. -1 returns the whole legend.
@@ -173,15 +176,15 @@ message GoodTaigiStroke {
   bool tone_ring = 18;
   repeated string tones = 19; // two banks of 18 (open, checked)
   repeated string ring = 20; // center then clockwise from east
-  GoodTaigiPage page = 21;
-}
-
-// The flick page a stroke lands on. Unlike the enums whose zero is unspecified, zero is the
-// Taigi page: it is the grid's own page, and a request without the field means it.
-enum GoodTaigiPage {
-  GOOD_TAIGI_PAGE_TAIGI = 0;
-  GOOD_TAIGI_PAGE_ENGLISH = 1;
-  GOOD_TAIGI_PAGE_NUMBER = 2;
+  // The English and number flick pages (docs/architecture/good-taigi-flick-pages.md), removed 2026-12.
+  reserved 21;
+  reserved "page";
+  // The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+  LetterCase letter_case = 22;
+  bool force_lowercase_nasal_marker = 23; // as `AppConfig`'s: ⁿ stays ⁿ in capitals
+  // The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+  // the tone or shortcut key, and only while nothing is composed.
+  string committed = 24;
 }
 
 message GoodTaigiResult {

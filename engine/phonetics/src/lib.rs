@@ -56,22 +56,29 @@ pub use normalization::{
 };
 pub use poj::to_poj;
 pub use syllable::{
-    canonicalize_poj_syllable, canonicalize_syllable, is_stop_coda, is_valid_syllable,
-    nasal_oo_alias_spelling, normalize_to_poj, normalize_to_tl, poj_num_syllable_ends_from_tl,
-    reading_opens_khinsiann, strip_tone_mark, tl_num_syllable_ends_from_tl,
-    tl_syllable_khinsiann_flags, typed_syllable_walk, TypedSyllableWalk, NASAL_OO_ALIAS_SPELLING,
-    NORMALIZE_TO_POJ_GLYPH_RULES, NORMALIZE_TO_POJ_RULES, NORMALIZE_TO_TL_RULES, TL_ENCODING_RULES,
+    canonicalize_poj_syllable, canonicalize_syllable, canonicalize_tl_syllable, is_stop_coda,
+    is_valid_syllable, nasal_oo_alias_spelling, normalize_to_poj, normalize_to_tl,
+    poj_num_syllable_ends_from_tl, reading_opens_khinsiann, strip_tone_mark,
+    tl_num_syllable_ends_from_tl, tl_syllable_khinsiann_flags, typed_syllable_walk,
+    TypedSyllableWalk, NASAL_OO_ALIAS_SPELLING, NORMALIZE_TO_POJ_GLYPH_RULES,
+    NORMALIZE_TO_POJ_RULES, NORMALIZE_TO_TL_RULES, TL_ENCODING_RULES,
 };
 pub use tl::to_tl;
 pub use tps::{
     canonicalize_tps_syllable, fold_tps_glyph_alias, from_zhuyin as tps_to_tl, is_tps_char,
-    is_tps_tone_mark, is_valid_tps_syllable, normalize_tps_lookup_scalar,
-    to_zhuyin as tl_numeric_token_to_tps, tps_abbrev_from_tl, tps_notone_boundary_tones,
-    tps_notone_from_tl, tps_notone_or_variant, tps_notone_syllable_ends_from_tl, tps_num_from_tl,
-    tps_num_syllable_ends_from_tl, tps_tone_mark_number,
+    is_tps_tone_mark, is_valid_tps_syllable, is_valid_tps_syllable_chunk,
+    matches_tps_abbrev_chunks, normalize_tps_lookup_scalar, to_zhuyin as tl_numeric_token_to_tps,
+    tps_abbrev_from_tl, tps_notone_boundary_tones, tps_notone_from_tl, tps_notone_or_variant,
+    tps_notone_syllable_ends_from_tl, tps_num_from_tl, tps_num_syllable_ends_from_tl,
+    tps_syllable_count, tps_tone_mark_number,
 };
 pub use tps_adjust::{
     adjust as tps_input_adjust, adjust_with_auto_correct as tps_input_adjust_with_auto_correct,
-    adjust_with_rules as tps_input_adjust_with_rules, TpsAutoCorrectConfig,
+    adjust_with_rules as tps_input_adjust_with_rules, manual_convert as tps_manual_convert,
+    manual_convert_with_inn_variant as tps_manual_convert_with_inn_variant, TpsAutoCorrectConfig,
 };
-pub use tps_ambiguity::{fold_tps_ambiguity, tps_ambiguity_family, TpsFamilyMember, TpsGlyphRole};
+pub use tps_ambiguity::{
+    contains_tps_eng_alias, fold_tps_ambiguity, glyphs_with_next, reads_as_tps_eng,
+    respell_tps_eng, tps_ambiguity_family, tps_glyph_ambiguity_eq, TpsFamilyMember, TpsGlyphRole,
+    TPS_ENG,
+};

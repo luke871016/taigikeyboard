@@ -533,7 +533,7 @@ test("General rows reach the session", async ({ page }) => {
   const editor = await open(page, {
     settings: { candidateDisplayMode: "romanOnly" },
   });
-  await page.getByLabel("Syllable Separator").selectOption("space");
+  await page.locator('select[name="syllableSeparator"]').selectOption("space");
   await editor.focus();
   await commitWord(editor);
   await expectText(editor, "tâi uân");
@@ -698,6 +698,7 @@ test("a section's reset takes back its own rows and keeps the language", async (
       inputMode: "poj",
       displayLanguage: "en",
       lastRomanizationMode: "poj",
+      nasalMarkerUppercaseEnabled: false,
       candidateAppearanceMode: "dark",
     },
   });
@@ -1201,4 +1202,185 @@ test("a candidate wider than the window stops at the row's padding", async ({
       }
     }
   }
+});
+test("TPS Manual Conversion toggle follows Input Mode, persists, and converts on Shift tap", async ({
+  page,
+}) => {
+  const editor = await open(page);
+  const manualToggle = page.locator('input[name="tpsManualConversionEnabled"]');
+  const innVariantRow = page.locator("label[data-tps-manual-rule]");
+  const innVariantSelect = page.locator(
+    'select[name="tpsManualConversionInnVariantEnabled"]',
+  );
+
+  await expect(manualToggle).toBeDisabled();
+  await expect(manualToggle).toBeChecked();
+  await expect(innVariantRow).toBeHidden();
+  await expect(innVariantSelect).toHaveValue("false");
+
+  await inputMode(page).selectOption("tps");
+  await expect(manualToggle).toBeEnabled();
+  await expect(manualToggle).toBeChecked();
+  await expect(innVariantRow).toBeVisible();
+  await expect(innVariantSelect).toHaveValue("false");
+
+  await editor.focus();
+  await editor.press("1");
+  await expect(preedit(page)).toContainText("ㄅ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㆠ");
+  await editor.press("ShiftRight");
+  await expect(preedit(page)).toContainText("ㆴ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㄅ");
+
+  // `ㄣ ↔ ㆬ` 2-cycle; `ㄧ ↔ ㆪ` when the nested `ㄧ` cycle select is `false`.
+  await editor.press("Backspace");
+  await editor.press("p");
+  await expect(preedit(page)).toContainText("ㄣ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㆬ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㄣ");
+
+  await editor.press("Backspace");
+  await editor.press("u");
+  await expect(preedit(page)).toContainText("ㄧ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㆪ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㄧ");
+
+  // Selecting `ㄧ→ㆪ→ㆳ→ㄧ` turns `ㄧ` into a 3-cycle and persists across reload.
+  await innVariantSelect.selectOption("true");
+  await page.reload();
+  await expect(inputMode(page)).toHaveValue("tps");
+  await expect(innVariantRow).toBeVisible();
+  await expect(innVariantSelect).toHaveValue("true");
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+
+  await editor.focus();
+  await editor.press("u");
+  await expect(preedit(page)).toContainText("ㄧ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㆪ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㆳ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toContainText("ㄧ");
+
+  // Unchecking the parent hides the nested row, persists across reload, and
+  // Shift tap switches to English instead.
+  await manualToggle.uncheck();
+  await expect(innVariantRow).toBeHidden();
+  await page.reload();
+  await expect(inputMode(page)).toHaveValue("tps");
+  await expect(manualToggle).not.toBeChecked();
+  await expect(innVariantRow).toBeHidden();
+  await expect(editor).toHaveAttribute("contenteditable", "true");
+
+  await editor.focus();
+  await editor.press("1");
+  await expect(preedit(page)).toContainText("ㄅ");
+  await editor.press("ShiftLeft");
+  await expect(preedit(page)).toBeHidden();
+  await expect(editor).toContainText("ㄅ");
+
+  // Switching away greys out parent & hides nested row while preserving state;
+  // re-enabling shows nested row; General reset restores defaults (ON / ㄧ↔ㆪ).
+  await inputMode(page).selectOption("tl");
+  await expect(manualToggle).toBeDisabled();
+  await expect(innVariantRow).toBeHidden();
+  await inputMode(page).selectOption("tps");
+  await expect(manualToggle).not.toBeChecked();
+  await expect(innVariantRow).toBeHidden();
+  await manualToggle.check();
+  await expect(innVariantRow).toBeVisible();
+  await expect(innVariantSelect).toHaveValue("true");
+  await page
+    .locator("#settings details")
+    .first()
+    .locator(".setting-reset")
+    .click();
+  await expect(manualToggle).toBeChecked();
+  await expect(innVariantSelect).toHaveValue("false");
+  await expect(innVariantRow).toBeHidden();
+});
+
+test("auto-space settings follow the 3-row cascade, dim under TPS, and reset", async ({
+  page,
+}) => {
+  await open(page, { settings: { displayLanguage: "en" } });
+
+  const autoSpace = page.locator('input[name="autoSpaceEnabled"]');
+  const hanLoAutoSpace = page.locator('input[name="hanLoAutoSpaceEnabled"]');
+  const hanLoInWord = page.locator('input[name="hanLoInWordHyphenEnabled"]');
+  const rowOf = (/** @type {string} */ name) =>
+    page.locator("#settings .setting", {
+      has: page.locator(`[name="${name}"]`),
+    });
+  const labelOpacity = (/** @type {string} */ name) =>
+    rowOf(name)
+      .locator("span[data-i18n]")
+      .evaluate((el) => Number.parseFloat(getComputedStyle(el).opacity));
+
+  // State (OFF, *, *): both children visible and disabled/dimmed.
+  await expect(autoSpace).toBeVisible();
+  await expect(hanLoAutoSpace).toBeVisible();
+  await expect(hanLoInWord).toBeVisible();
+  await expect(autoSpace).toBeEnabled();
+  await expect(hanLoAutoSpace).toBeDisabled();
+  await expect(hanLoInWord).toBeDisabled();
+  expect(await labelOpacity("autoSpaceEnabled")).toBe(1);
+  expect(await labelOpacity("hanLoAutoSpaceEnabled")).toBeLessThan(1);
+  expect(await labelOpacity("hanLoInWordHyphenEnabled")).toBeLessThan(1);
+
+  // State (ON, OFF, *): middle enabled, leaf still disabled.
+  await autoSpace.check();
+  await expect(hanLoAutoSpace).toBeEnabled();
+  await expect(hanLoInWord).toBeDisabled();
+  expect(await labelOpacity("hanLoAutoSpaceEnabled")).toBe(1);
+  expect(await labelOpacity("hanLoInWordHyphenEnabled")).toBeLessThan(1);
+
+  // State (ON, ON, OFF) -> (ON, ON, ON).
+  await hanLoAutoSpace.check();
+  await expect(hanLoInWord).toBeEnabled();
+  expect(await labelOpacity("hanLoInWordHyphenEnabled")).toBe(1);
+  await hanLoInWord.check();
+  await expect(hanLoInWord).toBeChecked();
+
+  // Turning the parent off preserves stored child values; turning back on restores them.
+  await autoSpace.uncheck();
+  await expect(hanLoAutoSpace).toBeDisabled();
+  await expect(hanLoInWord).toBeDisabled();
+  await expect(hanLoAutoSpace).toBeChecked();
+  await expect(hanLoInWord).toBeChecked();
+  await autoSpace.check();
+  await expect(hanLoAutoSpace).toBeEnabled();
+  await expect(hanLoInWord).toBeEnabled();
+
+  // TPS keeps all three visible and dimmed while preserving stored checked states.
+  await inputMode(page).selectOption("tps");
+  await expect(autoSpace).toBeVisible();
+  await expect(hanLoAutoSpace).toBeVisible();
+  await expect(hanLoInWord).toBeVisible();
+  await expect(autoSpace).toBeDisabled();
+  await expect(hanLoAutoSpace).toBeDisabled();
+  await expect(hanLoInWord).toBeDisabled();
+  await expect(autoSpace).toBeChecked();
+  await expect(hanLoAutoSpace).toBeChecked();
+  await expect(hanLoInWord).toBeChecked();
+  expect(await labelOpacity("autoSpaceEnabled")).toBeLessThan(1);
+  expect(await labelOpacity("hanLoAutoSpaceEnabled")).toBeLessThan(1);
+  expect(await labelOpacity("hanLoInWordHyphenEnabled")).toBeLessThan(1);
+
+  // Resetting General clears all three back to unchecked defaults.
+  await resetSectionOf(page, '[name="autoSpaceEnabled"]').click();
+  await expect(inputMode(page)).toHaveValue("tl");
+  await expect(autoSpace).not.toBeChecked();
+  await expect(hanLoAutoSpace).not.toBeChecked();
+  await expect(hanLoInWord).not.toBeChecked();
+  await expect(autoSpace).toBeEnabled();
+  await expect(hanLoAutoSpace).toBeDisabled();
+  await expect(hanLoInWord).toBeDisabled();
 });

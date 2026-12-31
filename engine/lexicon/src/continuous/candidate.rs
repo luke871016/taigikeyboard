@@ -100,19 +100,16 @@ pub(super) fn merge_custom_dedupe_sort(
         if !ctx.tone_pin.admits_learned(&entry.canonical_tl, ctx.mode) {
             continue;
         }
-        out.push(RawCandidate {
-            space_tone_rank: ctx.tone_pin.space_tone_rank_user_row(&entry.canonical_tl),
-            ..learned_entry_to_candidate(
-                entry,
-                (0, raw_len),
-                ctx.freq_map,
-                ctx.now_ms,
-                ctx.context,
-                coverage_kind,
-            )
-        });
+        out.push(learned_entry_to_candidate(
+            entry,
+            (0, raw_len),
+            ctx.freq_map,
+            ctx.now_ms,
+            ctx.context,
+            coverage_kind,
+        ));
     }
-    dedupe_by_roman_hanji_span(&mut out, ctx.khinsiann_in_hanji);
+    dedupe_by_roman_hanji_span(&mut out, ctx.khinsiann_in_hanji, ctx.han_lo_in_word_joiner);
     // Hàn-Lô lām: every word's romanization, the user's words included; a
     // romanization-only row already listed answers its reading.
     super::han_lo::add_roman_twins(&mut out, ctx);
@@ -141,17 +138,31 @@ pub(super) fn merge_user_abbreviations(
     ctx: &ContinuousFetchCtx<'_>,
 ) {
     let check_reading = query.needs_reading_check();
+    let admits_tps_user_reading = |roman: &str| {
+        let primary = phonetics::api::custom_tps_reading(roman);
+        if query.admits_tl_reading(&primary, ctx.mode) {
+            return true;
+        }
+        phonetics::api::custom_tl_literal_tps_reading(roman).is_some_and(|literal| {
+            literal != primary && query.admits_tl_reading(&literal, ctx.mode)
+        })
+    };
     for entry in ctx.custom {
         if !custom_abbreviation_matches(&query.fst_key, &entry.roman) {
             continue;
         }
-        if check_reading
-            && !query.admits_tl_reading(
-                &phonetics::api::custom_search_reading(&entry.roman),
-                ctx.mode,
-            )
-        {
-            continue;
+        if check_reading {
+            let admitted = if ctx.mode == phonetics::InputMode::Tps {
+                admits_tps_user_reading(&entry.roman)
+            } else {
+                let primary = phonetics::api::custom_search_reading(&entry.roman);
+                let literal = phonetics::api::tl_literal_custom_reading(&entry.roman);
+                query.admits_tl_reading(&primary, ctx.mode)
+                    || literal.is_some_and(|literal| query.admits_tl_reading(&literal, ctx.mode))
+            };
+            if !admitted {
+                continue;
+            }
         }
         out.push(custom_entry_to_candidate(
             entry,
@@ -171,8 +182,15 @@ pub(super) fn merge_user_abbreviations(
         if !custom_abbreviation_matches(&query.fst_key, &entry.canonical_tl) {
             continue;
         }
-        if check_reading && !query.admits_tl_reading(&entry.canonical_tl, ctx.mode) {
-            continue;
+        if check_reading {
+            let admitted = if ctx.mode == phonetics::InputMode::Tps {
+                admits_tps_user_reading(&entry.canonical_tl)
+            } else {
+                query.admits_tl_reading(&entry.canonical_tl, ctx.mode)
+            };
+            if !admitted {
+                continue;
+            }
         }
         out.push(learned_entry_to_candidate(
             entry,
@@ -198,18 +216,15 @@ fn push_custom_entries(
         if !admits(&entry.roman) || !ctx.tone_pin.admits_custom(&entry.roman, ctx.mode) {
             continue;
         }
-        out.push(RawCandidate {
-            space_tone_rank: ctx.tone_pin.space_tone_rank_user_row(&entry.roman),
-            ..custom_entry_to_candidate(
-                entry,
-                (0, raw_len),
-                ctx.freq_map,
-                ctx.now_ms,
-                ctx.context,
-                coverage_kind,
-                ctx.mode,
-            )
-        });
+        out.push(custom_entry_to_candidate(
+            entry,
+            (0, raw_len),
+            ctx.freq_map,
+            ctx.now_ms,
+            ctx.context,
+            coverage_kind,
+            ctx.mode,
+        ));
     }
 }
 
@@ -276,8 +291,6 @@ pub(super) fn record_to_candidate(
         bitmask,
         user_weight,
         context_rank,
-        // Stamped by the callers that hold the span's tone pin.
-        space_tone_rank: 0,
         coverage_kind,
         // dict.bin FST hit — `source_tier_rank` derives the rank from
         // `bitmask`; `is_custom = false` keeps the kautian/taigitv/…
@@ -331,7 +344,8 @@ pub(super) fn custom_entry_to_candidate(
     coverage_kind: u8,
     input_mode: phonetics::InputMode,
 ) -> RawCandidate {
-    let roman = entry.roman.clone();
+    let canonical_tl = custom_canonical_tl(&entry.roman, input_mode);
+    let roman = custom_candidate_roman(&entry.roman, input_mode);
     let hanji = entry.hanji.clone();
     // v3.5.9 B-4 — `display_text` is the platform's
     // `user_frequency.db` commit key. When `hanji` is absent the
@@ -339,10 +353,9 @@ pub(super) fn custom_entry_to_candidate(
     // native form (POJ display form on a POJ-mode entry). Folding
     // through `canonical_tl_form` keeps the freq key mode-invariant
     // so a custom entry typed in POJ and the same word coming back
-    // from `dict.bin` share one frequency bucket. `roman` itself is
-    // left raw (the walker / `custom_toneless_key` need it in the
-    // user's native form so POJ-family lattice keys match against
-    // POJ-form custom roman — see `composing::shadow::custom_toneless_key`).
+    // from `dict.bin` share one frequency bucket.
+    // `roman` is the display side ([`custom_candidate_roman`]); the walker
+    // keys and the tone pins read `entry.roman`, not this.
     // R2 identity sidechannel: fold the user's native-form roman (POJ
     // display form on a POJ-mode entry) to canonical TL ONCE, then reuse
     // for both the hanji-absent `display_text` fallback and the
@@ -355,7 +368,6 @@ pub(super) fn custom_entry_to_candidate(
     // (Bopomofo, no TL) → `canonical_tl` stays Bopomofo for a Bopomofo
     // stored row; the platform treats a non-TL form as "no canonical TL"
     // only for the wire-empty case.
-    let canonical_tl = custom_canonical_tl(&roman, input_mode);
     let display_text = hanji.clone().unwrap_or_else(|| canonical_tl.clone());
     // R5 pair-key (#7): same `(display_text, canonical_tl)` identity as
     // `record_to_candidate`. For a hanji-absent custom/OOV entry
@@ -389,8 +401,6 @@ pub(super) fn custom_entry_to_candidate(
         bitmask: 0,
         user_weight,
         context_rank,
-        // Stamped by the callers that hold the span's tone pin.
-        space_tone_rank: 0,
         coverage_kind,
         is_custom: true,
     }
@@ -411,7 +421,7 @@ fn tl_syllable_count(canonical_tl: &str) -> u8 {
 /// every dictionary source and below a manual custom row) and the
 /// `(canonical_tl, hanji, span)` dedupe keeps a dictionary / custom duplicate over
 /// it. `syllable_count` is read off the TL's separators for the walker's
-/// `n_syls` bias.
+/// single-syllable rule.
 pub(super) fn learned_entry_to_candidate(
     entry: &LearnedEntry,
     span: ConsumedSpan,
@@ -451,7 +461,7 @@ pub(super) fn learned_entry_to_candidate(
 /// - **Key**: two candidates are one when they share `(hanji,
 ///   consumed_span)` and EITHER the raw `roman` OR the word identity
 ///   `canonical_tl` (Core Principle #6) — two passes, roman first. A
-///   custom roman is kept in the user's stored form (POJ spelling, or NFD
+///   custom roman can still differ in form (a POJ spelling in POJ mode, or NFD
 ///   `li` + U+0301 from an import) while `dict.bin` TL is NFC;
 ///   `canonical_tl` folds both onto one canonical NFC TL, so the raw bytes
 ///   never split one word in two (2026-10-07: `li2` listed 李 `lí` twice).
@@ -476,58 +486,114 @@ pub(super) fn learned_entry_to_candidate(
 ///   candidate wins (deterministic; `dict.bin` hits are inserted
 ///   before custom, so a `dict.bin`-vs-`dict.bin` tie — which
 ///   `merge_csv.py` already precludes in production — keeps the first
-///   FST hit).
+///   FST hit). The winner inherits the colliding group's best
+///   `user_weight` and `context_rank` so twins with separate Han-Lo
+///   learning keys keep learned frequency and continuation boosts.
 /// - Survivor **insertion order is preserved** so the downstream
 ///   `CandidateSortKey.stable_idx` stays deterministic.
-pub(super) fn dedupe_by_roman_hanji_span(out: &mut Vec<RawCandidate>, khinsiann_in_hanji: bool) {
-    dedupe_by_reading(out, khinsiann_in_hanji, |c| c.roman.as_str());
+pub(super) fn dedupe_by_roman_hanji_span(
+    out: &mut Vec<RawCandidate>,
+    khinsiann_in_hanji: bool,
+    han_lo_in_word_joiner: Option<&str>,
+) {
+    dedupe_by_reading(out, khinsiann_in_hanji, han_lo_in_word_joiner, |c| {
+        c.roman.as_str()
+    });
     // Only a custom row's `canonical_tl` can differ from its roman here
     // (dictionary and learned rows carry their TL as both), so without one
     // the identity pass cannot drop anything.
     if out.iter().any(|c| c.is_custom) {
-        dedupe_by_reading(out, khinsiann_in_hanji, |c| c.canonical_tl.as_str());
+        dedupe_by_reading(out, khinsiann_in_hanji, han_lo_in_word_joiner, |c| {
+            c.canonical_tl.as_str()
+        });
     }
 }
 
 fn collision_hanji<'a>(
     c: &'a RawCandidate,
     khinsiann_in_hanji: bool,
+    han_lo_in_word_joiner: Option<&str>,
 ) -> Option<std::borrow::Cow<'a, str>> {
-    c.hanji
-        .as_deref()
-        .map(|h| phonetics::api::render_hanji_khinsiann(h, &c.canonical_tl, khinsiann_in_hanji))
+    c.hanji.as_deref().map(|h| {
+        phonetics::api::render_hanji_display(
+            h,
+            &c.canonical_tl,
+            phonetics::api::HanjiDisplayOptions {
+                khinsiann: khinsiann_in_hanji,
+                poj_roman: false,
+                han_lo_in_word_joiner,
+            },
+        )
+    })
+}
+
+fn best_weight(a: f64, b: f64) -> f64 {
+    if b.is_finite() && (!a.is_finite() || b > a) {
+        b
+    } else {
+        a
+    }
 }
 
 /// One pass of [`dedupe_by_roman_hanji_span`]: collapse candidates equal on
-/// `(reading(c), displayed_hanji, consumed_span)`, lowest source rank surviving.
+/// `(reading(c), displayed_hanji, consumed_span)`, lowest source rank surviving
+/// while inheriting the colliding group's best `user_weight` and `context_rank`.
 fn dedupe_by_reading(
     out: &mut Vec<RawCandidate>,
     khinsiann_in_hanji: bool,
+    han_lo_in_word_joiner: Option<&str>,
     reading: fn(&RawCandidate) -> &str,
 ) {
     use std::borrow::Cow;
     use std::collections::{HashMap, HashSet};
     type DedupeKey<'a> = (&'a str, Option<Cow<'a, str>>, ConsumedSpan);
-    // key (borrowed from `out` when !khinsiann_in_hanji) → (winning source rank, index of winner).
-    let mut best: HashMap<DedupeKey<'_>, (u8, usize)> = HashMap::with_capacity(out.len());
+    struct GroupWinner {
+        rank: u8,
+        idx: usize,
+        best_user_weight: f64,
+        best_context_rank: u8,
+    }
+    // key (borrowed from `out` when no display transform runs) → winning group state.
+    let mut best: HashMap<DedupeKey<'_>, GroupWinner> = HashMap::with_capacity(out.len());
     for (i, c) in out.iter().enumerate() {
         let rank = source_tier_rank(c.bitmask, c.is_custom);
         let key = (
             reading(c),
-            collision_hanji(c, khinsiann_in_hanji),
+            collision_hanji(c, khinsiann_in_hanji, han_lo_in_word_joiner),
             c.consumed_span,
         );
         // Strictly lower rank replaces; equal rank keeps the earlier index
-        // (no replace) → deterministic tie-break.
-        let slot = best.entry(key).or_insert((rank, i));
-        if rank < slot.0 {
-            *slot = (rank, i);
-        }
+        // (no replace) → deterministic tie-break. Best weight/context rank
+        // always merges across the colliding group.
+        best.entry(key)
+            .and_modify(|slot| {
+                if rank < slot.rank {
+                    slot.rank = rank;
+                    slot.idx = i;
+                }
+                slot.best_user_weight = best_weight(slot.best_user_weight, c.user_weight);
+                slot.best_context_rank = slot.best_context_rank.min(c.context_rank);
+            })
+            .or_insert(GroupWinner {
+                rank,
+                idx: i,
+                best_user_weight: c.user_weight,
+                best_context_rank: c.context_rank,
+            });
     }
     if best.len() == out.len() {
         return; // no duplicates — common production path, skip rebuild.
     }
-    let winners: HashSet<usize> = best.into_values().map(|(_, idx)| idx).collect();
+    let updates: Vec<(usize, f64, u8)> = best
+        .into_values()
+        .map(|w| (w.idx, w.best_user_weight, w.best_context_rank))
+        .collect();
+    let mut winners: HashSet<usize> = HashSet::with_capacity(updates.len());
+    for (idx, weight, context_rank) in updates {
+        out[idx].user_weight = weight;
+        out[idx].context_rank = context_rank;
+        winners.insert(idx);
+    }
     let mut idx = 0usize;
     out.retain(|_| {
         let keep = winners.contains(&idx);
@@ -540,7 +606,38 @@ fn dedupe_by_reading(
 /// `input_mode` — the TL half of its `(hanji, canonical TL)` identity, read
 /// in [`phonetics::api::stored_roman_mode`].
 fn custom_canonical_tl(roman: &str, input_mode: phonetics::InputMode) -> String {
-    phonetics::api::canonical_tl_form(roman, phonetics::api::stored_roman_mode(roman, input_mode))
+    let mode = phonetics::api::stored_roman_mode(roman, input_mode);
+    if mode != phonetics::InputMode::Tps && phonetics::api::contains_tps(roman) {
+        let tl = phonetics::api::custom_search_reading(roman);
+        return phonetics::api::canonical_tl_form(&tl, phonetics::InputMode::Tl);
+    }
+    phonetics::api::canonical_tl_form(roman, mode)
+}
+
+/// A custom entry's `roman` in the spelling a dictionary row carries, so the
+/// recase, the sentence join and the POJ render treat both alike: TL in TL and
+/// TPS mode, whichever spelling was saved. POJ mode keeps a Latin spelling as
+/// saved (the POJ render reads it), TPS keeps Bopomofo, English keeps all.
+/// A spelling already in TL stays byte for byte: the dictionary's own `hùi`
+/// would come back as `huì` and list beside the row it was copied from.
+fn custom_candidate_roman(roman: &str, input_mode: phonetics::InputMode) -> String {
+    use phonetics::InputMode;
+    let is_bopomofo = phonetics::api::contains_tps(roman);
+    let is_tl_with_marks = || {
+        phonetics::api::tl_literal_custom_reading(roman).is_some()
+            && !roman.bytes().any(|byte| byte.is_ascii_digit())
+    };
+    let converts = match input_mode {
+        InputMode::Tl => !is_tl_with_marks(),
+        InputMode::Poj => is_bopomofo,
+        InputMode::Tps => !is_bopomofo && !is_tl_with_marks(),
+        InputMode::English => false,
+    };
+    if converts {
+        phonetics::api::custom_display_roman(roman, InputMode::Tl, false)
+    } else {
+        roman.to_owned()
+    }
 }
 
 impl CustomEntry {
@@ -666,7 +763,6 @@ mod item12_custom_dedupe_tests {
             bitmask,
             user_weight: 0.0,
             context_rank: CONTEXT_RANK_NONE,
-            space_tone_rank: 0,
             coverage_kind: COVERAGE_KIND_FULL,
             is_custom: false,
         }
@@ -750,7 +846,7 @@ mod item12_custom_dedupe_tests {
             COVERAGE_KIND_FULL,
             phonetics::InputMode::Tl,
         );
-        assert_eq!(c.roman, "g\u{00f3}a", "roman must stay raw");
+        assert_eq!(c.roman, "gu\u{00e1}", "roman shows the TL spelling");
         assert_eq!(
             c.display_text, "gu\u{00e1}",
             "display_text must fold to canonical TL even in Tl mode"
@@ -792,6 +888,99 @@ mod item12_custom_dedupe_tests {
     }
 
     #[test]
+    fn custom_entry_to_candidate_bopomofo_stored_folds_canonical_tl_across_all_tones() {
+        let cases: &[(&str, &str, &str)] = &[
+            // ㄘㆮˋ → TL tsháinn (tshainn2) / POJ chháiⁿ (chhainn2)
+            ("ㄘㆮˋ", "tsháinn", "chháiⁿ"),
+            // ˪ (tone 3) and ˫ (tone 7)
+            ("ㄘㆮ˪", "tshàinn", "chhàiⁿ"),
+            ("ㄘㆮ˫", "tshāinn", "chhāiⁿ"),
+            // Entering-tone codas (-p ㆴ / -t ㆵ / -k ㆻ / -h ㆷ, typed via ㄅ/ㄉ/ㄍ/ㄏ keys)
+            ("ㄘㄚㆴ", "tshap", "chhap"),
+            ("ㄘㄚㆵ", "tshat", "chhat"),
+            ("ㄘㄚㆻ", "tshak", "chhak"),
+            ("ㄘㄚㆷ", "tshah", "chhah"),
+            // Entering-tone codas + ˙ (U+02D9 / U+0307) in tone 8
+            ("ㄘㄚㆴ˙", "tsha̍p", "chha̍p"),
+            ("ㄘㄚㆴ\u{0307}", "tsha̍p", "chha̍p"),
+            ("ㄘㄚㆵ˙", "tsha̍t", "chha̍t"),
+            ("ㄘㄚㆵ\u{0307}", "tsha̍t", "chha̍t"),
+            ("ㄘㄚㆻ˙", "tsha̍k", "chha̍k"),
+            ("ㄘㄚㆻ\u{0307}", "tsha̍k", "chha̍k"),
+            ("ㄘㄚㆷ˙", "tsha̍h", "chha̍h"),
+            ("ㄘㄚㆷ\u{0307}", "tsha̍h", "chha̍h"),
+        ];
+        for &(tps_roman, expected_tl, expected_poj) in cases {
+            for mode in [phonetics::InputMode::Tl, phonetics::InputMode::Poj] {
+                let c = custom_entry_to_candidate(
+                    &CustomEntry {
+                        roman: tps_roman.to_owned(),
+                        hanji: None,
+                    },
+                    (0, 7),
+                    &FrequencyMap::new(),
+                    0,
+                    ContextRanks::empty(),
+                    COVERAGE_KIND_FULL,
+                    mode,
+                );
+                assert_eq!(
+                    c.canonical_tl, expected_tl,
+                    "canonical_tl for {tps_roman} in {mode:?}"
+                );
+                assert_eq!(
+                    c.display_text, expected_tl,
+                    "display_text for {tps_roman} in {mode:?}"
+                );
+                assert_eq!(c.roman, expected_tl, "roman for {tps_roman} in {mode:?}");
+                assert_eq!(
+                    phonetics::api::tl_display_to_poj_display(&c.roman),
+                    expected_poj,
+                    "POJ display render for {tps_roman}"
+                );
+            }
+        }
+
+        // Dedupe + user_frequency alignment with a dict.bin `tsháinn` row.
+        let mut freq_map = FrequencyMap::new();
+        freq_map.insert(
+            "彩".to_owned(),
+            "tsháinn".to_owned(),
+            ranking::FrequencyData {
+                count: 5,
+                last_used_ms: 1_000,
+                ..Default::default()
+            },
+        );
+        let mut dict = dict_cand("tsháinn", Some("彩"), 1 << 0);
+        dict.consumed_span = (0, 8);
+        let custom = custom_entry_to_candidate(
+            &CustomEntry {
+                roman: "ㄘㆮˋ".to_owned(),
+                hanji: Some("彩".to_owned()),
+            },
+            (0, 8),
+            &freq_map,
+            2_000,
+            ContextRanks::empty(),
+            COVERAGE_KIND_FULL,
+            phonetics::InputMode::Poj,
+        );
+        assert!(
+            custom.user_weight > 0.0,
+            "TPS-stored custom row must hit `(hanji, canonical_tl)` frequency bucket"
+        );
+        let mut out = vec![dict, custom];
+        dedupe_by_roman_hanji_span(&mut out, false, None);
+        assert_eq!(
+            out.len(),
+            1,
+            "TPS-stored custom row must dedupe against TL dict row"
+        );
+        assert!(out[0].is_custom);
+    }
+
+    #[test]
     fn dedupe_custom_wins_over_dict_collision() {
         // D2: same `(canonical_tl, hanji)` from a high-freq `dict.bin` entry
         // (kautian, rank 1) and a custom entry (rank 0). The custom
@@ -812,7 +1001,7 @@ mod item12_custom_dedupe_tests {
                 phonetics::InputMode::Tl,
             ),
         ];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 1, "collision must collapse to one");
         assert!(out[0].is_custom, "custom (rank 0) must win the collision");
     }
@@ -840,7 +1029,7 @@ mod item12_custom_dedupe_tests {
             dict_cand("l\u{ed}", Some("李"), 1 << 0),
             custom_cand("li\u{301}", Some("李")),
         ];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 1);
         assert!(out[0].is_custom);
     }
@@ -854,7 +1043,7 @@ mod item12_custom_dedupe_tests {
         let custom = custom_cand("hùi", Some("卉"));
         assert_ne!(custom.canonical_tl, "hùi", "fixture precondition");
         let mut out = vec![dict_cand("hùi", Some("卉"), 1 << 0), custom];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 1);
         assert!(out[0].is_custom);
     }
@@ -865,7 +1054,7 @@ mod item12_custom_dedupe_tests {
         // roman (`lán,lán` → `lán,`), so the custom word meets the shipped
         // hanzi-less `lán` on `(canonical_tl, None)`.
         let mut out = vec![dict_cand("lán", None, 1 << 0), custom_cand("lán", None)];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 1);
         assert!(out[0].is_custom);
     }
@@ -879,7 +1068,7 @@ mod item12_custom_dedupe_tests {
             dict_cand("lán", None, 1 << 0),
             custom_cand("lán", Some("Lán")),
         ];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 2);
     }
 
@@ -892,7 +1081,7 @@ mod item12_custom_dedupe_tests {
             dict_cand("tâi-gí", Some("台語"), 1 << 0),
             dict_cand("tâi-gír", Some("台語"), 1 << 0),
         ];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(
             out.len(),
             2,
@@ -911,7 +1100,7 @@ mod item12_custom_dedupe_tests {
         second.frequency = 999; // later insertion, higher freq — must lose
         let other = dict_cand("b", Some("乙"), 1 << 0);
         let mut out = vec![first, other.clone(), second];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].frequency, 10, "rank tie keeps earlier insertion");
         assert_eq!(out[1].roman, "b", "non-duplicate keeps its position");
@@ -923,7 +1112,7 @@ mod item12_custom_dedupe_tests {
             dict_cand("a", Some("甲"), 1 << 0),
             dict_cand("b", Some("乙"), 1 << 0),
         ];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 2);
     }
 
@@ -939,7 +1128,7 @@ mod item12_custom_dedupe_tests {
         let mut b = dict_cand("tâi", Some("台"), 1 << 0);
         b.consumed_span = (6, 9);
         let mut out = vec![a, b];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(
             out.len(),
             2,
@@ -969,7 +1158,7 @@ mod item12_custom_dedupe_tests {
             phonetics::InputMode::Tl,
         );
         let mut out = vec![dict, custom];
-        dedupe_by_roman_hanji_span(&mut out, false);
+        dedupe_by_roman_hanji_span(&mut out, false, None);
         assert_eq!(out.len(), 1, "same-span custom/dict collision collapses");
         assert!(out[0].is_custom, "custom (rank 0) still wins the collision");
     }
@@ -992,17 +1181,140 @@ mod item12_custom_dedupe_tests {
         );
 
         let mut on = vec![dict.clone(), custom.clone()];
-        dedupe_by_roman_hanji_span(&mut on, true);
+        dedupe_by_roman_hanji_span(&mut on, true, None);
         assert_eq!(on.len(), 1, "same displayed 會記--得 merges into 1 cell");
         assert!(on[0].is_custom, "custom (rank 0) wins collision");
 
         let mut off = vec![dict, custom];
-        dedupe_by_roman_hanji_span(&mut off, false);
+        dedupe_by_roman_hanji_span(&mut off, false, None);
         assert_eq!(
             off.len(),
             2,
             "when khinsiann_in_hanji is off, custom 會記--得 stays separate from builtin 會記得"
         );
+    }
+
+    #[test]
+    fn custom_han_lo_in_word_collides_with_builtin_only_when_joiner_matches() {
+        let mut dict = dict_cand("siánn-mih", Some("啥mih"), 1 << 0);
+        dict.consumed_span = (0, 8);
+        let custom_cand = |hanji: &str| {
+            custom_entry_to_candidate(
+                &CustomEntry {
+                    roman: "siánn-mih".to_owned(),
+                    hanji: Some(hanji.to_owned()),
+                },
+                (0, 8),
+                &FrequencyMap::new(),
+                0,
+                ContextRanks::empty(),
+                COVERAGE_KIND_FULL,
+                phonetics::InputMode::Tl,
+            )
+        };
+
+        let hyphen = custom_cand("啥-mih");
+        let mut match_hyphen = vec![dict.clone(), hyphen.clone()];
+        dedupe_by_roman_hanji_span(&mut match_hyphen, false, Some("-"));
+        assert_eq!(match_hyphen.len(), 1, "same displayed 啥-mih merges");
+        assert!(match_hyphen[0].is_custom, "custom (rank 0) wins collision");
+
+        for joiner in [Some(" "), None] {
+            let mut separate = vec![dict.clone(), hyphen.clone()];
+            dedupe_by_roman_hanji_span(&mut separate, false, joiner);
+            assert_eq!(
+                separate.len(),
+                2,
+                "custom 啥-mih stays separate under joiner {joiner:?}"
+            );
+        }
+
+        let spaced = custom_cand("啥 mih");
+        let mut match_space = vec![dict.clone(), spaced.clone()];
+        dedupe_by_roman_hanji_span(&mut match_space, false, Some(" "));
+        assert_eq!(match_space.len(), 1, "same displayed 啥 mih merges");
+        assert!(match_space[0].is_custom, "custom (rank 0) wins collision");
+
+        for joiner in [Some("-"), None] {
+            let mut separate = vec![dict.clone(), spaced.clone()];
+            dedupe_by_roman_hanji_span(&mut separate, false, joiner);
+            assert_eq!(
+                separate.len(),
+                2,
+                "custom 啥 mih stays separate under joiner {joiner:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn dedupe_collision_inherits_best_user_weight_and_context_rank() {
+        use ranking::{CONTEXT_RANK_BUNDLED, CONTEXT_RANK_NONE, CONTEXT_RANK_USER};
+
+        let mut builtin = dict_cand("siánn-mih", Some("啥mih"), 1 << 0);
+        builtin.consumed_span = (0, 8);
+        builtin.user_weight = 50.0;
+        builtin.context_rank = CONTEXT_RANK_USER;
+        let mut custom = custom_entry_to_candidate(
+            &CustomEntry {
+                roman: "siánn-mih".to_owned(),
+                hanji: Some("啥-mih".to_owned()),
+            },
+            (0, 8),
+            &FrequencyMap::new(),
+            0,
+            ContextRanks::empty(),
+            COVERAGE_KIND_FULL,
+            phonetics::InputMode::Tl,
+        );
+        custom.user_weight = 0.0;
+        custom.context_rank = CONTEXT_RANK_NONE;
+        let mut custom_wins = vec![builtin, custom];
+        dedupe_by_roman_hanji_span(&mut custom_wins, false, Some("-"));
+        assert_eq!(custom_wins.len(), 1);
+        assert!(custom_wins[0].is_custom);
+        assert_eq!(custom_wins[0].user_weight, 50.0);
+        assert_eq!(custom_wins[0].context_rank, CONTEXT_RANK_USER);
+
+        let mut builtin_unweighted = dict_cand("siánn-mih", Some("啥mih"), 1 << 0);
+        builtin_unweighted.consumed_span = (0, 8);
+        builtin_unweighted.user_weight = 0.0;
+        builtin_unweighted.context_rank = CONTEXT_RANK_NONE;
+        let mut learned = dict_cand("siánn-mih", Some("啥-mih"), 0);
+        learned.consumed_span = (0, 8);
+        learned.user_weight = 30.0;
+        learned.context_rank = CONTEXT_RANK_BUNDLED;
+        let mut builtin_wins = vec![builtin_unweighted, learned];
+        dedupe_by_roman_hanji_span(&mut builtin_wins, false, Some("-"));
+        assert_eq!(builtin_wins.len(), 1);
+        assert!(!builtin_wins[0].is_custom);
+        assert_eq!(builtin_wins[0].hanji.as_deref(), Some("啥mih"));
+        assert_eq!(builtin_wins[0].user_weight, 30.0);
+        assert_eq!(builtin_wins[0].context_rank, CONTEXT_RANK_BUNDLED);
+
+        let mut builtin_low = dict_cand("siánn-mih", Some("啥mih"), 1 << 0);
+        builtin_low.consumed_span = (0, 8);
+        builtin_low.user_weight = 10.0;
+        builtin_low.context_rank = CONTEXT_RANK_BUNDLED;
+        let mut custom_high = custom_entry_to_candidate(
+            &CustomEntry {
+                roman: "siánn-mih".to_owned(),
+                hanji: Some("啥-mih".to_owned()),
+            },
+            (0, 8),
+            &FrequencyMap::new(),
+            0,
+            ContextRanks::empty(),
+            COVERAGE_KIND_FULL,
+            phonetics::InputMode::Tl,
+        );
+        custom_high.user_weight = 80.0;
+        custom_high.context_rank = CONTEXT_RANK_USER;
+        let mut custom_keeps_own = vec![builtin_low, custom_high];
+        dedupe_by_roman_hanji_span(&mut custom_keeps_own, false, Some("-"));
+        assert_eq!(custom_keeps_own.len(), 1);
+        assert!(custom_keeps_own[0].is_custom);
+        assert_eq!(custom_keeps_own[0].user_weight, 80.0);
+        assert_eq!(custom_keeps_own[0].context_rank, CONTEXT_RANK_USER);
     }
 
     #[test]

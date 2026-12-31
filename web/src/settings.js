@@ -3,7 +3,7 @@
 // after its key, and the markup's selected option or `checked` is that key's
 // default. `data-boolean` marks a select over a stored boolean, `data-requires` a
 // checkbox that greys, keeping its value, while the one it names is off. A
-// section's `.setting-reset` drops its rows' keys, and the one in `data-also`, which
+// section's `.setting-reset` drops its rows' keys, and those in `data-also`, which
 // no row shows. `data-keep` marks a row it leaves: as on the desktops, a reset does
 // not switch the language under the user.
 
@@ -133,6 +133,10 @@ export class Settings {
     const tpsKeyboardShown = /** @type {HTMLInputElement} */ (
       this.#form.elements.namedItem("tpsKeyboardShown")
     );
+    // The page draws the panel under TPS only; elsewhere its row is off.
+    if (tpsKeyboardShown.disabled) {
+      return;
+    }
     this.#write("tpsKeyboardShown", !tpsKeyboardShown.checked);
   }
 
@@ -173,9 +177,15 @@ export class Settings {
         continue;
       }
       if (control instanceof HTMLSelectElement) {
+        const effectiveValue =
+          control.name === "nasalMarkerCaseMode" &&
+          value === undefined &&
+          values.nasalMarkerUppercaseEnabled === false
+            ? "small"
+            : value;
         const options = Array.from(control.options);
         const shown =
-          options.find((option) => option.value === String(value)) ??
+          options.find((option) => option.value === String(effectiveValue)) ??
           options.find((option) => option.defaultSelected);
         if (shown) {
           shown.selected = true;
@@ -187,19 +197,25 @@ export class Settings {
         /** @type {unknown} */ (this.#form.elements)
       );
     const {
+      autoSpaceEnabled,
       cAffricateEnabled,
       candidateAppearanceMode,
       candidateDisplayMode,
       candidateTextSize,
+      candidateWindowEnabled,
       fHyphenEnabled,
       fontType,
+      hanLoAutoSpaceEnabled,
+      hanLoInWordHyphenEnabled,
       inputMode,
       hanLoMixedEnabled,
       isTranslateSwapped,
       khinsiannInHanjiEnabled,
       outputBothScripts,
       tpsAutoCorrectEnabled,
+      tpsDirectCandidateWindowEnabled,
       tpsKeyboardShown,
+      tpsManualConversionEnabled,
     } = elements;
     const dependentControls =
       /** @type {NodeListOf<HTMLInputElement | HTMLSelectElement>} */ (
@@ -232,6 +248,27 @@ export class Settings {
         item.hidden = !showTpsRules;
       }
     }
+    // Manual TPS conversion via Shift tap (`allows_tps_manual_conversion`):
+    // greys outside TPS while keeping its stored value. Its nested `ㄧ` cycle
+    // switch unfolds only when TPS is active and manual conversion is on.
+    const tpsManual = /** @type {HTMLInputElement} */ (
+      tpsManualConversionEnabled
+    );
+    tpsManual.disabled = !isTyping;
+    const showTpsManualRules = isTyping && tpsManual.checked;
+    for (const item of this.#form.querySelectorAll("[data-tps-manual-rule]")) {
+      if (item instanceof HTMLElement) {
+        item.hidden = !showTpsManualRules;
+      }
+    }
+    // TPS direct candidate window mode (`allows_tps_direct_candidate_window`):
+    // greys outside TPS or when Show Candidate Window is off, while keeping its
+    // stored value.
+    const candidateWindow = /** @type {HTMLInputElement} */ (
+      candidateWindowEnabled
+    );
+    tpsDirectCandidateWindowEnabled.disabled =
+      !isTyping || !candidateWindow.checked;
     // No Hanji to lead with (`allows_swap_toggle`) or mark (`shows_hanji`).
     const isRomanOnly = candidateDisplayMode.value === "romanOnly";
     isTranslateSwapped.disabled = isRomanOnly;
@@ -246,6 +283,18 @@ export class Settings {
     // TPS commits its Hanji as shown: brackets would land on picks only
     // (`allows_output_both_scripts`).
     outputBothScripts.disabled = isRomanOnly || isTyping;
+    // Three-row auto-space cascade (all disabled under TPS while keeping stored values).
+    const autoSpace = /** @type {HTMLInputElement} */ (autoSpaceEnabled);
+    const hanLoAutoSpace = /** @type {HTMLInputElement} */ (
+      hanLoAutoSpaceEnabled
+    );
+    const hanLoInWordHyphen = /** @type {HTMLInputElement} */ (
+      hanLoInWordHyphenEnabled
+    );
+    autoSpace.disabled = isTyping;
+    hanLoAutoSpace.disabled = isTyping || !autoSpace.checked;
+    hanLoInWordHyphen.disabled =
+      isTyping || !autoSpace.checked || !hanLoAutoSpace.checked;
     const root = document.documentElement;
     root.dataset.theme = candidateAppearanceMode.value;
     root.dataset.font = fontType.value;
@@ -296,7 +345,11 @@ export class Settings {
       }
     }
     if (button.dataset.also) {
-      delete values[button.dataset.also];
+      for (const key of button.dataset.also.trim().split(/\s+/)) {
+        if (key) {
+          delete values[key];
+        }
+      }
     }
     this.#changed();
   }

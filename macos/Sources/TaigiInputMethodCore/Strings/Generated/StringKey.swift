@@ -225,6 +225,9 @@ enum StringKey: String {
     case settingsCAffricate = "i18n_settings_cAffricate"
     case settingsFHyphen = "i18n_settings_fHyphen"
     case settingsTpsAutoCorrect = "i18n_settings_tpsAutoCorrect"
+    case settingsTpsManualConversion = "i18n_settings_tpsManualConversion"
+    case settingsTpsManualConversionInfo = "i18n_settings_tpsManualConversionInfo"
+    case settingsTpsManualConversionInnVariant = "i18n_settings_tpsManualConversionInnVariant"
     case settingsAutoSpace = "i18n_settings_autoSpace"
     case settingsAutoSpaceInfo = "i18n_settings_autoSpaceInfo"
     case settingsHanLoAutoSpace = "i18n_settings_hanLoAutoSpace"
@@ -232,8 +235,10 @@ enum StringKey: String {
     case settingsHanLoInWordHyphen = "i18n_settings_hanLoInWordHyphen"
     case settingsHanLoInWordHyphenInfo = "i18n_settings_hanLoInWordHyphenInfo"
     case settingsNasalMarkerUppercase = "i18n_settings_nasalMarkerUppercase"
+    case settingsNasalMarkerUppercaseInfo = "i18n_settings_nasalMarkerUppercaseInfo"
     case settingsNasalMarkerUppercaseCapital = "i18n_settings_nasalMarkerUppercaseCapital"
     case settingsNasalMarkerUppercaseSmall = "i18n_settings_nasalMarkerUppercaseSmall"
+    case settingsNasalMarkerUppercaseFirstN = "i18n_settings_nasalMarkerUppercaseFirstN"
     case settingsKhinsiannInHanji = "i18n_settings_khinsiannInHanji"
     case settingsHanLoMixed = "i18n_settings_hanLoMixed"
     case settingsHanLoMixedInfo = "i18n_settings_hanLoMixedInfo"
@@ -250,9 +255,11 @@ enum StringKey: String {
         case .settingsLiteralRomanCandidate: .desktopLiteralRomanCandidateInfo
         case .settingsToneSchemeStandard: .settingsToneSchemeStandardInfo
         case .settingsToneSchemeTelex: .settingsToneSchemeTelexInfo
+        case .settingsTpsManualConversion: .settingsTpsManualConversionInfo
         case .settingsAutoSpace: .settingsAutoSpaceInfo
         case .settingsHanLoAutoSpace: .settingsHanLoAutoSpaceInfo
         case .settingsHanLoInWordHyphen: .settingsHanLoInWordHyphenInfo
+        case .settingsNasalMarkerUppercase: .settingsNasalMarkerUppercaseInfo
         case .settingsKhinsiannInHanji: .settingsKhinsiannInHanjiInfo
         case .settingsHanLoMixed: .settingsHanLoMixedInfo
         default: nil

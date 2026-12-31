@@ -12,8 +12,8 @@
       "values": { "hanji": "輸入模式", "tailo": "Su-ji̍p bôo-sik", "poj": "Su-ji̍p bô͘-sek", "en": "Input Mode", "ja": "入力モード" }
     },
     "keyboardLayout": {
-      "comment": "macOS + Windows General picker: QWERTY (default), Dvorak, Colemak for TL/POJ input. TPS keeps its fixed QWERTY positions. Linux follows the system layout and has no row.",
-      "scope": { "platforms": ["macos", "windows"], "surfaces": ["host"] },
+      "comment": "macOS + Windows General picker: QWERTY (default), Dvorak, Colemak for TL/POJ input. TPS keeps its fixed QWERTY positions. Linux follows the system layout and has no row. Mobile: the create-layout dialog's picker of Regular Keyboard / GoodTaigi.",
+      "scope": { "platforms": ["android", "ios", "macos", "windows"], "surfaces": ["host"] },
       "values": { "hanji": "齒盤佈局", "tailo": "Khí-puânn pòo-kio̍k", "poj": "Khí-pôaⁿ pò͘-kio̍k", "en": "Keyboard Layout", "ja": "キーボード配列" }
     },
     "displayLanguage": {
@@ -119,7 +119,7 @@
     "syllableSeparatorSpace": {
       "comment": "Syllable Separator picker value: a space between syllables (tâi uân, hōo ·guá).",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "空白", "tailo": "Khang-pe̍h", "poj": "Khang-pe̍h", "en": "Space", "ja": "スペース" }
+      "values": { "hanji": "空白", "tailo": "Khàng-pe̍h", "poj": "Khàng-pe̍h", "en": "Space", "ja": "スペース" }
     },
     "syllableSeparatorNone": {
       "comment": "Syllable Separator picker value: nothing between syllables (tâiuân, hōo·guá).",
@@ -129,7 +129,7 @@
     "syllableSeparatorInfo": {
       "comment": "Help text for the Syllable Separator picker.",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host"] },
-      "values": { "hanji": "音節中間用連字符（tâi-uân）、空白（tâi uân）抑是無分隔（tâiuân）。後兩種輕聲 -- 改用 ·。", "tailo": "Im-tsiat tiong-kan iōng liân-jī-hû (tâi-uân), khang-pe̍h (tâi uân) iah-sī bô hun-keh (tâiuân). Āu nn̄g tsióng khin-siann -- kái iōng ·.", "poj": "Im-chiat tiong-kan iōng liân-jī-hû (tâi-oân), khang-pe̍h (tâi oân) iah-sī bô hun-keh (tâioân). Āu nn̄g chióng khin-siaⁿ -- kái iōng ·.", "en": "Syllables are separated by a hyphen (tâi-uân), a space (tâi uân), or nothing (tâiuân). With the last two, the neutral-tone -- becomes ·.", "ja": "音節の区切り：ハイフン（tâi-uân）、スペース（tâi uân）、なし（tâiuân）。後の二つでは軽声 -- は · になります。" }
+      "values": { "hanji": "音節中間用連字符（tâi-uân）、空白（tâi uân）抑是無分隔（tâiuân）。後兩種輕聲 -- 改用 ·。", "tailo": "Im-tsiat tiong-kan iōng liân-jī-hû (tâi-uân), khàng-pe̍h (tâi uân) iah-sī bô hun-keh (tâiuân). Āu nn̄g tsióng khin-siann -- kái iōng ·.", "poj": "Im-chiat tiong-kan iōng liân-jī-hû (tâi-oân), khàng-pe̍h (tâi oân) iah-sī bô hun-keh (tâioân). Āu nn̄g chióng khin-siaⁿ -- kái iōng ·.", "en": "Syllables are separated by a hyphen (tâi-uân), a space (tâi uân), or nothing (tâiuân). With the last two, the neutral-tone -- becomes ·.", "ja": "音節の区切り：ハイフン（tâi-uân）、スペース（tâi uân）、なし（tâiuân）。後の二つでは軽声 -- は · になります。" }
     },
     "candidateWindow": {
       "comment": "Toggle label on the desktop General pane: show the candidate window at all. Off = no window, Space / Enter write the typed romanization (S33).",
@@ -301,6 +301,31 @@
       "scope": { "platforms": ["web"], "surfaces": ["host"] },
       "values": { "hanji": "ㆴㆵㆻㆷ（＋˙）→ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "tailo": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "poj": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "en": "ㆴㆵㆻㆷ (+ ˙) → ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇", "ja": "ㆴㆵㆻㆷ（＋˙）→ㆴ̇ ㆵ̇ ㆻ̇ ㆷ̇" }
     },
+    "tpsManualConversion": {
+      "comment": "Toggle label on the web sidebar and macOS General pane: manual TPS symbol conversion by tapping Shift while composing in the TPS buffer. On by default.",
+      "scope": { "platforms": ["web", "macos"], "surfaces": ["host"] },
+      "values": { "hanji": "方音符號手動轉換", "tailo": "Hong-im-hû-hō tshiú-tōng tsuán-uānn", "poj": "Hong-im-hû-hō chhiú-tōng choán-ōaⁿ", "en": "Phonetic Symbol Conversion", "ja": "方音符号の手動変換" }
+    },
+    "tpsManualConversionInfo": {
+      "comment": "Secondary caption for the Phonetic Symbol Conversion toggle on the web sidebar and macOS General pane.",
+      "scope": { "platforms": ["web", "macos"], "surfaces": ["host"] },
+      "values": { "hanji": "拍字的時，揤shift一遍會將游標頭前的方音符號轉換（例：ㄚ↔ㆩ）。", "tailo": "Phah-jī ê sî, tshi̍h shift tsi̍t-piàn ē tsiong iû-piau thâu-tsîng ê hong-im-hû-hō tsuán-uānn (lē: ㄚ↔ㆩ).", "poj": "Phah-jī ê sî, chhi̍h shift chi̍t-piàn ē chiong iû-piau thâu-chêng ê hong-im-hû-hō choán-ōaⁿ (lē: ㄚ↔ㆩ).", "en": "While typing, tap Shift once to convert the phonetic symbol before the caret (e.g. ㄚ↔ㆩ).", "ja": "入力中に Shift を1回押すと、カーソル直前の方音符号を変換します（例：ㄚ↔ㆩ）。" }
+    },
+    "tpsManualConversionInnVariant": {
+      "comment": "Nested select label under Phonetic Symbol Conversion on the web sidebar and macOS General pane: choose the ㄧ manual conversion cycle (ㄧ↔ㆪ by default, or ㄧ→ㆪ→ㆳ→ㄧ).",
+      "scope": { "platforms": ["web", "macos"], "surfaces": ["host"] },
+      "values": { "hanji": "ㄧ循環", "tailo": "ㄧ sûn-khuân", "poj": "ㄧ sûn-khoân", "en": "ㄧ Cycle", "ja": "ㄧの循環" }
+    },
+    "tpsDirectCandidateWindow": {
+      "comment": "Toggle label on the web sidebar: show the candidate window immediately while typing TPS glyphs, selecting with Shift + ASZXCQWFV (or Numpad 1–9). Off by default.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "方音符號直接顯示選字窗", "tailo": "Hong-im-hû-hō ti̍t-tsiap hián-sī suán-jī-thang", "poj": "Hong-im-hû-hō ti̍t-chiap hián-sī soán-jī-thang", "en": "Show Candidates While Typing (TPS)", "ja": "方音符号の入力中に候補を直接表示" }
+    },
+    "tpsDirectCandidateWindowInfo": {
+      "comment": "Secondary caption for the TPS direct candidate window toggle on the web sidebar.",
+      "scope": { "platforms": ["web"], "surfaces": ["host"] },
+      "values": { "hanji": "拍方音符號的時直接開選字窗，用 Shift + ASZXCQWFV（抑是數字鍵盤 1–9）揀字。", "tailo": "Phah hong-im-hû-hō ê sî ti̍t-tsiap khui suán-jī-thang, iōng Shift + ASZXCQWFV (iah-sī sòo-jī kiān-puânn 1–9) kíng-jī.", "poj": "Phah hong-im-hû-hō ê sî ti̍t-chiap khui soán-jī-thang, iōng Shift + ASZXCQWFV (iah-sī sò͘-jī kiān-pôaⁿ 1–9) kéng-jī.", "en": "Shows the candidate window immediately while typing TPS; select with Shift + ASZXCQWFV (or Numpad 1–9).", "ja": "方音符号の入力中に候補ウィンドウを直接表示し、Shift + ASZXCQWFV（またはテンキー 1–9）で選択します。" }
+    },
     "autoSpace": {
       "comment": "Toggle label: auto-insert a space after committing a word.",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
@@ -318,22 +343,22 @@
     },
     "hanLoAutoSpace": {
       "comment": "Toggle label: automatically insert a space at Hanji–romanization boundaries.",
-      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
       "values": { "hanji": "漢羅自動空白", "tailo": "Hàn-Lô tsū-tōng khàng-pe̍h", "poj": "Hàn-Lô chū-tōng khàng-pe̍h", "en": "Han-Lo Auto-Space", "ja": "漢羅自動スペース" }
     },
     "hanLoAutoSpaceInfo": {
       "comment": "Secondary caption for the Han-Lo Auto-Space toggle.",
-      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "漢字佮羅馬字之間自動加空格，像我 guá、啥 mih。", "tailo": "Hàn-jī kah lô-má-jī tsi-kan tsū-tōng ka khang-keh, tshiūnn 我 guá、啥 mih.", "poj": "Hàn-jī kah lô-má-jī chi-kan chū-tōng ka khang-keh, chhiūⁿ 我 guá、啥 mih.", "en": "Automatically adds a space between Hanji and romanization, e.g. 我 guá, 啥 mih.", "ja": "漢字とローマ字の間に自動でスペースを入れます（例：我 guá、啥 mih）。" }
     },
     "hanLoInWordHyphen": {
       "comment": "Toggle label: join in-word Hanji–romanization boundaries using Syllable Separator.",
-      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "漢羅詞中連字符", "tailo": "Hàn-Lô sû-tiong liân-jī-hû", "poj": "Hàn-Lô sû-tiong liân-jī-hû", "en": "Han-Lo In-Word Hyphen", "ja": "漢羅語中ハイフン" }
     },
     "hanLoInWordHyphenInfo": {
       "comment": "Secondary caption for the Han-Lo In-Word Hyphen toggle.",
-      "scope": { "platforms": ["macos", "windows", "linux"], "surfaces": ["host"] },
+      "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host"] },
       "values": { "hanji": "詞內的漢羅交界照音節分隔連接，像啥-mih。", "tailo": "Sû-lāi ê Hàn-Lô kau-kài tsiàu im-tsiat hun-keh liân-tsiap, tshiūnn 啥-mih.", "poj": "Sû-lāi ê Hàn-Lô kau-kài chiàu im-chiat hun-keh liân-chiap, chhiūⁿ 啥-mih.", "en": "Joins in-word Hanji–romanization boundaries using Syllable Separator, e.g. 啥-mih.", "ja": "語中の漢字とローマ字の境界を音節の区切りでつなぎます（例：啥-mih）。" }
     },
     "keyboardSectionTitle": {
@@ -362,14 +387,19 @@
       "values": { "hanji": "佇齒盤面頂加 1 粒地球揤鈕，揤著會使切換去其他齒盤。", "tailo": "Tī khí-puânn bīn-tíng ka 1 lia̍p tuē-kiû tshi̍h-liú, tshi̍h tio̍h ē-sái tshiat-uānn khì kî-thann khí-puânn.", "poj": "Tī khí-pôaⁿ bīn-téng ka 1 lia̍p tōe-kiû chhi̍h-liú, chhi̍h tio̍h ē-sái chhiat-ōaⁿ khì kî-thaⁿ khí-pôaⁿ.", "en": "Adds a globe key to the keyboard; tap it to switch to another keyboard.", "ja": "キーボードに地球儀キーを追加します。タップすると他のキーボードに切り替えられます。" }
     },
     "spaceFlick": {
-      "comment": "Toggle label (default off): a quick left or right flick on the space bar switches between English and the Taigi input mode used last. iOS only. TL/POJ reuse words of this file (空白 as in syllableSeparatorSpace, 揤鈕 and 切換 as in globeKey) plus 滑 and 英文.",
-      "scope": { "platforms": ["ios"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "空白揤鈕滑咧切換英文／台語", "tailo": "Khang-pe̍h tshi̍h-liú ku̍t leh tshiat-uānn Ing-bûn / Tâi-gí", "poj": "Khang-pe̍h chhi̍h-liú ku̍t leh chhiat-ōaⁿ Eng-bûn / Tâi-gí", "en": "Flick Space Bar to Switch EN / Taigi", "ja": "スペースキーのフリックで英語／台湾語を切替" }
+      "comment": "Toggle label (default off): a quick left or right flick on the space bar switches between English and the Taigi input mode used last. TL/POJ reuse words of this file (空白 as in syllableSeparatorSpace, 揤鈕 and 切換 as in globeKey) plus 滑 and 英文.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host", "extension"] },
+      "values": { "hanji": "空白揤鈕滑咧切換英文／台語", "tailo": "Khàng-pe̍h tshi̍h-liú ku̍t leh tshiat-uānn Ing-bûn / Tâi-gí", "poj": "Khàng-pe̍h chhi̍h-liú ku̍t leh chhiat-ōaⁿ Eng-bûn / Tâi-gí", "en": "Flick Space Bar to Switch EN / Taigi", "ja": "スペースキーのフリックで英語／台湾語を切替" }
     },
     "spaceFlickInfo": {
-      "comment": "Help text for the space-bar flick toggle. TL/POJ reuse words of this file plus 倒爿, 正爿 and 頂一擺.",
+      "comment": "Help text for the space-bar flick toggle on iOS (Android uses spaceFlickInfoAndroid because holding the space bar replaces the Android keyboard switcher while on). TL/POJ reuse words of this file plus 倒爿, 正爿 and 頂一擺.",
       "scope": { "platforms": ["ios"], "surfaces": ["host"] },
-      "values": { "hanji": "佇空白揤鈕頂面向倒爿抑是正爿滑一下，就會佇英文佮頂一擺用的台語齒盤中間切換。揤一下仝款是空白，揤牢咧仝款是徙游標。", "tailo": "Tī khang-pe̍h tshi̍h-liú tíng-bīn hiòng tò-pîng iah-sī tsiànn-pîng ku̍t tsi̍t-ē, tō ē tī Ing-bûn kah tíng tsi̍t-pái iōng ê Tâi-gí khí-puânn tiong-kan tshiat-uānn. Tshi̍h tsi̍t-ē kāng-khuán sī khang-pe̍h, tshi̍h tiâu leh kāng-khuán sī suá iû-piau.", "poj": "Tī khang-pe̍h chhi̍h-liú téng-bīn hiòng tò-pêng iah-sī chiàⁿ-pêng ku̍t chi̍t-ē, tō ē tī Eng-bûn kah téng chi̍t-pái iōng ê Tâi-gí khí-pôaⁿ tiong-kan chhiat-ōaⁿ. Chhi̍h chi̍t-ē kāng-khoán sī khang-pe̍h, chhi̍h tiâu leh kāng-khoán sī sóa iû-piau.", "en": "Flick left or right on the space bar to switch between English and the Taigi keyboard used last (Tâi-lô, Pe̍h-ōe-jī or TPS). A tap still types a space, and a long press still moves the cursor.", "ja": "スペースキーを左右にフリックすると、英語と最後に使った台湾語キーボード（台羅・白話字・TPS）を切り替えます。タップは今までどおりスペースを入力し、長押しはカーソルを動かします。" }
+      "values": { "hanji": "佇空白揤鈕頂面向倒爿抑是正爿滑一下，就會佇英文佮頂一擺用的台語齒盤中間切換。揤一下仝款是空白，揤牢咧仝款是徙游標。", "tailo": "Tī khàng-pe̍h tshi̍h-liú tíng-bīn hiòng tò-pîng iah-sī tsiànn-pîng ku̍t tsi̍t-ē, tō ē tī Ing-bûn kah tíng tsi̍t-pái iōng ê Tâi-gí khí-puânn tiong-kan tshiat-uānn. Tshi̍h tsi̍t-ē kāng-khuán sī khàng-pe̍h, tshi̍h tiâu leh kāng-khuán sī suá iû-piau.", "poj": "Tī khàng-pe̍h chhi̍h-liú téng-bīn hiòng tò-pêng iah-sī chiàⁿ-pêng ku̍t chi̍t-ē, tō ē tī Eng-bûn kah téng chi̍t-pái iōng ê Tâi-gí khí-pôaⁿ tiong-kan chhiat-ōaⁿ. Chhi̍h chi̍t-ē kāng-khoán sī khàng-pe̍h, chhi̍h tiâu leh kāng-khoán sī sóa iû-piau.", "en": "Flick left or right on the space bar to switch between English and the Taigi keyboard used last (Tâi-lô, Pe̍h-ōe-jī or TPS). A tap still types a space, and a long press still moves the cursor.", "ja": "スペースキーを左右にフリックすると、英語と最後に使った台湾語キーボード（台羅・白話字・TPS）を切り替えます。タップは今までどおりスペースを入力し、長押しはカーソルを動かします。" }
+    },
+    "spaceFlickInfoAndroid": {
+      "comment": "Help text for the space-bar flick toggle on Android (pairs with iOS-only spaceFlickInfo). Notes the Android-only caveat that while on, long-pressing the space bar moves the cursor instead of switching keyboards, and directs users to the globe key or system keyboard button. TL/POJ verified against i18n/settings.json, i18n/content/faq.json, i18n/content/features.json, i18n/common.json, i18n/desktop.json, i18n/dictionary.json and taigi-converter.",
+      "scope": { "platforms": ["android"], "surfaces": ["host"] },
+      "values": { "hanji": "佇空白揤鈕頂面向倒爿抑是正爿滑一下，就會佇英文佮頂一擺用的台語齒盤中間切換。揤一下仝款是空白，揤牢咧改做徙游標，毋是切換齒盤。欲切換去其他齒盤，請用地球揤鈕抑是系統的齒盤切換揤鈕。", "tailo": "Tī khàng-pe̍h tshi̍h-liú tíng-bīn hiòng tò-pîng iah-sī tsiànn-pîng ku̍t tsi̍t-ē, tō ē tī Ing-bûn kah tíng tsi̍t-pái iōng ê Tâi-gí khí-puânn tiong-kan tshiat-uānn. Tshi̍h tsi̍t-ē kāng-khuán sī khàng-pe̍h, tshi̍h tiâu leh kái tsò suá iû-piau, m̄-sī tshiat-uānn khí-puânn. Beh tshiat-uānn khì kî-thann khí-puânn, tshiánn iōng tuē-kiû tshi̍h-liú iah-sī hē-thóng ê khí-puânn tshiat-uānn tshi̍h-liú.", "poj": "Tī khàng-pe̍h chhi̍h-liú téng-bīn hiòng tò-pêng iah-sī chiàⁿ-pêng ku̍t chi̍t-ē, tō ē tī Eng-bûn kah téng chi̍t-pái iōng ê Tâi-gí khí-pôaⁿ tiong-kan chhiat-ōaⁿ. Chhi̍h chi̍t-ē kāng-khoán sī khàng-pe̍h, chhi̍h tiâu leh kái chò sóa iû-piau, m̄-sī chhiat-ōaⁿ khí-pôaⁿ. Beh chhiat-ōaⁿ khì kî-thaⁿ khí-pôaⁿ, chhiáⁿ iōng tōe-kiû chhi̍h-liú iah-sī hē-thóng ê khí-pôaⁿ chhiat-ōaⁿ chhi̍h-liú.", "en": "Flick left or right on the space bar to switch between English and the Taigi keyboard used last (Tâi-lô, Pe̍h-ōe-jī or TPS). A tap still types a space, and a long press moves the cursor instead of switching keyboards. Use the globe key or system keyboard button to switch to another keyboard.", "ja": "スペースキーを左右にフリックすると、英語と最後に使った台湾語キーボード（台羅・白話字・TPS）を切り替えます。タップは今までどおりスペースを入力し、長押しはキーボード切替ではなくカーソルを動かします。他のキーボードに切り替えるには、地球儀キーまたはシステムのキーボード切替ボタンを使ってください。" }
     },
     "splitKeyboard": {
       "comment": "Toggle label in the Keyboard section (unfolded foldables, tablets and wide screens): split the keyboard into left and right halves. TL/POJ from the bundled dictionary (分開 hun-khui).",
@@ -409,17 +439,57 @@
     "nasalMarkerUppercase": {
       "comment": "Picker label: how the POJ nasal marker is written in capitals — the stored switch, true = ᴺ (nasalMarkerUppercaseCapital, the default), false = ⁿ (nasalMarkerUppercaseSmall). All five platforms (host settings) plus the mobile keyboard settings overlay.",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "白話字大本字的鼻音符號輸出", "tailo": "Pe̍h-uē-jī tuā-pún-jī ê phīnn-im hû-hō su-tshut", "poj": "Pe̍h-ōe-jī tōa-pún-jī ê phīⁿ-im hû-hō su-chhut", "en": "Nasal mark in POJ capitals", "ja": "白話字の大文字での鼻音記号" }
+      "values": {
+        "hanji": "白話字鼻音符號",
+        "tailo": "Pe̍h-uē-jī phīnn-im hû-hō",
+        "poj": "Pe̍h-ōe-jī phīⁿ-im hû-hō",
+        "en": "POJ nasal mark",
+        "ja": "白話字の鼻音記号"
+      }
+    },
+    "nasalMarkerUppercaseInfo": {
+      "comment": "Secondary caption for the POJ nasal vowel mark picker, showing example inputs SIANn5 and TIUnn.",
+      "scope": { "platforms": ["macos", "windows", "linux", "web"], "surfaces": ["host"] },
+      "values": {
+        "hanji": "若拍：SIANn5、TIUnn",
+        "tailo": "Nā phah: SIANn5, TIUnn",
+        "poj": "Nā phah: SIANn5, TIUnn",
+        "en": "e.g. typing SIANn5, TIUnn",
+        "ja": "例：SIANn5、TIUnn を入力"
+      }
     },
     "nasalMarkerUppercaseCapital": {
-      "comment": "Picker value (default): in capitals the nasal marker follows the letters before it, ᴺ (SIÂᴺ).",
+      "comment": "Picker value (default): in capitals the nasal marker follows the preceding vowel (SIÂᴺ, TIUᴺ).",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "ᴺ（SIÂᴺ）", "tailo": "ᴺ (SIÂᴺ)", "poj": "ᴺ (SIÂᴺ)", "en": "ᴺ (SIÂᴺ)", "ja": "ᴺ（SIÂᴺ）" }
+      "values": {
+        "hanji": "SIÂᴺ、TIUᴺ",
+        "tailo": "SIÂᴺ, TIUᴺ",
+        "poj": "SIÂᴺ, TIUᴺ",
+        "en": "SIÂᴺ, TIUᴺ",
+        "ja": "SIÂᴺ、TIUᴺ"
+      }
     },
     "nasalMarkerUppercaseSmall": {
-      "comment": "Picker value: the nasal marker is always the small ⁿ, even in capitals (SIÂⁿ).",
+      "comment": "Picker value: the nasal marker is always the small ⁿ, even in capitals (SIÂⁿ, TIUⁿ).",
       "scope": { "platforms": ["android", "ios", "macos", "windows", "linux", "web"], "surfaces": ["host", "extension"] },
-      "values": { "hanji": "ⁿ（SIÂⁿ）", "tailo": "ⁿ (SIÂⁿ)", "poj": "ⁿ (SIÂⁿ)", "en": "ⁿ (SIÂⁿ)", "ja": "ⁿ（SIÂⁿ）" }
+      "values": {
+        "hanji": "SIÂⁿ、TIUⁿ",
+        "tailo": "SIÂⁿ, TIUⁿ",
+        "poj": "SIÂⁿ, TIUⁿ",
+        "en": "SIÂⁿ, TIUⁿ",
+        "ja": "SIÂⁿ、TIUⁿ"
+      }
+    },
+    "nasalMarkerUppercaseFirstN": {
+      "comment": "Picker value: the nasal marker follows the first n of a typed nn pair (SIÂᴺ, TIUⁿ).",
+      "scope": { "platforms": ["macos", "windows", "linux", "web"], "surfaces": ["host"] },
+      "values": {
+        "hanji": "SIÂᴺ、TIUⁿ",
+        "tailo": "SIÂᴺ, TIUⁿ",
+        "poj": "SIÂᴺ, TIUⁿ",
+        "en": "SIÂᴺ, TIUⁿ",
+        "ja": "SIÂᴺ、TIUⁿ"
+      }
     },
     "khinsiannInHanji": {
       "comment": "Toggle label: opt-in neutral-tone (khinsiann) markers (-- / -) in Hanji output across all platforms.",

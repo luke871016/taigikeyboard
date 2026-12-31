@@ -23,9 +23,11 @@ use crate::api::{
     contains_tps, parse_input_mode, poj_display_to_tl_display, tl_display_to_poj_display,
     tl_display_to_tps, to_tone_number, tone_digits_to_marks, InputMode,
 };
+use crate::case_transform::{full_uppercase_tone_string, match_case};
 use crate::derivation::{derive_abbrev, derive_notone};
 use crate::display_rewrite::tl_display_keeping_tl_finals;
 use crate::key_family::KeyFamily;
+use crate::syllable::strip_tone_mark;
 use crate::tps::{
     from_zhuyin, is_tps_tone_mark, normalize_tps_lookup_scalar, tl_syllable_tokens,
     tps_abbrev_from_tl, tps_notone_from_tl, tps_notone_or_variant, tps_num_from_tl,
@@ -62,7 +64,45 @@ pub fn derive_custom_search_keys(roman: &str) -> Vec<CustomSearchKey> {
     push_latin_family(&mut keys, KeyFamily::Tl, &tl);
     push_latin_family(&mut keys, KeyFamily::Poj, &poj);
     push_tps_family(&mut keys, &without_number_tokens(&tl));
+    // Ambiguous Latin spellings (no POJ-only markers) carrying TL `eng` [ɛŋ]
+    // also index their TL `eng` / TPS `ㄝㄥ` keys alongside the POJ `ing` /
+    // `ㄧㄥ` fold above.
+    if let Some(tl_literal) = tl_literal_custom_reading(roman) {
+        if tl_literal != tl {
+            push_latin_family(&mut keys, KeyFamily::Tl, &tl_literal);
+            push_tps_family(&mut keys, &without_number_tokens(&tl_literal));
+        }
+    }
     dedup_nonempty(keys)
+}
+
+/// Returns the TL reading preserving `eng` / `ek` when `roman` is Latin and
+/// carries no POJ-only spelling (`ch`, `oa`, `oe`, `o͘`, `ⁿ`, `ᴺ`). `eng` and
+/// `ek` themselves are no sign of POJ: TL spells its special finals with them.
+pub fn tl_literal_custom_reading(roman: &str) -> Option<String> {
+    if contains_tps(roman) || has_poj_only_spelling(roman) {
+        None
+    } else {
+        Some(tl_display_keeping_tl_finals(roman))
+    }
+}
+
+/// [`tl_literal_custom_reading`] with number tokens removed (TPS variant).
+pub fn custom_tl_literal_tps_reading(roman: &str) -> Option<String> {
+    tl_literal_custom_reading(roman).map(|reading| without_number_tokens(&reading))
+}
+
+fn has_poj_only_spelling(roman: &str) -> bool {
+    tl_syllable_tokens(roman).any(|token| {
+        // The tone mark sits on the vowels being looked for (`oân`).
+        let lowered = strip_tone_mark(token).0.to_lowercase();
+        lowered.starts_with("ch")
+            || lowered.contains("oa")
+            || lowered.contains("oe")
+            || lowered.contains('\u{0358}')
+            || lowered.contains('\u{207f}')
+            || lowered.contains('\u{1d3a}')
+    })
 }
 
 /// The TL reading the TL / POJ search keys of a stored custom-dictionary
@@ -89,26 +129,73 @@ pub fn custom_tps_reading(roman: &str) -> String {
     without_number_tokens(&custom_search_reading(roman))
 }
 
-/// `reading` minus its number tokens, syllables hyphen-joined. Every TPS
-/// consumer splits on the syllable separators first, so the kept separator
-/// kind does not matter; a reading with no number token comes back unchanged.
+/// `reading` minus its number tokens, preserving original separator runs
+/// (`--`, `-`, spaces, and leading `--`) so downstream boundary checks
+/// (`AbbrevQuery::admits_tl_reading`) see the entry's real khinsiann and
+/// boundary-0 polarity; a reading with no number token comes back unchanged.
 fn without_number_tokens(reading: &str) -> String {
     if !tl_syllable_tokens(reading).any(is_number_token) {
         return reading.to_owned();
     }
-    tl_syllable_tokens(reading)
-        .filter(|token| !is_number_token(token))
-        .collect::<Vec<_>>()
-        .join("-")
+    let mut out = String::with_capacity(reading.len());
+    let mut kept_any = false;
+    let mut pending_khinsiann = false;
+    let mut pos = 0usize;
+    let bytes = reading.as_bytes();
+    while pos < bytes.len() {
+        let sep_start = pos;
+        while pos < bytes.len() {
+            let ch = reading[pos..].chars().next().unwrap();
+            if !crate::tps::TL_SYLLABLE_SEPARATORS.contains(&ch) {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+        let sep = &reading[sep_start..pos];
+        let tok_start = pos;
+        while pos < bytes.len() {
+            let ch = reading[pos..].chars().next().unwrap();
+            if crate::tps::TL_SYLLABLE_SEPARATORS.contains(&ch) {
+                break;
+            }
+            pos += ch.len_utf8();
+        }
+        let token = &reading[tok_start..pos];
+        if token.is_empty() {
+            break;
+        }
+        if is_number_token(token) {
+            pending_khinsiann |= sep.contains("--");
+            continue;
+        }
+        let has_khinsiann = pending_khinsiann || sep.contains("--");
+        pending_khinsiann = false;
+        if kept_any {
+            if has_khinsiann && !sep.contains("--") {
+                out.push_str("--");
+            } else {
+                out.push_str(if sep.is_empty() { "-" } else { sep });
+            }
+        } else if sep_start == 0 {
+            out.push_str(sep);
+        } else if has_khinsiann {
+            out.push_str("--");
+        }
+        out.push_str(token);
+        kept_any = true;
+    }
+    out
 }
 
-/// A stored custom-dictionary roman as the Custom Dictionary list shows it
-/// in `mode`, whichever spelling was saved. English shows the saved
-/// spelling. TL and TPS read a Latin roman as TL (as `stored_roman_mode` does), so
-/// a TL special final stays (`téng`, as [`canonical_tl_form`] keeps it); POJ
-/// reads it as POJ. A token that is not a syllable stays as written in TL /
-/// POJ; TPS, which cannot spell it (`iPhone`, a stop syllable in a non-stop
-/// tone), shows the whole saved spelling.
+/// A stored custom-dictionary roman as the Custom Dictionary list and the
+/// candidates show it in `mode`, whichever spelling was saved. English shows
+/// the saved spelling. TL and TPS read a Latin roman as TL (as
+/// `stored_roman_mode` does), so a TL special final stays (`téng`, as
+/// [`canonical_tl_form`] keeps it), unless it carries a POJ-only spelling
+/// (`chêng` → `tsîng`); POJ reads it as POJ. The saved capitals stay
+/// (`KENG-lâm`). A token that is not a syllable stays as written in TL / POJ;
+/// TPS, which cannot spell it (`iPhone`, a stop syllable in a non-stop tone),
+/// shows the whole saved spelling.
 ///
 /// [`canonical_tl_form`]: crate::api::canonical_tl_form
 pub fn custom_display_roman(roman: &str, mode: InputMode, or_maps_to_er: bool) -> String {
@@ -116,7 +203,7 @@ pub fn custom_display_roman(roman: &str, mode: InputMode, or_maps_to_er: bool) -
     let reading = || {
         let reading = if is_bopomofo {
             from_zhuyin(roman)
-        } else if mode == InputMode::Poj {
+        } else if mode == InputMode::Poj || has_poj_only_spelling(roman) {
             poj_display_to_tl_display(roman)
         } else {
             tl_display_keeping_tl_finals(roman)
@@ -127,8 +214,10 @@ pub fn custom_display_roman(roman: &str, mode: InputMode, or_maps_to_er: bool) -
     match mode {
         InputMode::English => roman.to_owned(),
         InputMode::Tps if is_bopomofo => roman.to_owned(),
-        InputMode::Tl => reading(),
-        InputMode::Poj => tl_display_to_poj_display(&reading()),
+        InputMode::Tl if is_bopomofo => reading(),
+        InputMode::Poj if is_bopomofo => tl_display_to_poj_display(&reading()),
+        InputMode::Tl => with_saved_capitals(roman, &reading()),
+        InputMode::Poj => with_saved_capitals(roman, &tl_display_to_poj_display(&reading())),
         InputMode::Tps => {
             if tl_syllable_tokens(roman).any(is_number_token) {
                 return roman.to_owned();
@@ -142,6 +231,33 @@ pub fn custom_display_roman(roman: &str, mode: InputMode, or_maps_to_er: bool) -
             }
         }
     }
+}
+
+/// `rendered` with the capitals of `saved`, token by token: the display
+/// rewrites keep a syllable's first capital only. An all-capitals syllable
+/// stays so whatever its new letter count (`CHHÁIⁿ` → `TSHÁINN`).
+fn with_saved_capitals(saved: &str, rendered: &str) -> String {
+    let is_all_capitals = |token: &str| {
+        let mut letters = token
+            .chars()
+            .filter(|c| c.is_alphabetic() && !matches!(c, '\u{207f}' | '\u{1d3a}'))
+            .peekable();
+        letters.next_if(|c| c.is_uppercase()).is_some()
+            && letters.peek().is_some()
+            && letters.all(char::is_uppercase)
+    };
+    // The rewrites keep every `-` / space, so the tokens line up.
+    saved
+        .split_inclusive(['-', ' '])
+        .zip(rendered.split_inclusive(['-', ' ']))
+        .map(|(source, target)| {
+            if is_all_capitals(source) {
+                full_uppercase_tone_string(target)
+            } else {
+                match_case(target, source)
+            }
+        })
+        .collect()
 }
 
 /// A token with a digit and no letter (`2`, `2.`, `101`) is no syllable. TPS
@@ -374,6 +490,25 @@ mod tests {
             let stored = derive_custom_search_keys(saved);
             assert!(stored.iter().all(|k| k.family != "tps"), "{saved}");
         }
+    }
+
+    #[test]
+    fn custom_tps_reading_preserves_separators_when_dropping_number_tokens() {
+        assert_eq!(custom_tps_reading("kì--khí-lâi 2"), "kì--khí-lâi");
+        assert_eq!(custom_tps_reading("kì--2-khí"), "kì--khí");
+        assert_eq!(custom_tps_reading("tán--1-ē"), "tán--ē");
+        assert_eq!(custom_tps_reading("--kài-hó 2"), "--kài-hó");
+        assert_eq!(custom_tps_reading("--2-khí-lâi"), "--khí-lâi");
+        assert_eq!(custom_tps_reading("--2 3-khí-lâi"), "--khí-lâi");
+        assert_eq!(custom_tps_reading("tâi 101 pak"), "tâi pak");
+        assert_eq!(custom_tps_reading("tâi--101--pak"), "tâi--pak");
+        assert_eq!(custom_tps_reading("2 tâi-gí"), "tâi-gí");
+        assert_eq!(custom_tps_reading("2 --tńg-khì"), "--tńg-khì");
+        assert_eq!(custom_tps_reading("101"), "");
+        assert_eq!(
+            custom_tl_literal_tps_reading("têng--khí 2").as_deref(),
+            Some("têng--khí")
+        );
     }
 
     // trace: roman="tsiah" (TL). canonical TL = "tsiah"; poj = "chiah".
@@ -610,6 +745,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn display_roman_keeps_the_saved_capitals() {
+        for (saved, tl, poj) in [
+            ("CHHÁI\u{207f}", "TSHÁINN", "CHHÁI\u{207f}"),
+            ("Chhái\u{207f}", "Tsháinn", "Chhái\u{207f}"),
+            ("SÒ\u{0358}", "SÒO", "SÒ\u{0358}"),
+            ("KENG-lâm", "KENG-lâm", "KENG-lâm"),
+        ] {
+            assert_eq!(custom_display_roman(saved, InputMode::Tl, true), tl);
+            assert_eq!(custom_display_roman(saved, InputMode::Poj, true), poj);
+        }
+    }
+
     // trace: multi-word "tâi-uân lâng" → POJ uân→oân; khinsiann "lâi--khì" → TPS
     // marks the syllable after `--` with ˙ (tl_numeric_to_tps), khì = kh ㄎ + i ㄧ + 3 ˪.
     #[test]
@@ -653,6 +801,14 @@ mod tests {
         assert_eq!(custom_display_roman("ㄊㄞˊ", InputMode::Tl, true), "thâi");
         assert_eq!(custom_display_roman("ㄊㄞˊ", InputMode::Poj, true), "thâi");
         assert_eq!(custom_display_roman("ㄊㄞˊ", InputMode::Tps, true), "ㄊㄞˊ");
+        assert_eq!(
+            custom_display_roman("˙ㄐㄧㄚˋ", InputMode::Tl, true),
+            "--tsiá"
+        );
+        assert_eq!(
+            custom_display_roman("ㆭˊ ˙ㄘㄨ˪", InputMode::Tl, true),
+            "n̂g--tshù"
+        );
     }
 
     // A stop syllable in a non-stop tone (`páh`, tone 2) has no TPS tone
@@ -695,15 +851,110 @@ mod tests {
     }
 
     // trace: TL special final `eng` [ɛŋ] (reference §3.2.6) stays in TL, as
-    // canonical_tl_form keeps it; TPS: t=ㄉ eng=ㆤㆭ 2=ˋ. POJ reads the same
+    // canonical_tl_form keeps it; TPS: t=ㄉ eng=ㄝㄥ 2=ˋ. POJ reads the same
     // letters as POJ `eng` (TL `ing`), which POJ spells `téng` too.
+    // An explicitly POJ-spelled `chêng` converts to TL `tsîng` and TPS `ㄐㄧㄥˊ`.
     #[test]
     fn display_roman_keeps_a_tl_special_final_in_tl() {
         assert_eq!(custom_display_roman("téng", InputMode::Tl, true), "téng");
         assert_eq!(
             custom_display_roman("téng", InputMode::Tps, true),
-            "ㄉㆤㆭˋ"
+            "ㄉㄝㄥˋ"
         );
         assert_eq!(custom_display_roman("téng", InputMode::Poj, true), "téng");
+        assert_eq!(custom_display_roman("chêng", InputMode::Tl, true), "tsîng");
+        assert_eq!(
+            custom_display_roman("chêng", InputMode::Tps, true),
+            "ㄐㄧㄥˊ"
+        );
+    }
+
+    #[test]
+    fn a_tl_special_final_is_filed_under_both_its_tl_and_poj_readings() {
+        let tl_stored = derive_custom_search_keys("téng");
+        assert!(has(&tl_stored, "tl", FORM_NOTONE, "teng"));
+        assert!(has(&tl_stored, "tl", FORM_NOTONE, "ting"));
+        assert!(has(&tl_stored, "poj", FORM_NOTONE, "teng"));
+        assert!(has(&tl_stored, "tps", FORM_NUM, "ㄉㄝㄥˋ"));
+        // The other glyphs of the `ㄫ` key are expanded by the reads (§35).
+        assert!(!has(&tl_stored, "tps", FORM_NUM, "ㄉㄝㆭˋ"));
+        for query in ["ㄉㄝㄥˋ", "ㄉㄧㄥˋ"] {
+            let q = derive_custom_query_key(query, "tps").unwrap();
+            assert!(
+                query_hits_stored(&tl_stored, &q),
+                "TPS query {query:?} must find `téng`"
+            );
+        }
+    }
+
+    // `ek` is a TL special final as `eng` is; only a spelling TL does not have
+    // makes a word POJ, wherever its tone mark sits.
+    #[test]
+    fn display_roman_folds_only_words_with_a_poj_only_spelling() {
+        for (saved, tl) in [
+            ("pek", "pek"),
+            ("pe̍k", "pe̍k"),
+            ("kuán-phek-lêng", "kuán-phek-lêng"),
+            ("chêng-pek", "tsîng-pik"),
+            ("goân-têng", "guân-tîng"),
+            ("goan-teng", "guan-ting"),
+            ("hoē-têng", "huē-tîng"),
+        ] {
+            assert_eq!(custom_display_roman(saved, InputMode::Tl, true), tl);
+        }
+    }
+
+    #[test]
+    fn tps_stored_tshainn2_derives_tl_and_poj_notone_and_matches_queries() {
+        assert_eq!(custom_search_reading("ㄘㆮˋ"), "tshainn2");
+
+        let stored = derive_custom_search_keys("ㄘㆮˋ");
+        assert!(has(&stored, "tl", FORM_NOTONE, "tshainn"));
+        assert!(has(&stored, "poj", FORM_NOTONE, "chhainn"));
+
+        let q_tl = derive_custom_query_key("tsháinn", "tl").unwrap();
+        assert!(
+            query_hits_stored(&stored, &q_tl),
+            "TL query `tsháinn` must find TPS-stored `ㄘㆮˋ`"
+        );
+        let q_poj = derive_custom_query_key("chháiⁿ", "poj").unwrap();
+        assert!(
+            query_hits_stored(&stored, &q_poj),
+            "POJ query `chháiⁿ` must find TPS-stored `ㄘㆮˋ`"
+        );
+    }
+
+    #[test]
+    fn display_roman_converts_chhainn_across_poj_tl_and_tps() {
+        for saved in ["chhái\u{207f}", "tsháinn", "ㄘㆮˋ"] {
+            assert_eq!(
+                custom_display_roman(saved, InputMode::Tl, true),
+                "tsháinn",
+                "saved={saved}"
+            );
+            assert_eq!(
+                custom_display_roman(saved, InputMode::Poj, true),
+                "chhái\u{207f}",
+                "saved={saved}"
+            );
+            assert_eq!(
+                custom_display_roman(saved, InputMode::Tps, true),
+                "ㄘㆮˋ",
+                "saved={saved}"
+            );
+            assert_eq!(
+                custom_display_roman(saved, InputMode::English, true),
+                saved,
+                "saved={saved}"
+            );
+        }
+        assert_eq!(
+            custom_display_roman("băng-só\u{0358}-khó\u{0358}", InputMode::Tl, true),
+            "ba\u{30b}ng-sóo-khóo"
+        );
+        assert_eq!(
+            custom_display_roman("ba\u{30b}ng-sóo-khóo", InputMode::Poj, true),
+            "băng-só\u{0358}-khó\u{0358}"
+        );
     }
 }

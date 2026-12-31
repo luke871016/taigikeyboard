@@ -127,16 +127,22 @@ test("markup drift fails the build", () => {
   assert.throws(() => optionsMarkup("<p>no form</p>"), /form id="settings"/);
 });
 
-test("all 8 inline captions are scoped for web and kept in the ChromeOS form", () => {
+test("all 13 inline captions are scoped for web and kept in the ChromeOS form", () => {
   assert.deepEqual(CAPTIONS, {
     "settings.toneSchemeStandard": "settings.toneSchemeStandardInfo",
     "settings.toneSchemeTelex": "settings.toneSchemeTelexInfo",
+    "settings.tpsManualConversion": "settings.tpsManualConversionInfo",
+    "settings.tpsDirectCandidateWindow":
+      "settings.tpsDirectCandidateWindowInfo",
     "settings.hanLoMixed": "settings.hanLoMixedInfo",
     "settings.literalRomanCandidate": "desktop.literalRomanCandidateInfo",
     "settings.outputBothScripts": "settings.outputBothScriptsInfo",
     "settings.khinsiannInHanji": "settings.khinsiannInHanjiInfo",
     "settings.syllableSeparator": "settings.syllableSeparatorInfo",
+    "settings.nasalMarkerUppercase": "settings.nasalMarkerUppercaseInfo",
     "settings.autoSpace": "settings.autoSpaceInfo",
+    "settings.hanLoAutoSpace": "settings.hanLoAutoSpaceInfo",
+    "settings.hanLoInWordHyphen": "settings.hanLoInWordHyphenInfo",
   });
   for (const [lang, table] of Object.entries(STRINGS)) {
     const strings = /** @type {Record<string, string>} */ (table);
@@ -155,12 +161,17 @@ test("all 8 inline captions are scoped for web and kept in the ChromeOS form", (
   }
   for (const name of [
     "toneInputScheme",
+    "tpsManualConversionEnabled",
+    "tpsDirectCandidateWindowEnabled",
     "hanLoMixedEnabled",
     "literalRomanCandidateEnabled",
     "outputBothScripts",
     "khinsiannInHanjiEnabled",
     "syllableSeparator",
+    "nasalMarkerCaseMode",
     "autoSpaceEnabled",
+    "hanLoAutoSpaceEnabled",
+    "hanLoInWordHyphenEnabled",
   ]) {
     assert.match(rowOf(name), /<label class="setting">/, name);
   }
@@ -173,5 +184,10 @@ test("TPS auto-correct sub-rule toggles start hidden under General", () => {
   assert.equal(
     general.match(/name="tpsAutoCorrect[^"]*Enabled" checked/g)?.length,
     17,
+  );
+  assert.equal(general.match(/data-tps-manual-rule hidden/g)?.length, 1);
+  assert.match(
+    general,
+    /<label class="setting setting-nested" data-tps-manual-rule hidden>[\s\S]*?<select name="tpsManualConversionInnVariantEnabled" data-boolean>[\s\S]*?<option value="false" selected>ㄧ↔ㆪ<\/option>[\s\S]*?<option value="true">ㄧ→ㆪ→ㆳ→ㄧ<\/option>/,
   );
 });

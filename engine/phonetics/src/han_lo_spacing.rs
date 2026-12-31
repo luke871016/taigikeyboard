@@ -87,6 +87,57 @@ pub fn trailing_script(text: &str) -> BoundaryScript {
         .map_or(BoundaryScript::Other, classify_base_char)
 }
 
+/// True when `c` is a Latin letter (D6) or an ASCII digit `0`–`9`.
+fn is_han_lo_alphanumeric(c: char) -> bool {
+    is_latin_letter(c) || c.is_ascii_digit()
+}
+
+/// True when `text` opens (ignoring leading combining marks) with a Latin
+/// letter (D6) or an ASCII digit `0`–`9`. Used by cursor look-around Han-Lo
+/// leading-space prepend across commits and idle keys (`我` + `q` → `我 q`,
+/// `我` + `1` → `我 1`, `我` + `110` → `我 110`); [`BoundaryScript`] and
+/// single-entry dictionary formatting keep digits as [`BoundaryScript::Other`]
+/// (D6, e.g. `角1` stays `角1`).
+pub fn starts_with_han_lo_alphanumeric(text: &str) -> bool {
+    text.chars()
+        .find(|&c| !is_combining_mark(c))
+        .is_some_and(is_han_lo_alphanumeric)
+}
+
+/// True when `text` ends (ignoring trailing combining marks) with a Latin
+/// letter (D6) or an ASCII digit `0`–`9`. Symmetric counterpart to
+/// [`starts_with_han_lo_alphanumeric`] for cursor look-around Han-Lo
+/// leading-space prepend (`100|` + `箍` → `100 箍`).
+pub fn ends_with_han_lo_alphanumeric(text: &str) -> bool {
+    text.chars()
+        .rev()
+        .find(|&c| !is_combining_mark(c))
+        .is_some_and(is_han_lo_alphanumeric)
+}
+
+/// True when `text` opens (ignoring leading combining marks) with an ASCII
+/// digit `0`–`9`.
+pub fn starts_with_ascii_digit(text: &str) -> bool {
+    text.chars()
+        .find(|&c| !is_combining_mark(c))
+        .is_some_and(|c| c.is_ascii_digit())
+}
+
+/// True when `text` ends (ignoring trailing combining marks) with an ASCII
+/// digit `0`–`9`.
+pub fn ends_with_ascii_digit(text: &str) -> bool {
+    text.chars()
+        .rev()
+        .find(|&c| !is_combining_mark(c))
+        .is_some_and(|c| c.is_ascii_digit())
+}
+
+/// True when `text` opens (ignoring leading combining marks) with a Hanji
+/// scalar (D6).
+pub fn starts_with_hanji(text: &str) -> bool {
+    leading_script(text) == BoundaryScript::Hanji
+}
+
 /// True when `left` and `right` meet across a Hanji↔Latin transition (D6).
 pub fn is_han_lo_boundary(left: &str, right: &str) -> bool {
     matches!(
@@ -94,6 +145,16 @@ pub fn is_han_lo_boundary(left: &str, right: &str) -> bool {
         (BoundaryScript::Hanji, BoundaryScript::Latin)
             | (BoundaryScript::Latin, BoundaryScript::Hanji)
     )
+}
+
+/// True when `left` and `right` meet across a Hanji↔alphanumeric boundary
+/// (D6 Latin letters plus ASCII digits `0`–`9` opposite Hanji). Used by
+/// cursor look-around prepend, mid-composition confirmation inserts, and
+/// multi-segment continuous joins; [`is_han_lo_boundary`] and single-entry
+/// dictionary formatting remain Latin↔Hanji only (D6).
+pub fn is_han_lo_alphanumeric_boundary(left: &str, right: &str) -> bool {
+    (trailing_script(left) == BoundaryScript::Hanji && starts_with_han_lo_alphanumeric(right))
+        || (ends_with_han_lo_alphanumeric(left) && leading_script(right) == BoundaryScript::Hanji)
 }
 
 /// Inserts word-aware Han-Lo separators at adjacent Hanji↔Latin boundaries (D2, D6, D7).
@@ -248,6 +309,118 @@ mod tests {
     }
 
     #[test]
+    fn han_lo_alphanumeric_accepts_latin_and_ascii_digits_without_changing_d6() {
+        for text in [
+            "q",
+            "W",
+            "é",
+            "ⁿ",
+            "ᴺ",
+            "\u{0301}a",
+            "a\u{0301}",
+            "3C",
+            "角1",
+        ] {
+            assert!(ends_with_han_lo_alphanumeric(text), "ends: {text:?}");
+        }
+        for text in [
+            "q",
+            "W",
+            "é",
+            "ⁿ",
+            "ᴺ",
+            "\u{0301}a",
+            "a\u{0301}",
+            "100",
+            "3C",
+        ] {
+            assert!(starts_with_han_lo_alphanumeric(text), "starts: {text:?}");
+        }
+        assert!(ends_with_han_lo_alphanumeric("0\u{0301}"));
+        assert!(starts_with_han_lo_alphanumeric("\u{0301}0"));
+        for d in '0'..='9' {
+            let s = d.to_string();
+            assert!(starts_with_han_lo_alphanumeric(&s), "starts: {s:?}");
+            assert!(ends_with_han_lo_alphanumeric(&s), "ends: {s:?}");
+            assert_eq!(leading_script(&s), BoundaryScript::Other, "{s:?}");
+            assert_eq!(trailing_script(&s), BoundaryScript::Other, "{s:?}");
+        }
+        for excluded in [
+            "０", "５", "²", "①", "٣", "-", "·", "(", "我", "ㄅ", " ", "", "\u{0301}",
+        ] {
+            assert!(
+                !starts_with_han_lo_alphanumeric(excluded),
+                "starts: {excluded:?}"
+            );
+            assert!(
+                !ends_with_han_lo_alphanumeric(excluded),
+                "ends: {excluded:?}"
+            );
+        }
+        assert!(starts_with_hanji("箍"));
+        assert!(starts_with_hanji("啥mih"));
+        assert!(starts_with_hanji("\u{0301}𣍐"));
+        assert!(!starts_with_hanji("100箍"));
+        assert!(!starts_with_hanji("guá"));
+        assert!(!starts_with_hanji(""));
+    }
+
+    #[test]
+    fn ascii_digit_and_han_lo_alphanumeric_boundary_helpers() {
+        for d in '0'..='9' {
+            let s = d.to_string();
+            assert!(starts_with_ascii_digit(&s), "starts: {s:?}");
+            assert!(ends_with_ascii_digit(&s), "ends: {s:?}");
+        }
+        assert!(starts_with_ascii_digit("\u{0301}0"));
+        assert!(ends_with_ascii_digit("0\u{0301}"));
+        assert!(starts_with_ascii_digit("100箍"));
+        assert!(ends_with_ascii_digit("角1"));
+        for excluded in [
+            "０", "５", "²", "①", "٣", "a", "é", "我", "-", "·", " ", "", "\u{0301}",
+        ] {
+            assert!(!starts_with_ascii_digit(excluded), "starts: {excluded:?}");
+            assert!(!ends_with_ascii_digit(excluded), "ends: {excluded:?}");
+        }
+
+        // Hanji <-> Digit / Latin are true.
+        for (left, right) in [
+            ("我", "1"),
+            ("打", "110"),
+            ("我", "guá"),
+            ("100", "箍"),
+            ("角1", "錢"),
+            ("guá", "箍"),
+            ("0\u{0301}", "箍"),
+            ("我", "\u{0301}0"),
+        ] {
+            assert!(
+                is_han_lo_alphanumeric_boundary(left, right),
+                "expected true: ({left:?}, {right:?})"
+            );
+        }
+        // Digit <-> Latin, Digit <-> Digit, Latin <-> Latin, full-width, and hyphens/dots are false.
+        for (left, right) in [
+            ("100", "khoo"),
+            ("phah", "110"),
+            ("110", "119"),
+            ("guá", "lâi"),
+            ("我", "５"),
+            ("５", "箍"),
+            ("110", "--ah"),
+            ("110", "·ah"),
+            ("我-", "0"),
+            ("", "0"),
+            ("0", ""),
+        ] {
+            assert!(
+                !is_han_lo_alphanumeric_boundary(left, right),
+                "expected false: ({left:?}, {right:?})"
+            );
+        }
+    }
+
+    #[test]
     fn formats_in_word_and_cross_word_han_lo_entries_per_d7() {
         let fmt = |text, tl, joiner| format_han_lo_boundaries(text, tl, joiner).into_owned();
 
@@ -318,6 +491,8 @@ mod tests {
             ("邊·a", Some("pinn--a")),
             ("我 ·ah", Some("guá--ah")),
             ("oo-mú 卵", Some("oo-mú-nn̄g")),
+            // Single-entry D6 formatting keeps digit boundaries untouched
+            // (cross-commit / idle look-around handles `100|` + `箍` → `100 箍`).
             ("角1", Some("kak-it")),
             ("第1名", Some("tē-it-miâ")),
             ("100箍", Some("tsit-pah-khoo")),

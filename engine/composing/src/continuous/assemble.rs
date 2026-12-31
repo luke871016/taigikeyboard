@@ -162,13 +162,17 @@ fn apply_hanji_display(
     mode: phonetics::InputMode,
     han_lo_in_word_joiner: Option<&str>,
 ) {
-    let renders = khinsiann || mode == phonetics::InputMode::Poj;
+    let options_base = phonetics::api::HanjiDisplayOptions {
+        khinsiann,
+        poj_roman: false,
+        han_lo_in_word_joiner,
+    };
+    let renders = options_base.is_active() || mode == phonetics::InputMode::Poj;
     let has_leading_literal = !leading_literal.is_empty();
-    let has_han_lo = han_lo_in_word_joiner.is_some();
     // A buffer typed without a capital has no case to raise: the common path
     // stays a render-only (or no-op) pass.
     let recases = raw.chars().any(char::is_uppercase);
-    if !renders && !recases && !has_leading_literal && !has_han_lo {
+    if !renders && !recases && !has_leading_literal {
         return;
     }
     for cand in candidates {
@@ -176,13 +180,16 @@ fn apply_hanji_display(
             continue;
         };
         if renders {
+            let options = phonetics::api::HanjiDisplayOptions {
+                poj_roman: shows_poj_roman_in_hanji(mode, cand.is_custom),
+                ..options_base
+            };
             if let std::borrow::Cow::Owned(rendered) =
                 phonetics::api::render_hanji_display_with_leading(
                     hanji,
                     &cand.canonical_tl,
-                    khinsiann,
                     leading,
-                    shows_poj_roman_in_hanji(mode, cand.is_custom),
+                    options,
                 )
             {
                 *hanji = rendered;
@@ -200,13 +207,6 @@ fn apply_hanji_display(
             let seg = raw.get(start as usize..end as usize).unwrap_or("");
             if let std::borrow::Cow::Owned(raised) = recase_hanji(hanji, seg, cand.is_custom) {
                 *hanji = raised;
-            }
-        }
-        if let Some(joiner) = han_lo_in_word_joiner {
-            if let std::borrow::Cow::Owned(spaced) =
-                phonetics::api::format_han_lo_boundaries(hanji, Some(&cand.canonical_tl), joiner)
-            {
-                *hanji = spaced;
             }
         }
     }
@@ -259,7 +259,7 @@ pub(crate) fn assemble_candidates(
     let syllable_joiner = config.rendered_syllable_joiner();
     let han_lo_auto_space = config.effective_han_lo_auto_space();
     let han_lo_in_word_joiner = config.effective_han_lo_in_word_joiner();
-    let force_lowercase_nasal_marker = config.force_lowercase_nasal_marker;
+    let nasal_marker_case_mode = phonetics::case_transform::nasal_marker_case_mode(config);
     let dedupe_commit_hanji = super::dedupe::should_dedupe_commit_hanji(config, mode);
     let khinsiann_in_hanji = config.khinsiann_in_hanji;
     let raw_leading_run = crate::nailed::typed_separator_run(raw);
@@ -324,6 +324,7 @@ pub(crate) fn assemble_candidates(
                     .then(|| build_partial_prefix_key(raw, mode).map(|(_, key)| key))
                     .flatten(),
                 khinsiann_in_hanji,
+                han_lo_in_word_joiner,
                 roman_twins,
             });
 
@@ -553,7 +554,7 @@ pub(crate) fn assemble_candidates(
                             prev_in_neutral,
                             at_buffer_start,
                             han_lo_auto_space,
-                            han_lo_in_word_joiner,
+                            !config.is_tps_layout(),
                         )
                     }) {
                         let composed_from_edges = slot0.edge_count >= 2;
@@ -578,7 +579,6 @@ pub(crate) fn assemble_candidates(
                             bitmask: 0,
                             user_weight: slot0.user_weight,
                             context_rank: ranking::CONTEXT_RANK_NONE,
-                            space_tone_rank: 0,
                             coverage_kind: slot0.coverage_kind,
                             is_custom: slot0.is_custom,
                         };
@@ -633,42 +633,74 @@ pub(crate) fn assemble_candidates(
                         let exact_idx = c
                             .iter()
                             .position(|x| is_same_full_span_word(x) && x.roman == slot0_cand.roman);
+                        let collision_opts = phonetics::api::HanjiDisplayOptions {
+                            khinsiann: khinsiann_in_hanji,
+                            poj_roman: false,
+                            han_lo_in_word_joiner,
+                        };
+                        let custom_identity_idx = (!slot0_cand.is_custom)
+                            .then(|| {
+                                c.iter().position(|x| {
+                                    x.coverage_kind == COVERAGE_KIND_FULL
+                                        && x.consumed_span == slot0_cand.consumed_span
+                                        && x.is_custom
+                                        && (x.canonical_tl == slot0_cand.canonical_tl
+                                            || x.roman == slot0_cand.roman)
+                                        && match (&x.hanji, &slot0_cand.hanji) {
+                                            (None, None) => true,
+                                            (Some(_), Some(_)) => {
+                                                x.hanji == slot0_cand.hanji
+                                                    || phonetics::api::render_hanji_display(
+                                                        &x.display_text,
+                                                        &x.canonical_tl,
+                                                        collision_opts,
+                                                    ) == phonetics::api::render_hanji_display(
+                                                        &slot0_cand.display_text,
+                                                        &slot0_cand.canonical_tl,
+                                                        collision_opts,
+                                                    )
+                                            }
+                                            _ => false,
+                                        }
+                                })
+                            })
+                            .flatten();
                         let same_reading_idx = c.iter().position(|x| {
                             is_same_full_span_word(x)
                                 && roman_reading_eq(&x.roman, &slot0_cand.roman)
                         });
-                        walker_slot0_is_sentence =
-                            composed_from_edges && same_reading_idx.is_none();
-                        if let Some(i) = exact_idx {
-                            slot0_cand.space_tone_rank = c[i].space_tone_rank;
-                        }
-                        if let Some(i) = exact_idx.filter(|_| !slot0_cand.is_custom) {
+                        walker_slot0_is_sentence = composed_from_edges
+                            && same_reading_idx.is_none()
+                            && custom_identity_idx.is_none();
+                        if let Some(i) = exact_idx.filter(|_| custom_identity_idx.is_none()) {
                             let twin = &c[i];
-                            slot0_cand.rowid = twin.rowid;
-                            slot0_cand.score = twin.score;
-                            slot0_cand.frequency = twin.frequency;
-                            slot0_cand.walker_cost = twin.walker_cost;
-                            slot0_cand.bitmask = twin.bitmask;
-                            slot0_cand.syllable_count = twin.syllable_count;
                             if twin.user_weight > slot0_cand.user_weight {
                                 slot0_cand.user_weight = twin.user_weight;
                             }
                             if twin.context_rank < slot0_cand.context_rank {
                                 slot0_cand.context_rank = twin.context_rank;
                             }
+                            if !slot0_cand.is_custom {
+                                slot0_cand.rowid = twin.rowid;
+                                slot0_cand.score = twin.score;
+                                slot0_cand.frequency = twin.frequency;
+                                slot0_cand.walker_cost = twin.walker_cost;
+                                slot0_cand.bitmask = twin.bitmask;
+                                slot0_cand.syllable_count = twin.syllable_count;
+                            }
                         }
-                        let promote_idx = same_reading_idx
-                            .filter(|_| !slot0_cand.is_custom && exact_idx.is_none());
-                        // Slot 0 is either the promoted canonical dict row
-                        // (removed from its current position) or the synth.
-                        // Both then run the SAME dedupe — same word identity
-                        // or same recased roman, as [`retain_absent_from`] —
-                        // + `insert(0, …)` so slot 0 stays unique. The
-                        // identity half is a defensive mirror here: the
-                        // walker's edge pick and the lexicon list run the
-                        // same dedupe (a custom row replaces its dictionary
-                        // twin in both), so today slot 0 and its leftover
-                        // twin always share the recased roman.
+                        let promote_idx = custom_identity_idx.or_else(|| {
+                            same_reading_idx
+                                .filter(|_| !slot0_cand.is_custom && exact_idx.is_none())
+                        });
+                        // Slot 0 is either a promoted full-span row (a custom
+                        // row saved in another romanization that replaced its
+                        // builtin twin in `c` by `canonical_tl` even when the
+                        // walker's mode-keyed edge lookup did not see it, or a
+                        // canonical dict row promoted over a space-joined
+                        // synth) or the synth itself. Both then run the same
+                        // identity / roman dedupe (as [`retain_absent_from`]) +
+                        // `insert(0, …)` so slot 0 stays unique.
                         let slot0 = match promote_idx {
                             Some(i) => c.remove(i),
                             None => slot0_cand,
@@ -689,7 +721,7 @@ pub(crate) fn assemble_candidates(
                                 });
                         }
                         // A one-word path is one word like any other row, so it
-                        // joins the thirteen stages (ranking-lab proposal, 2026-11):
+                        // joins the twelve stages (ranking-lab proposal, 2026-11):
                         // a word picked through the abbreviation `kip` can pass
                         // 級, then the Step 4d post-pass places it. A path of
                         // several words stays pinned at slot 0.
@@ -1043,8 +1075,9 @@ pub(crate) fn assemble_candidates(
         // from `roman`) are POJ. `display_text` (the canonical
         // commit + `user_frequency.db` key) is deliberately
         // untouched; `hanji` was rendered at Step 3
-        // (`apply_hanji_display`). No-op for TL / English /
-        // (legacy-mapped) TPS.
+        // (`apply_hanji_display`). TL and TPS need no pass here: a
+        // custom row's `roman` is already TL
+        // (`lexicon` `custom_candidate_roman`), as a dictionary row's is.
         if mode == phonetics::InputMode::Poj {
             for cand in &mut candidates {
                 cand.roman = recase_tl_as_poj_display(&cand.roman);
@@ -1084,12 +1117,15 @@ pub(crate) fn assemble_candidates(
         // rule the preedit follows (`normalize_tone`), triggered by the
         // marker, not the mode. `raise_case` leaves the marker as stored,
         // so without this a Caps Lock strip read `SIAⁿ` under a `SIAᴺ`
-        // preedit.
+        // preedit. Under `FollowFirstN`, each marker aligns with its typed
+        // `nn`/`nN`/`Nn`/`NN` pair in the candidate's consumed raw span.
         for cand in &mut candidates {
+            let raw_slice = raw.get(cand.consumed_span.0 as usize..cand.consumed_span.1 as usize);
             if let std::borrow::Cow::Owned(roman) =
-                phonetics::case_transform::apply_nasal_marker_case(
+                phonetics::case_transform::apply_nasal_marker_case_with_raw(
                     &cand.roman,
-                    force_lowercase_nasal_marker,
+                    raw_slice,
+                    nasal_marker_case_mode,
                 )
             {
                 cand.roman = roman;
@@ -1099,9 +1135,10 @@ pub(crate) fn assemble_candidates(
             // only ever touches those.
             if let Some(hanji) = &cand.hanji {
                 if let std::borrow::Cow::Owned(hanji) =
-                    phonetics::case_transform::apply_nasal_marker_case(
+                    phonetics::case_transform::apply_nasal_marker_case_with_raw(
                         hanji,
-                        force_lowercase_nasal_marker,
+                        raw_slice,
+                        nasal_marker_case_mode,
                     )
                 {
                     cand.hanji = Some(hanji);
@@ -1125,22 +1162,8 @@ pub(crate) fn assemble_candidates(
         // slot is pinned ahead of this sort; a dictionary word the walker
         // reaches over several edges (`hoogua` → 予我) is a whole-input row
         // and leads with its tier.
-        // Within one length the front words can also honour the tone a TPS space
-        // writes (§17 case 4), which the sort key leaves out of their tier;
-        // the user's picks already lead and stay (a listed custom word always covers
-        // the whole input).
-        // Before the same-Hanji dedupe below, which keeps the first row: 二十
-        // typed `ㆢㄧ`␣`ㄗㄚㆴ˙` keeps `ji-tsa̍p`, not the likelier `jī-tsa̍p`.
         if shape == ListShape::Word {
-            candidates.sort_by_key(|candidate| {
-                let end = candidate.consumed_span.1;
-                let space_tone = if end == raw_len || candidate.user_weight > 0.0 {
-                    0
-                } else {
-                    candidate.space_tone_rank
-                };
-                (std::cmp::Reverse(end), space_tone)
-            });
+            candidates.sort_by_key(|candidate| std::cmp::Reverse(candidate.consumed_span.1));
         }
         // Same-commit-Hanji visual dedupe — when every cell displays and
         // commits plain Hanji alone (TPS layout/buffer or Hanji-first paired

@@ -37,7 +37,9 @@ final class ButtonFontProvider {
 
     /// KeyboardKit's standard size with the user scale, shrunk for multi-char keys to fit.
     private func fontSize(for action: KeyboardAction) -> CGFloat {
-        let baseFontSize = action.standardButtonFontSize(for: keyboardContext)
+        // `台` and `ABC` of the GoodTaigi grid have the size of `123` / `ABC`.
+        let sizedAction = action.isGoodTaigiSwitch ? .keyboardType(.alphabetic) : action
+        let baseFontSize = sizedAction.standardButtonFontSize(for: keyboardContext)
         let userScale = settings.keyFontSizeScale
 
         guard case let .character(char) = action else {

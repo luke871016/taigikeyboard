@@ -58,13 +58,14 @@ extension ActionHandler {
 
         // Taigi mode (POJ/TL/TPS) composing logic
 
-        // Standalone digit: commit directly without entering composing mode.
+        // Standalone digit: route through non-composing insertion so Han-Lo
+        // look-behind can prepend a leading space after Hanji (`我` + `1` → `我 1`).
         // Digits only enter composing as tone markers appended to existing romanization.
         if !composingManager.isComposing, processedChar.first?.isNumber == true {
             if nextWordController.isShowing {
                 nextWordController.clearDisplay()
             }
-            hostText.insert(processedChar)
+            insertNonComposingCharacter(processedChar)
             return true
         }
 
@@ -97,9 +98,11 @@ extension ActionHandler {
                 composingManager.appendCharacter(processedChar)
             }
         } else {
-            // Non-composing char (punctuation, symbols, etc.) → commit then output
-            if composingManager.isComposing {
+            // Non-composing char (punctuation, symbols, etc.) → commit then output (D14).
+            let wasComposing = composingManager.isComposing
+            if wasComposing {
                 commitCompositionWithLeadingHyphenSwallow()
+                applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: true)
             }
             // Model B §10.3: the engine commit (commitComposition→CommitRaw)
             // already applies the terminal next-word handshake (records the
@@ -112,7 +115,13 @@ extension ActionHandler {
             // NextWord generation so the in-flight prediction query is dropped
             // stale; it is a cheap no-op when nothing is showing.
             nextWordController.clearDisplay()
-            insertNonComposingCharacter(processedChar)
+            if wasComposing {
+                hostText.insert(processedChar)
+                composingManager.recordExternalCommit(processedChar)
+                didUpdateEngineAutoSpaceInEvent = true
+            } else {
+                insertNonComposingCharacter(processedChar)
+            }
             // Text going into the document without passing through a
             // composition is still context: a full stop typed here is what
             // ends the sentence the next-word learning would otherwise carry
@@ -129,6 +138,14 @@ extension ActionHandler {
         }
 
         return true
+    }
+
+    /// True when `text` starts with an ASCII digit (`0`–`9`), excluding
+    /// full-width and other Unicode numerals (`５`, `²`, `①`, `٣`).
+    // CROSS-PLATFORM INVARIANT — mirrors Android `TextInputKeyHandler.kt` `isAsciiDigit`.
+    static func isAsciiDigit(_ text: String) -> Bool {
+        guard let scalar = text.unicodeScalars.first else { return false }
+        return scalar.value >= 0x30 && scalar.value <= 0x39
     }
 
     /// Whether typing `char` spends a one-shot Shift: only a cased letter does.
@@ -151,34 +168,144 @@ extension ActionHandler {
     // CROSS-PLATFORM INVARIANT — mirrors Android
     // TextInputKeyHandler.commitNonComposingCharacter. Drift causes silent divergence.
     private func insertNonComposingCharacter(_ char: String) {
-        let isArmed = isAutoSpaceSwapArmed
-        let attaches = isArmed && RustEngineBridge.isAttachingPunctuation(char)
-        let joins = isArmed
-            && Self.joinerReplacesAutoSpace(
-                isEnglishMode: settings.inputMode == .english,
-                syllableSeparator: settings.syllableSeparator,
-            )
-            && RustEngineBridge.isJoinerPunctuation(char)
         let proxy = controllerContext.textDocumentProxy
-        // No-selection guard: with an active selection the preceding space is
-        // text before the selection, not an auto-space; the punctuation must
-        // replace the selection normally (Codex P2).
-        if attaches || joins,
-           (proxy.selectedText ?? "").isEmpty,
-           proxy.documentContextBeforeInput?.last == " "
-        {
-            let isSpaced = attaches && RustEngineBridge.isSpacedPunctuation(char)
-            hostText.deleteBackward()
-            hostText.insert(isSpaced ? char + " " : char)
-            // Re-armed on the space the swap just wrote, so `?!` chains keep
-            // swapping (`guá? ` + `!` → `guá?! `). A full-width mark or a
-            // joiner wrote no space.
-            if isSpaced {
-                armAutoSpaceSwap()
+        let isEnglish = settings.inputMode == .english
+        if isEnglish {
+            // D13: attaching punctuation swaps against an English pick's auto-space.
+            if wasEnglishAutoSpaceArmedAtEventStart,
+               settings.isAutoSpaceEnabled,
+               RustEngineBridge.isAttachingPunctuation(char),
+               (proxy.selectedText ?? "").isEmpty,
+               hostText.matchesArmedCaretAnchor(),
+               HostTextWriter.isSpaceOrOwnNbsp(proxy.documentContextBeforeInput?.last)
+            {
+                let docBefore = proxy.documentContextBeforeInput ?? ""
+                let docAfter = proxy.documentContextAfterInput
+                let charAfter = docAfter?.first.map(String.init) ?? ""
+                let isSpaced = RustEngineBridge.isSpacedPunctuation(char)
+                    && !Self.charAfterSuppressesTrailingSpace(charAfter)
+                let written = isSpaced ? char + " " : char
+                hostText.deleteBackward()
+                hostText.insert(written)
+                if isSpaced {
+                    englishAutoSpaceArmed = true
+                    hostText.snapshotArmedCaretAnchor(
+                        preWriteBefore: String(docBefore.dropLast()),
+                        writtenText: written,
+                        after: docAfter,
+                    )
+                } else {
+                    hostText.clearArmedCaretAnchor()
+                }
+                return
+            }
+            // D13: symmetric Han-Lo look-behind for Latin letters, ASCII digits, or Hanji (`我|` + `h` → `我 h`, `我|` + `1` → `我 1`, `100|` + `箍` → `100 箍`).
+            if settings.isAutoSpaceEnabled,
+               settings.isHanLoAutoSpaceEnabled,
+               char.first?.isLetter == true || Self.isAsciiDigit(char)
+            {
+                let hostCursor = hostText.cursorContext(caretMatchesArm: false)
+                let res = composingManager.resolveIdleKey(
+                    text: char,
+                    isBareSpace: false,
+                    isExternalText: true,
+                    hostCursor: hostCursor,
+                )
+                didUpdateEngineAutoSpaceInEvent = true
+                engineBareHanjiArmed = res.nextArm == .autoSpaceArmBareHanji
+                if res.action == .idleAutoSpacePrependLeadingSpaceToText {
+                    hostText.insert(res.replacementText)
+                    return
+                }
+            }
+            hostText.insert(char)
+            return
+        }
+
+        // A mark typed in the same event as the candidate before it (`insertGridMark`): the
+        // candidate is still held, so its auto space is swapped in the held text, not in the host.
+        if let hostCursor = hostText.heldCommitCursorContext() {
+            if engineSpaceArmed,
+               RustEngineBridge.isAttachingPunctuation(char) || RustEngineBridge.isJoinerPunctuation(char)
+            {
+                let res = composingManager.resolveIdleKey(
+                    text: char,
+                    isBareSpace: false,
+                    isExternalText: false,
+                    hostCursor: hostCursor,
+                )
+                if res.action == .idleAutoSpaceSwapPrecedingSpaceWithText {
+                    hostText.replaceHeldTrailingSpace(with: res.replacementText)
+                } else {
+                    hostText.insert(char)
+                }
+                applyEngineArm(res.nextArm, fromMarkedCommit: true)
+            } else {
+                hostText.insert(char)
+                composingManager.recordExternalCommit(char)
+                applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: true)
             }
             return
         }
+
+        // Attaching punctuation and the khinsiann `·` joiner when the engine has
+        // an armed space: delegate to `ResolveIdleKey` (op 47).
+        if wasEngineSpaceArmedAtEventStart,
+           RustEngineBridge.isAttachingPunctuation(char) || RustEngineBridge.isJoinerPunctuation(char)
+        {
+            let preBefore = proxy.documentContextBeforeInput ?? ""
+            let preAfter = proxy.documentContextAfterInput
+            let hostCursor = hostText.cursorContext(caretMatchesArm: hostText.matchesArmedCaretAnchor())
+            let res = composingManager.resolveIdleKey(
+                text: char,
+                isBareSpace: false,
+                isExternalText: false,
+                hostCursor: hostCursor,
+            )
+            if res.action == .idleAutoSpaceSwapPrecedingSpaceWithText {
+                hostText.deleteBackward()
+                hostText.insert(res.replacementText)
+                applyEngineArm(
+                    res.nextArm,
+                    fromMarkedCommit: false,
+                    preBefore: String(preBefore.dropLast()),
+                    written: res.replacementText,
+                    after: preAfter,
+                )
+                return
+            }
+            applyEngineArm(res.nextArm, fromMarkedCommit: false)
+            hostText.insert(char)
+            return
+        }
+
+        // Idle non-composing Latin letters, ASCII digits, or Hanji: symmetric Han-Lo look-behind prepend only.
+        if settings.isAutoSpaceEnabled,
+           settings.isHanLoAutoSpaceEnabled,
+           settings.inputMode != .tps,
+           char.first?.isLetter == true || Self.isAsciiDigit(char)
+        {
+            let hostCursor = hostText.cursorContext(caretMatchesArm: false)
+            let res = composingManager.resolveIdleKey(
+                text: char,
+                isBareSpace: false,
+                isExternalText: true,
+                hostCursor: hostCursor,
+            )
+            applyEngineArm(res.nextArm, fromMarkedCommit: false)
+            if res.action == .idleAutoSpacePrependLeadingSpaceToText {
+                hostText.insert(res.replacementText)
+                return
+            }
+            hostText.insert(char)
+            return
+        }
+
         hostText.insert(char)
+        if wasEngineSpaceArmedAtEventStart || engineBareHanjiArmed {
+            composingManager.recordExternalCommit(char)
+            applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: false)
+        }
     }
 
     // MARK: - Space
@@ -211,6 +338,8 @@ extension ActionHandler {
             // commit, so the host gets one write (`HostTextWriter`, #352).
             commitCompositionWithLeadingHyphenSwallow()
             hostText.insert(" ")
+            composingManager.recordExternalCommit(" ")
+            applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: true)
             nextWordController.clearDisplay()
         } else if let period = insertSpaceOrDoubleSpacePeriod(isFullWidthPunctuation: settings.isFullWidthPunctuation) {
             // The period ends the sentence for next-word learning, as a typed one would (§40).
@@ -246,18 +375,52 @@ extension ActionHandler {
     // CROSS-PLATFORM INVARIANT — mirrors Android TextInputKeyHandler.DOUBLE_SPACE_LOOKBEHIND (UTF-16 units).
     private static let doubleSpaceLookbehind = 2
 
+    /// Returns the double-space-to-period lookbehind slice, normalizing a
+    /// trailing own-armed `\u{00A0}` back to ASCII `" "` only when the prior
+    /// swallowed idle Space proved it was our auto-inserted space.
+    static func doubleSpacePeriodLookbehind(context: String, wasOwnNbsp: Bool) -> String {
+        let normalized = (wasOwnNbsp && context.last == "\u{00A0}")
+            ? String(context.dropLast()) + " "
+            : context
+        return String(normalized.suffix(doubleSpaceLookbehind))
+    }
+
     @discardableResult
     private func insertSpaceOrDoubleSpacePeriod(isFullWidthPunctuation: Bool) -> String? {
         let proxy = controllerContext.textDocumentProxy
-        if isAutoSpaceSwapArmed {
-            let hasSelection = !(proxy.selectedText ?? "").isEmpty
-            let textBeforeCaret = hasSelection ? nil : proxy.documentContextBeforeInput
-            if Self.shouldSwallowIdleSpace(
-                isAutoSpaceSwapArmed: true,
-                hasSelection: hasSelection,
-                textBeforeCaret: textBeforeCaret,
-            ) {
-                notePlainSpace()
+        if settings.inputMode == .english {
+            if wasEnglishAutoSpaceArmedAtEventStart, settings.isAutoSpaceEnabled {
+                let hasSelection = !(proxy.selectedText ?? "").isEmpty
+                let textBeforeCaret = hasSelection ? nil : proxy.documentContextBeforeInput
+                let caretMatchesArm = hostText.matchesArmedCaretAnchor()
+                let normalizedBefore: String? = (caretMatchesArm && textBeforeCaret?.last == "\u{00A0}")
+                    ? textBeforeCaret.map { String($0.dropLast()) + " " }
+                    : textBeforeCaret
+                if caretMatchesArm,
+                   Self.shouldSwallowIdleSpace(
+                       isAutoSpaceSwapArmed: true,
+                       hasSelection: hasSelection,
+                       textBeforeCaret: normalizedBefore,
+                   )
+                {
+                    hostText.clearArmedCaretAnchor()
+                    notePlainSpace(wasOwnNbsp: textBeforeCaret?.last == "\u{00A0}")
+                    return nil
+                }
+            }
+        } else if wasEngineSpaceArmedAtEventStart {
+            let rawBeforeLast = proxy.documentContextBeforeInput?.last
+            let caretMatchesArm = hostText.matchesArmedCaretAnchor()
+            let hostCursor = hostText.cursorContext(caretMatchesArm: caretMatchesArm)
+            let res = composingManager.resolveIdleKey(
+                text: " ",
+                isBareSpace: true,
+                isExternalText: false,
+                hostCursor: hostCursor,
+            )
+            applyEngineArm(res.nextArm, fromMarkedCommit: false)
+            if res.action == .idleAutoSpaceSwallowPrecedingSpaceOnly {
+                notePlainSpace(wasOwnNbsp: caretMatchesArm && rawBeforeLast == "\u{00A0}")
                 return nil
             }
         }
@@ -265,7 +428,10 @@ extension ActionHandler {
         let replacement: String? = if let millis = millisSincePlainSpace,
                                       let context = proxy.documentContextBeforeInput,
                                       let period = RustEngineBridge.doubleSpacePeriod(
-                                          textBeforeCaret: String(context.suffix(Self.doubleSpaceLookbehind)),
+                                          textBeforeCaret: Self.doubleSpacePeriodLookbehind(
+                                              context: context,
+                                              wasOwnNbsp: plainSpaceWasOwnNbspAtEventStart,
+                                          ),
                                           millisSincePlainSpace: millis,
                                           fullWidth: isFullWidthPunctuation,
                                       ),
@@ -274,6 +440,10 @@ extension ActionHandler {
             period
         } else {
             nil
+        }
+        if engineBareHanjiArmed {
+            composingManager.disarmAutoSpace()
+            applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: false)
         }
         guard let replacement else {
             hostText.insert(" ")
@@ -365,17 +535,24 @@ extension ActionHandler {
             // runs the action (CROSS-PLATFORM INVARIANT — mirrors Android
             // TextInputKeyHandler.handleEnter).
             if isActionField {
+                if case let .finalized(_, _, _, appendsTrailingSpace, nextArm) = outcome {
+                    if appendsTrailingSpace {
+                        composingManager.disarmAutoSpace()
+                        applyEngineArm(.autoSpaceArmNone, fromMarkedCommit: true)
+                    } else {
+                        applyEngineArm(nextArm, fromMarkedCommit: true)
+                    }
+                }
                 return true
             }
 
-            // Auto-space follows what the commit WROTE, as the engine judged it
-            // (`CommitResolution.earns_auto_space`: romanization off the TPS
-            // input mode, no trailing hyphen); the gate is Auto-Space alone, as a
-            // raw commit is no bracket unit. A commit that wrote nothing earns
-            // nothing (CROSS-PLATFORM INVARIANT — mirrors Android
-            // TextInputKeyHandler.handleEnter and the desktops).
-            if case let .finalized(earnsAutoSpace, _) = outcome {
-                appendAutoSpace(ifEarned: earnsAutoSpace && settings.isAutoSpaceEnabled)
+            // Auto-space follows what the engine judged for this commit
+            // (`CommitResolution.appends_trailing_space` / `next_arm`).
+            if case let .finalized(_, _, _, appendsTrailingSpace, nextArm) = outcome {
+                if appendsTrailingSpace {
+                    hostText.insert(" ")
+                }
+                applyEngineArm(nextArm, fromMarkedCommit: true)
             }
             return true
         } else {

@@ -4,6 +4,19 @@ import XCTest
 
 /// The grid's labels never touch each other or leave the key, whatever the script, options or key size.
 final class GoodTaigiKeyLabelsTests: XCTestCase {
+    func testPunctuationSkipsOnlyAnEqualSpanLiteralInHanjiMode() {
+        let echo = AutocompleteSuggestion(text: "likamtsai", title: "likamtsai", subtitle: nil, additionalInfo: ["consumedBytes": "9"])
+        let phrase = AutocompleteSuggestion(text: "lí kám tsai", title: "lí kám tsai", subtitle: "你敢知", additionalInfo: ["consumedBytes": "9", "hanji": "你敢知"])
+        let part = AutocompleteSuggestion(text: "li̍k", title: "li̍k", subtitle: "綠", additionalInfo: ["consumedBytes": "3", "hanji": "綠"])
+        let roman = AutocompleteSuggestion(text: "lí kám tsai", title: "lí kám tsai", subtitle: nil, additionalInfo: ["consumedBytes": "9", "cellScript": "roman"])
+        XCTAssertEqual(GoodTaigiKeys.punctuationChoice([roman, phrase], selected: 0, hanji: true), 0)
+        let words = [echo, phrase, part]
+        XCTAssertEqual(GoodTaigiKeys.punctuationChoice(words, selected: 0, hanji: true), 1)
+        XCTAssertEqual(GoodTaigiKeys.punctuationChoice(words, selected: 0, hanji: false), 0)
+        XCTAssertEqual(GoodTaigiKeys.punctuationChoice(words, selected: 2, hanji: true), 2)
+        XCTAssertEqual(GoodTaigiKeys.punctuationChoice([echo, part], selected: 0, hanji: true), 0)
+    }
+
     /// iPhone portrait, narrow one-handed, landscape and iPad keys.
     private static let sizes = [CGSize(width: 68, height: 48), CGSize(width: 50, height: 48), CGSize(width: 120, height: 31), CGSize(width: 150, height: 70)]
 
@@ -23,31 +36,34 @@ final class GoodTaigiKeyLabelsTests: XCTestCase {
         }
     }
 
-    func testGoodTaigiKeyLabels_englishAndNumberPages_labelsStayApartInsideTheKey() throws {
-        for page in [Taigi_Engine_GoodTaigiPage.english, .number] {
-            for hanji in [false, true] {
-                var request = Taigi_Engine_GoodTaigiStroke()
-                request.key = -1
-                request.page = page
-                request.mode = InputMode.tl.rawValue
-                request.hanji = hanji
-                try assertApart(request, "\(page) hanji=\(hanji)")
+    func testShowsGrid_forTheTaigiLettersOnly() {
+        for mode in GoodTaigiCard.modes {
+            XCTAssertTrue(GoodTaigiKeys.showsGrid(for: .alphabetic, mode: mode))
+            for type in [Keyboard.KeyboardType.numeric, .symbolic, .emojis] {
+                XCTAssertFalse(GoodTaigiKeys.showsGrid(for: type, mode: mode))
             }
         }
-    }
-
-    func testGoodTaigiKeys_pageFollowsTheKeyboardPageAndScript() {
-        for mode in GoodTaigiCard.modes {
-            XCTAssertEqual(GoodTaigiKeys.page(for: .alphabetic, mode: mode), .taigi)
-            XCTAssertEqual(GoodTaigiKeys.page(for: .numeric, mode: mode), .number)
-        }
-        XCTAssertEqual(GoodTaigiKeys.page(for: .alphabetic, mode: .english), .english)
-        XCTAssertEqual(GoodTaigiKeys.page(for: .numeric, mode: .english), .number)
-        XCTAssertNil(GoodTaigiKeys.page(for: .emojis, mode: .tl))
+        XCTAssertFalse(GoodTaigiKeys.showsGrid(for: .alphabetic, mode: .english))
+        XCTAssertFalse(GoodTaigiKeys.showsGrid(for: .numeric, mode: .english))
     }
 
     func testStackingSides_splitsTwoLettersButKeepsALoneSlash() {
         XCTAssertEqual(GoodTaigiKeyLabels.stackingSides(["1", "ㆡ/ㆢ", "", "", "", "/", "", "", ""]), ["1", "ㆡ\nㆢ", "", "", "", "/", "", "", ""])
+    }
+
+    func testFontType_everyToneMarkHasAWidthInEveryKeyFont() throws {
+        XCTAssertNotNil(UIFont(name: KeyboardFonts.openHuninnFontName, size: 20), "the bundled font is not registered")
+        var request = Taigi_Engine_GoodTaigiStroke()
+        request.key = -1
+        request.mode = InputMode.tps.rawValue
+        let labels = try XCTUnwrap(RustEngineBridge.goodTaigi(request)).labels
+        for fontType in FontType.allCases {
+            for label in labels[16 * 9 ..< 17 * 9] {
+                let font = KeyboardFonts.uiFont(for: GoodTaigiKeyLabels.fontType(for: label, in: fontType), size: 12)
+                XCTAssertGreaterThan((label as NSString).size(withAttributes: [.font: font]).width, 0, "\(label) in \(fontType)")
+            }
+        }
+        XCTAssertEqual(GoodTaigiKeyLabels.fontType(for: "ㄅ", in: .openHuninn), .openHuninn)
     }
 
     func testPlace_fontScale_resizesALabelWithRoomToSpare() {

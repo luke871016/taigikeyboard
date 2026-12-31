@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.siansiansu.taigikeyboard.R
 import com.siansiansu.taigikeyboard.engine.RustEngineBridge
 import com.siansiansu.taigikeyboard.engine.goodTaigi
-import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage
 import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiStroke
 import com.siansiansu.taigikeyboard.ime.text.key.KeyCode
 import com.siansiansu.taigikeyboard.ime.text.key.KeyData
@@ -38,6 +37,7 @@ import com.siansiansu.taigikeyboard.ime.text.layout.GoodTaigiArrangement
 import com.siansiansu.taigikeyboard.ime.theme.getColorFromAttr
 
 internal const val GOOD_TAIGI_COLUMNS = 5
+
 private const val ROWS = 4
 internal const val GOOD_TAIGI_KEYS = GOOD_TAIGI_COLUMNS * ROWS
 
@@ -47,10 +47,13 @@ internal const val DELETE_KEY = 4
 private const val NUMBERS_KEY = 5
 internal const val SCRIPT_KEY = 9
 internal const val SHIFT_KEY = 10
-internal const val SPACE_KEY = 14
 internal const val EMOJI_KEY = 15
+internal const val TONE_KEY = 16
 internal const val SHORTCUT_KEY = 17
 internal const val RETURN_KEY = 19
+
+/** How much text before the caret ↻ reads for the letters it repeats. */
+internal const val COMMITTED_LOOKBEHIND = 32
 
 /**
  * Whether a quick touch of [key], where the last stroke landed, goes on with that stroke ([endpoint], the
@@ -107,25 +110,19 @@ internal fun GoodTaigiKeys(
             .background(if (appearance.colorSettings.background != null) Color.Transparent else background),
     ) {
         if (labels.size != GOOD_TAIGI_KEYS * GoodTaigiKeyLabels.SLOTS) return@Box
-        val joinsSpace = request.page == GoodTaigiPage.GOOD_TAIGI_PAGE_ENGLISH && settings.arrangement.joinsEnglishSpace
         for (i in 0 until GOOD_TAIGI_KEYS) {
-            val key = settings.arrangement.keyAt(i, request.left, request.page) ?: continue
-            val isJoinedSpace = joinsSpace && key == SPACE_KEY
-            // The upper place of a joined space key is covered by the lower one.
-            if (isJoinedSpace && GoodTaigiArrangement.row(i) != GoodTaigiArrangement.row(settings.arrangement.placeOf(SPACE_KEY))) continue
+            val key = settings.arrangement.keyAt(i, request.left) ?: continue
             // 文/A keeps its place in the grid but shows nothing where it could flip nothing.
-            val isBlank = key == SCRIPT_KEY && (!appearance.isScriptToggleAvailable || request.mode == "english")
+            val isBlank = key == SCRIPT_KEY && !appearance.isScriptToggleAvailable
             val all = if (isBlank) List(GoodTaigiKeyLabels.SLOTS) { "" } else labels.subList(key * GoodTaigiKeyLabels.SLOTS, (key + 1) * GoodTaigiKeyLabels.SLOTS)
             val left = with(density) { (i % GOOD_TAIGI_COLUMNS * pitchX + dimensions.keyMarginH).toDp() }
-            val row = if (isJoinedSpace) i / GOOD_TAIGI_COLUMNS - 1 else i / GOOD_TAIGI_COLUMNS
-            val top = with(density) { (row * pitchY + dimensions.keyMarginV).toDp() }
+            val top = with(density) { (i / GOOD_TAIGI_COLUMNS * pitchY + dimensions.keyMarginV).toDp() }
             GoodTaigiKey(
                 key = key,
                 labels = if (settings.showsHints) all else listOf(all[0]) + List(GoodTaigiKeyLabels.SLOTS - 1) { "" },
-                size = if (isJoinedSpace) keySize.copy(height = keySize.height + with(density) { pitchY.toDp().value }) else keySize,
+                size = keySize,
                 isBlank = isBlank,
-                isSwitchedOn = request.page == GoodTaigiPage.GOOD_TAIGI_PAGE_TAIGI &&
-                    (key == LETTERS_KEY && settings.hasLetters || key == NUMBERS_KEY && settings.hasDigits),
+                isSwitchedOn = key == LETTERS_KEY && settings.hasLetters || key == NUMBERS_KEY && settings.hasDigits,
                 appearance = appearance,
                 palette = palette,
                 isPreview = isPreview,
@@ -150,6 +147,7 @@ private fun GoodTaigiKey(
     val colors = appearance.colorSettings
     val data = remember(key, isBlank) { if (isBlank) KeyData(0) else keyData(key) }
     val isFunction = isFunctionKey(data)
+    val customFill = if (isFunction || key == RETURN_KEY) colors.specialKeyFillColor else colors.normalKeyFillColor
     val fill =
         resolveBackgroundColor(
             themeColors = palette,
@@ -157,7 +155,7 @@ private fun GoodTaigiKey(
             isFunctionKey = isFunction,
             pressed = false,
             isFullWidthPunctuation = appearance.isFullWidthPunctuation,
-            customFill = if (isFunction || key == RETURN_KEY) colors.specialKeyFillColor else colors.normalKeyFillColor,
+            customFill = customFill,
         )
     val tapVisual =
         when (key) {
@@ -213,7 +211,7 @@ internal fun GoodTaigiKeyLegend(
                     fontSize * ICON_SIZE
                 } else {
                     paint.textSize = fontSize
-                    shown[slot].lines().maxOf(paint::measureText)
+                    shown[slot].lines().maxOf { line -> paint.withFontFor(line) { measureText(line) } }
                 }
             }
         }
@@ -230,13 +228,15 @@ internal fun GoodTaigiKeyLegend(
                 val lineHeight = item.frame.height / lines.size
                 lines.forEachIndexed { line, text ->
                     val centerY = (item.frame.top + (line + 0.5f) * lineHeight).dp.toPx()
-                    canvas.drawText(
-                        text,
-                        item.frame.center.x.dp
-                            .toPx(),
-                        centerY - (paint.ascent() + paint.descent()) / 2,
-                        paint,
-                    )
+                    paint.withFontFor(text) {
+                        canvas.drawText(
+                            text,
+                            item.frame.center.x.dp
+                                .toPx(),
+                            centerY - (ascent() + descent()) / 2,
+                            this,
+                        )
+                    }
                 }
             }
         }
@@ -254,6 +254,19 @@ internal fun GoodTaigiKeyLegend(
             )
         }
     }
+}
+
+/**
+ * Runs [block] in the font [label] is drawn in. Huninn gives `˙` and `ˆ` no width of their own, as for a
+ * mark over a letter, so alone they would land beside their place: the system font draws those.
+ */
+internal inline fun <T> Paint.withFontFor(
+    label: String,
+    block: Paint.() -> T,
+): T {
+    val chosen = typeface
+    if (label.isNotEmpty() && measureText(label) == 0f) typeface = Typeface.DEFAULT
+    return block().also { typeface = chosen }
 }
 
 private const val HINT_ALPHA = 0.63f

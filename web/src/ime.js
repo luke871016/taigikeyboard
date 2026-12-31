@@ -5,7 +5,7 @@
 import { Draft } from "./draft.js";
 import { Editor } from "./editor.js";
 import { FormatBubble } from "./format_bubble.js";
-import { keepTitle } from "./header.js";
+import { keepTitle, TitleField } from "./header.js";
 import { translate } from "./i18n.js";
 import { Learning } from "./learning.js";
 import { createSession, dictionaries, keepForOffline } from "./loader.js";
@@ -62,8 +62,18 @@ const progress = /** @type {HTMLProgressElement} */ (
 const retryButton = requireElement("retry");
 const loadSlot = requireElement("load-slot");
 
-const surface = new Surface(editor, editorBox);
+const editorSurface = new Surface(editor, editorBox);
 const titleElement = requireElement("title");
+const titleSurface = new Surface(
+  new TitleField(titleElement),
+  editorBox,
+  titleElement,
+);
+/**
+ * The field the engine types into: the editor, or the title once a key
+ * comes from there.
+ */
+let surface = editorSurface;
 wireSave(requireElement("save-formats"), () => editor.markdown(), titleElement);
 // Before `Settings`, which translates the page.
 keepTitle(titleElement, () => editor.focus());
@@ -72,6 +82,7 @@ const panel = new Panel(
   requireElement("ruler"),
   requireElement("spoken"),
   (position) => {
+    syncHostCursor();
     apply(call((session) => session.clickCandidate(position)));
   },
   (isForward) => {
@@ -83,11 +94,41 @@ const panel = new Panel(
 );
 // The session measures during a key: it needs the widths for that key's labels.
 globalThis.taigiMeasureCells = (runs) => panel.measure(runs);
-const tpsKeyboard = new TpsKeyboard(requireElement("tps-keyboard"), (glyph) => {
-  // The next physical key belongs here too, not to a sidebar control.
-  editor.focus();
-  apply(call((session) => session.tpsKeyPress(glyph)));
-});
+const tpsKeyboard = new TpsKeyboard(
+  requireElement("tps-keyboard"),
+  (glyph) => {
+    focusForCap();
+    if (surface.takeForeignChange()) {
+      run((current) => current.caretMoved());
+    }
+    syncHostCursor();
+    apply(call((session) => session.tpsKeyPress(glyph)));
+  },
+  () => {
+    focusForCap();
+    if (surface.takeForeignChange()) {
+      run((current) => current.caretMoved());
+    }
+    syncHostCursor();
+    apply(call((session) => session.tpsShiftPress()));
+  },
+);
+
+/**
+ * The next physical key belongs in the text too, not to a sidebar control. A
+ * cap takes no focus, so the title keeps it.
+ *
+ * @returns {void}
+ */
+function focusForCap() {
+  if (document.activeElement === titleElement) {
+    typeInto(titleSurface);
+  } else {
+    editor.focus();
+    typeInto(editorSurface);
+  }
+}
+
 const telexGuide = new TelexGuide(requireElement("telex-guide"));
 const sidebar = new Sidebar(
   requireElement("sidebar-toggle"),
@@ -102,7 +143,7 @@ const draft = new Draft(editor, translate("web.intro"));
 const formatBubble = new FormatBubble(
   requireElement("format-bubble"),
   editor,
-  surface,
+  editorSurface,
   () => panel.isShown,
 );
 /**
@@ -478,7 +519,11 @@ function apply(reply) {
     redrawShortcuts();
   }
   if (reply.emits.length > 0) {
-    surface.batch(() => reply.emits.forEach(applyEmit));
+    const failed = surface.batch(() => reply.emits.forEach(applyEmit));
+    if (failed !== null) {
+      console.error("web.commit.refused", failed);
+      say("web.writeFailed", "failed", { text: failed });
+    }
     placePanel();
   }
 }
@@ -536,21 +581,68 @@ editorBox.addEventListener(
     if (!text.contains(target) || isForeignComposition(event)) {
       return;
     }
-    onKeyDown(event);
+    onKeyDown(event, editorSurface);
+  },
+  { capture: true },
+);
+
+// The title's keys, before its own Enter handler (`keepTitle`). With no
+// instance the title stays the browser's to edit, as the editor turns
+// read-only instead.
+titleElement.addEventListener(
+  "keydown",
+  (event) => {
+    if (session === null || isForeignComposition(event)) {
+      return;
+    }
+    onKeyDown(event, titleSurface);
   },
   { capture: true },
 );
 
 /**
- * @param {KeyboardEvent} event
+ * The engine types into `target` from now on. Another field than the last
+ * one's caret is a caret the engine did not place.
+ *
+ * @param {Surface} target
  * @returns {void}
  */
-function onKeyDown(event) {
+function typeInto(target) {
+  if (target !== surface) {
+    surface = target;
+    target.takeForeignChange();
+    run((current) => current.caretMoved());
+  }
+}
+
+/** @returns {void} */
+function syncHostCursor() {
+  const { available, hasSelection, charBefore, charAfter } =
+    surface.cursorContext();
+  run((current) =>
+    current.setHostCursor(
+      available,
+      Boolean(hasSelection),
+      charBefore,
+      charAfter,
+      true,
+    ),
+  );
+}
+
+/**
+ * @param {KeyboardEvent} event
+ * @param {Surface} target
+ * @returns {void}
+ */
+function onKeyDown(event, target) {
+  typeInto(target);
   // The auto-space swap deletes the character before the caret unseen, so its
   // arm cannot outlive the caret it was set at.
   if (surface.takeForeignChange()) {
     run((current) => current.caretMoved());
   }
+  syncHostCursor();
   const reply = call((current) => current.keyDown(keyJson(event)));
   if (reply.handled) {
     event.preventDefault();
@@ -558,26 +650,31 @@ function onKeyDown(event) {
   apply(reply);
   // After the engine: a composition it commits replaces the selection, and the
   // key then goes on to the browser.
-  const kind = !reply.handled && editor.hasSelection() && formatKind(event);
+  const kind =
+    !reply.handled &&
+    target === editorSurface &&
+    editor.hasSelection() &&
+    formatKind(event);
   if (kind) {
     event.preventDefault();
     formatBubble.format(kind);
   }
 }
 
-text.addEventListener("keyup", (event) => {
-  if (!isForeignComposition(event)) {
-    apply(call((current) => current.keyUp(keyJson(event))));
-  }
-});
-
-text.addEventListener("compositionstart", () => {
-  notice.toggleAttribute("data-active", true);
-});
-
-text.addEventListener("compositionend", () => {
-  notice.toggleAttribute("data-active", false);
-});
+for (const field of [text, titleElement]) {
+  field.addEventListener("keyup", (event) => {
+    if (!isForeignComposition(event)) {
+      syncHostCursor();
+      apply(call((current) => current.keyUp(keyJson(event))));
+    }
+  });
+  field.addEventListener("compositionstart", () => {
+    notice.toggleAttribute("data-active", true);
+  });
+  field.addEventListener("compositionend", () => {
+    notice.toggleAttribute("data-active", false);
+  });
+}
 
 text.addEventListener("scroll", placePanel);
 // The docked sidebar resizes the editor; the window can
@@ -638,6 +735,17 @@ retryButton.addEventListener("click", () => {
   }
   showLoading();
   loadDictionaries(session);
+});
+
+requireElement("clear-learning").addEventListener("click", () => {
+  try {
+    apply(call((current) => current.clearLearningRecords()));
+    learning.scheduleSave();
+    announce(translate("web.learningRecordsCleared"));
+  } catch (error) {
+    console.error(error);
+  }
+  editor.focus();
 });
 
 start();

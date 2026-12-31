@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,10 +60,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.siansiansu.taigikeyboard.R
 import com.siansiansu.taigikeyboard.i18n.LocalStringResolver
@@ -70,8 +73,10 @@ import com.siansiansu.taigikeyboard.i18n.generated.L10n
 import com.siansiansu.taigikeyboard.i18n.generated.StringKey
 import com.siansiansu.taigikeyboard.i18n.stringRes
 import com.siansiansu.taigikeyboard.ime.settings.PrefHelper
+import com.siansiansu.taigikeyboard.ime.text.keyboard.computeBottomInsetPadding
 import com.siansiansu.taigikeyboard.ime.theme.BuiltInTheme
 import com.siansiansu.taigikeyboard.ime.theme.BuiltInThemes
+import com.siansiansu.taigikeyboard.ime.theme.GoodTaigiWheelStyle
 import com.siansiansu.taigikeyboard.ime.theme.KeyboardColorSettings
 import com.siansiansu.taigikeyboard.ime.theme.ThemeAppearance
 import com.siansiansu.taigikeyboard.ime.theme.ThemeBackground
@@ -124,13 +129,14 @@ private const val SHADOW_STEP = 0.5f
 
 private val PHOTO_THUMBNAIL_SIZE = 44.dp
 
-// How large the pinned preview draws the keyboard, so the settings above keep most of the screen.
-// CROSS-PLATFORM INVARIANT — mirrors iOS ThemeEditorView.previewScale.
-private const val PREVIEW_SCALE = 0.8f
-private val PREVIEW_SHAPE = RoundedCornerShape(12.dp)
-
-// Mirrors iOS ThemeEditorView.previewBar `.easeInOut(duration: 0.2)`.
+// Mirrors iOS ThemeEditorView.previewToggle `.easeInOut(duration: 0.2)`.
 private const val PREVIEW_TOGGLE_ANIMATION_MS = 200
+
+// Material 3's compact-height breakpoint: a phone in landscape and a short split-screen window are below it.
+private const val COMPACT_HEIGHT_DP = 480
+
+// The system's 48dp keyboard navigation bar at the share computeBottomInsetPadding keeps of an inset.
+private val IME_NAVIGATION_BAR_INSET = 48.dp * 0.9f
 
 // Saver so the draft survives Activity recreation (rotation / process death).
 private val appearanceSaver: Saver<ThemeAppearance, String> =
@@ -175,7 +181,11 @@ fun ThemeEditorScreen(
     var colorPickerTarget by remember { mutableStateOf<ColorPickerTarget?>(null) }
     // The pinned preview folds away so the settings get the whole screen to scroll in
     // (USER 2026-09-28). Mirrors iOS ThemeEditorView.isPreviewCollapsed.
-    var isPreviewCollapsed by rememberSaveable { mutableStateOf(false) }
+    val tallPreviewCollapsed = rememberSaveable { mutableStateOf(false) }
+    // The same for a short window, such as a phone in landscape, where the preview would leave the settings no room: starts folded.
+    val shortPreviewCollapsed = rememberSaveable { mutableStateOf(true) }
+    val isShortScreen = LocalConfiguration.current.screenHeightDp < COMPACT_HEIGHT_DP
+    var isPreviewCollapsed by if (isShortScreen) shortPreviewCollapsed else tallPreviewCollapsed
     // Which keyboard the preview shows; starts on the one in use and changes only the preview.
     var previewsGoodTaigi by rememberSaveable { mutableStateOf(prefs.goodTaigi.startsWith("1")) }
 
@@ -236,6 +246,13 @@ fun ThemeEditorScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { isPreviewCollapsed = !isPreviewCollapsed }) {
+                        Icon(
+                            imageVector = if (isPreviewCollapsed) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                            contentDescription = if (isPreviewCollapsed) L10n.themePreviewExpand else L10n.themePreviewCollapse,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                     TextButton(
                         onClick = { if (editing != null) showNameDialog = true else save(name) },
                     ) {
@@ -259,7 +276,7 @@ fun ThemeEditorScreen(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    // The preview panel's own color runs on under the navigation bar, at the bottom or at a side.
+                    // The preview's theme surface runs on under the navigation bar.
                     .padding(top = innerPadding.calculateTopPadding()),
         ) {
             Column(
@@ -269,7 +286,8 @@ fun ThemeEditorScreen(
                         .then(sideInsets)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .padding(top = 16.dp, bottom = 24.dp),
+                        .padding(top = 16.dp, bottom = 24.dp)
+                        .padding(bottom = if (isPreviewCollapsed) innerPadding.calculateBottomPadding() else 0.dp),
             ) {
                 // Background: one surface for keyboard + candidate bar.
                 SectionHeader(L10n.themeBackgroundSection)
@@ -349,7 +367,7 @@ fun ThemeEditorScreen(
 
                 Spacer(Modifier.height(24.dp))
 
-                // Keys: style, fill + text + GoodTaigi highlight, then shape, then size. Outlined / Borderless keys are
+                // Keys: style, fill + text + GoodTaigi highlight and wheel, then shape, then size. Outlined / Borderless keys are
                 // see-through, so they hide the fill and shadow rows; Borderless also the border.
                 SectionHeader(L10n.themeColorKeySection)
                 SettingsCard {
@@ -390,6 +408,8 @@ fun ThemeEditorScreen(
                                 if (draft.colors.goodTaigiHighlightColor != null) ({ updateColors { it.copy(goodTaigiHighlightColor = null) } }) else null,
                             onPickerOpen = { colorPickerTarget = it },
                         )
+                        SettingsDivider(Modifier.padding(vertical = 8.dp))
+                        WheelStyleRow(draft.goodTaigiWheelStyle) { draft = draft.copy(goodTaigiWheelStyle = it) }
                         SettingsDivider(Modifier.padding(vertical = 8.dp))
                         SliderRow(
                             label = L10n.themeKeyCornerRadius,
@@ -502,73 +522,71 @@ fun ThemeEditorScreen(
                 }
             }
 
-            // The pinned preview: a panel of its own color, apart from the settings it follows.
-            HorizontalDivider()
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .then(sideInsets)
-                        .padding(bottom = innerPadding.calculateBottomPadding()),
+            // The pinned preview: the keyboard at its own size and place on the screen, apart from the
+            // settings it follows by a separator line. While the background is a gradient it doubles as
+            // the direction control (drag to set the angle); while it is a photo, as the position
+            // control (drag to move, pinch to zoom the photo; a gesture hint shows until the first touch).
+            AnimatedVisibility(
+                visible = !isPreviewCollapsed,
+                enter = expandVertically(tween(PREVIEW_TOGGLE_ANIMATION_MS)),
+                exit = shrinkVertically(tween(PREVIEW_TOGGLE_ANIMATION_MS)),
             ) {
-                PreviewBar(
-                    previewsGoodTaigi = previewsGoodTaigi,
-                    onPreviewsGoodTaigiChange = { previewsGoodTaigi = it },
-                    isCollapsed = isPreviewCollapsed,
-                    onToggle = { isPreviewCollapsed = !isPreviewCollapsed },
-                )
-                // While the background is a gradient the preview doubles as the direction
-                // control (drag to set the angle); while it is a photo, as the position
-                // control (drag to move, pinch to zoom the photo; a gesture hint shows
-                // until the first touch).
-                AnimatedVisibility(
-                    visible = !isPreviewCollapsed,
-                    enter = expandVertically(tween(PREVIEW_TOGGLE_ANIMATION_MS)),
-                    exit = shrinkVertically(tween(PREVIEW_TOGGLE_ANIMATION_MS)),
-                ) {
-                    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
-                        Box(Modifier.fillMaxWidth(PREVIEW_SCALE).clip(PREVIEW_SHAPE)) {
-                            KeyboardPreviewPanel(
-                                prefs = prefs,
-                                layoutType = currentLayoutType,
-                                colorSettings = draft.colors,
-                                candidateTextSizeScale = draft.candidateTextSizeScale,
-                                keyHeightScale = draft.keyHeightScale,
-                                keyFontSizeScale = draft.keyFontSizeScale,
-                                keyCornerRadius = draft.keyCornerRadius,
-                                keyBorderWidth = draft.keyBorderWidth,
-                                fontType = prefs.fontType,
-                                keyShadowIntensity = draft.keyShadowIntensity,
-                                showsGoodTaigi = previewsGoodTaigi,
-                                scale = PREVIEW_SCALE,
+                Column {
+                    HorizontalDivider()
+                    Box(Modifier.fillMaxWidth().then(sideInsets)) {
+                        KeyboardPreviewPanel(
+                            prefs = prefs,
+                            layoutType = currentLayoutType,
+                            colorSettings = draft.colors,
+                            candidateTextSizeScale = draft.candidateTextSizeScale,
+                            keyHeightScale = draft.keyHeightScale,
+                            keyFontSizeScale = draft.keyFontSizeScale,
+                            keyCornerRadius = draft.keyCornerRadius,
+                            keyBorderWidth = draft.keyBorderWidth,
+                            fontType = prefs.fontType,
+                            keyShadowIntensity = draft.keyShadowIntensity,
+                            goodTaigiWheelStyle = draft.goodTaigiWheelStyle,
+                            showsGoodTaigi = previewsGoodTaigi,
+                            bottomInset = previewBottomInset(),
+                            showsExpandButton = false,
+                        )
+                        (background as? ThemeBackground.Gradient)?.let { gradientBackground ->
+                            val gradient = gradientBackground.gradient
+                            GradientDirectionOverlay(
+                                label = L10n.themeGradientDirection,
+                                angle = gradient.angle,
+                                // Remembered per gradient so the overlay skips recomposition (and its
+                                // redraw) when unrelated controls change.
+                                onAngleChange = remember(gradient) { { angle: Float -> setBackground(ThemeBackground.Gradient(gradient.copy(angle = angle))) } },
+                                modifier = Modifier.matchParentSize(),
                             )
-                            (background as? ThemeBackground.Gradient)?.let { gradientBackground ->
-                                val gradient = gradientBackground.gradient
-                                GradientDirectionOverlay(
-                                    label = L10n.themeGradientDirection,
-                                    angle = gradient.angle,
-                                    // Remembered per gradient so the overlay skips recomposition (and its
-                                    // redraw) when unrelated controls change.
-                                    onAngleChange = remember(gradient) { { angle: Float -> setBackground(ThemeBackground.Gradient(gradient.copy(angle = angle))) } },
+                        }
+                        (background as? ThemeBackground.Image)?.image?.let { photo ->
+                            rememberThemePhoto(photo.file, ThemeImageVariant.FULL)?.let { bitmap ->
+                                PhotoPositionOverlay(
+                                    label = L10n.themePhotoPosition,
+                                    moveHint = L10n.themePhotoHintMove,
+                                    zoomHint = L10n.themePhotoHintZoom,
+                                    imageWidth = bitmap.width,
+                                    imageHeight = bitmap.height,
+                                    photo = photo,
+                                    onPhotoChange = { setBackground(ThemeBackground.Image(it)) },
                                     modifier = Modifier.matchParentSize(),
                                 )
                             }
-                            (background as? ThemeBackground.Image)?.image?.let { photo ->
-                                rememberThemePhoto(photo.file, ThemeImageVariant.FULL)?.let { bitmap ->
-                                    PhotoPositionOverlay(
-                                        label = L10n.themePhotoPosition,
-                                        moveHint = L10n.themePhotoHintMove,
-                                        zoomHint = L10n.themePhotoHintZoom,
-                                        imageWidth = bitmap.width,
-                                        imageHeight = bitmap.height,
-                                        photo = photo,
-                                        onPhotoChange = { setBackground(ThemeBackground.Image(it)) },
-                                        modifier = Modifier.matchParentSize(),
-                                    )
-                                }
-                            }
                         }
+                        // Above the gesture overlays, which take every touch on the keyboard.
+                        PreviewSwitch(
+                            previewsGoodTaigi = previewsGoodTaigi,
+                            onSwitch = { previewsGoodTaigi = !previewsGoodTaigi },
+                            modifier =
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(
+                                        width = PREVIEW_EXPAND_SLOT_WIDTH,
+                                        height = previewCandidateBarHeight(draft.keyHeightScale, draft.candidateTextSizeScale),
+                                    ),
+                        )
                     }
                 }
             }
@@ -609,30 +627,34 @@ fun ThemeEditorScreen(
     }
 }
 
-// The preview panel's one row: which keyboard it shows, and the button that folds the keyboard away
-// (or back), freeing the screen for the settings list. Mirrors iOS ThemeEditorView.previewBar.
+// The room the keyboard leaves under its keys. With gesture navigation the system draws its hide and
+// switch buttons there while a keyboard is up, in a bar as tall as the button navigation bar, but
+// reports only the thin gesture bar to an app.
 @Composable
-private fun PreviewBar(
+private fun previewBottomInset(): Dp {
+    val inset = computeBottomInsetPadding()
+    return if (inset > 0.dp) maxOf(inset, IME_NAVIGATION_BAR_INSET) else inset
+}
+
+// Switches the preview between the two keyboards. It takes the place of the candidate bar's expand
+// chevron, on a filled circle that sets it apart from the keyboard drawn around it, and is named for the
+// keyboard it brings. Mirrors iOS ThemeEditorView.previewSwitch.
+@Composable
+private fun PreviewSwitch(
     previewsGoodTaigi: Boolean,
-    onPreviewsGoodTaigiChange: (Boolean) -> Unit,
-    isCollapsed: Boolean,
-    onToggle: () -> Unit,
+    onSwitch: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SegmentedChoiceRow(
-            labels = listOf(L10n.layoutRegularKeyboard, L10n.layoutGoodTaigi),
-            selectedIndex = if (previewsGoodTaigi) 1 else 0,
-            onSelect = { onPreviewsGoodTaigiChange(it == 1) },
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onToggle) {
+    IconButton(onClick = onSwitch, modifier = modifier) {
+        Box(
+            modifier = Modifier.size(36.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
-                imageVector = if (isCollapsed) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                contentDescription = if (isCollapsed) L10n.themePreviewExpand else L10n.themePreviewCollapse,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                painter = painterResource(R.drawable.ic_swap),
+                contentDescription = if (previewsGoodTaigi) L10n.layoutRegularKeyboard else L10n.layoutGoodTaigi,
+                modifier = Modifier.size(22.dp),
+                tint = MaterialTheme.colorScheme.onPrimary,
             )
         }
     }
@@ -674,6 +696,33 @@ private fun KeyStyleRow(
                     ThemeKeyStyle.CLASSIC -> L10n.themeFamilyClassic
                     ThemeKeyStyle.FRAMED -> L10n.themeFamilyFramed
                     ThemeKeyStyle.CLEAN -> L10n.themeFamilyClean
+                }
+            },
+        selectedIndex = styles.indexOf(style),
+        onSelect = { onStyleChange(styles[it]) },
+    )
+}
+
+// The look of the GoodTaigi wheel, under the name its switch has in Settings.
+@Composable
+private fun WheelStyleRow(
+    style: GoodTaigiWheelStyle,
+    onStyleChange: (GoodTaigiWheelStyle) -> Unit,
+) {
+    val styles = GoodTaigiWheelStyle.entries
+    Text(
+        text = L10n.layoutGridWheel,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    SegmentedChoiceRow(
+        labels =
+            styles.map {
+                when (it) {
+                    GoodTaigiWheelStyle.CIRCLE -> L10n.themeWheelCircle
+                    GoodTaigiWheelStyle.SECTOR -> L10n.themeWheelSector
+                    GoodTaigiWheelStyle.BEADS -> L10n.themeWheelBeads
                 }
             },
         selectedIndex = styles.indexOf(style),

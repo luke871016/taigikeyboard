@@ -191,6 +191,54 @@ public nonisolated enum Taigi_Engine_SyllableSeparator: SwiftProtobuf.Enum, Swif
 
 }
 
+/// How the POJ nasal marker (`ⁿ` U+207F / `ᴺ` U+1D3A) is cased
+/// (`behavioral-invariants.md` §53). `UNSPECIFIED` (proto3 default, every
+/// legacy caller that only sets `force_lowercase_nasal_marker`) falls back to
+/// `force_lowercase_nasal_marker` through
+/// `AppConfig::effective_nasal_marker_case_mode`: `true` → ALWAYS_LOWERCASE,
+/// `false` → FOLLOW_PREVIOUS_LETTER.
+public nonisolated enum Taigi_Engine_NasalMarkerCaseMode: SwiftProtobuf.Enum, Swift.CaseIterable {
+  public typealias RawValue = Int
+  case unspecified // = 0
+  case followPreviousLetter // = 1
+  case alwaysLowercase // = 2
+  case followFirstN // = 3
+  case UNRECOGNIZED(Int)
+
+  public init() {
+    self = .unspecified
+  }
+
+  public init?(rawValue: Int) {
+    switch rawValue {
+    case 0: self = .unspecified
+    case 1: self = .followPreviousLetter
+    case 2: self = .alwaysLowercase
+    case 3: self = .followFirstN
+    default: self = .UNRECOGNIZED(rawValue)
+    }
+  }
+
+  public var rawValue: Int {
+    switch self {
+    case .unspecified: return 0
+    case .followPreviousLetter: return 1
+    case .alwaysLowercase: return 2
+    case .followFirstN: return 3
+    case .UNRECOGNIZED(let i): return i
+    }
+  }
+
+  // The compiler won't synthesize support with the UNRECOGNIZED case.
+  public static let allCases: [Taigi_Engine_NasalMarkerCaseMode] = [
+    .unspecified,
+    .followPreviousLetter,
+    .alwaysLowercase,
+    .followFirstN,
+  ]
+
+}
+
 /// 2026-09-01 added `candidate_display_mode`: Romanization Only cells hide the hanji, so
 /// rows that differ only in hanji (homophones 食/𤆬 tsia̍h) become visible
 /// duplicates that only the engine can collapse consistently for four
@@ -406,6 +454,14 @@ public nonisolated struct Taigi_Engine_AppConfig: @unchecked Sendable {
     set {_uniqueStorage()._hanLoInWordHyphenEnabled = newValue}
   }
 
+  /// Three-state POJ nasal-marker casing (§53). When UNSPECIFIED (0), falls
+  /// back to `force_lowercase_nasal_marker` (field 11) via
+  /// `AppConfig::effective_nasal_marker_case_mode`.
+  public var nasalMarkerCaseMode: Taigi_Engine_NasalMarkerCaseMode {
+    get {_storage._nasalMarkerCaseMode}
+    set {_uniqueStorage()._nasalMarkerCaseMode = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -496,72 +552,81 @@ public nonisolated struct Taigi_Engine_HanjiConversion: Sendable {
   public init() {}
 }
 
-public nonisolated struct Taigi_Engine_Request: Sendable {
+public nonisolated struct Taigi_Engine_Request: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: UInt32 = 0
+  public var id: UInt32 {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
   public var configSnapshot: Taigi_Engine_AppConfig {
-    get {_configSnapshot ?? Taigi_Engine_AppConfig()}
-    set {_configSnapshot = newValue}
+    get {_storage._configSnapshot ?? Taigi_Engine_AppConfig()}
+    set {_uniqueStorage()._configSnapshot = newValue}
   }
   /// Returns true if `configSnapshot` has been explicitly set.
-  public var hasConfigSnapshot: Bool {self._configSnapshot != nil}
+  public var hasConfigSnapshot: Bool {_storage._configSnapshot != nil}
   /// Clears the value of `configSnapshot`. Subsequent reads from it will return its default value.
-  public mutating func clearConfigSnapshot() {self._configSnapshot = nil}
+  public mutating func clearConfigSnapshot() {_uniqueStorage()._configSnapshot = nil}
 
-  public var generation: UInt64 = 0
+  public var generation: UInt64 {
+    get {_storage._generation}
+    set {_uniqueStorage()._generation = newValue}
+  }
 
-  public var payload: Taigi_Engine_Request.OneOf_Payload? = nil
+  public var payload: OneOf_Payload? {
+    get {return _storage._payload}
+    set {_uniqueStorage()._payload = newValue}
+  }
 
   public var phonetics: Taigi_Engine_PhoneticsRequest {
     get {
-      if case .phonetics(let v)? = payload {return v}
+      if case .phonetics(let v)? = _storage._payload {return v}
       return Taigi_Engine_PhoneticsRequest()
     }
-    set {payload = .phonetics(newValue)}
+    set {_uniqueStorage()._payload = .phonetics(newValue)}
   }
 
   public var composing: Taigi_Engine_ComposingRequest {
     get {
-      if case .composing(let v)? = payload {return v}
+      if case .composing(let v)? = _storage._payload {return v}
       return Taigi_Engine_ComposingRequest()
     }
-    set {payload = .composing(newValue)}
+    set {_uniqueStorage()._payload = .composing(newValue)}
   }
 
   public var lexicon: Taigi_Engine_LexiconRequest {
     get {
-      if case .lexicon(let v)? = payload {return v}
+      if case .lexicon(let v)? = _storage._payload {return v}
       return Taigi_Engine_LexiconRequest()
     }
-    set {payload = .lexicon(newValue)}
+    set {_uniqueStorage()._payload = .lexicon(newValue)}
   }
 
   public var nextword: Taigi_Engine_NextWordRequest {
     get {
-      if case .nextword(let v)? = payload {return v}
+      if case .nextword(let v)? = _storage._payload {return v}
       return Taigi_Engine_NextWordRequest()
     }
-    set {payload = .nextword(newValue)}
+    set {_uniqueStorage()._payload = .nextword(newValue)}
   }
 
   public var caseTransform: Taigi_Engine_CaseRequest {
     get {
-      if case .caseTransform(let v)? = payload {return v}
+      if case .caseTransform(let v)? = _storage._payload {return v}
       return Taigi_Engine_CaseRequest()
     }
-    set {payload = .caseTransform(newValue)}
+    set {_uniqueStorage()._payload = .caseTransform(newValue)}
   }
 
   public var userData: Taigi_Engine_UserDataRequest {
     get {
-      if case .userData(let v)? = payload {return v}
+      if case .userData(let v)? = _storage._payload {return v}
       return Taigi_Engine_UserDataRequest()
     }
-    set {payload = .userData(newValue)}
+    set {_uniqueStorage()._payload = .userData(newValue)}
   }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -578,7 +643,7 @@ public nonisolated struct Taigi_Engine_Request: Sendable {
 
   public init() {}
 
-  fileprivate var _configSnapshot: Taigi_Engine_AppConfig? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Taigi_Engine_Response: Sendable {
@@ -671,9 +736,13 @@ nonisolated extension Taigi_Engine_SyllableSeparator: SwiftProtobuf._ProtoNamePr
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0SYLLABLE_SEPARATOR_UNSPECIFIED\0\u{1}SYLLABLE_SEPARATOR_HYPHEN\0\u{1}SYLLABLE_SEPARATOR_NONE\0\u{1}SYLLABLE_SEPARATOR_SPACE\0")
 }
 
+nonisolated extension Taigi_Engine_NasalMarkerCaseMode: SwiftProtobuf._ProtoNameProviding {
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0NASAL_MARKER_CASE_MODE_UNSPECIFIED\0\u{1}NASAL_MARKER_CASE_MODE_FOLLOW_PREVIOUS_LETTER\0\u{1}NASAL_MARKER_CASE_MODE_ALWAYS_LOWERCASE\0\u{1}NASAL_MARKER_CASE_MODE_FOLLOW_FIRST_N\0")
+}
+
 nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AppConfig"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{2}input_mode\0\u{3}oo_doubletap_enabled\0\u{3}nn_doubletap_enabled\0\u{3}is_hanji_first\0\u{4}\u{3}output_both_scripts\0\u{3}candidate_display_mode\0\u{4}\u{2}force_lowercase_nasal_marker\0\u{3}tps_or_maps_to_er\0\u{3}hanji_conversion\0\u{3}syllable_separator\0\u{3}dictionary_sources\0\u{3}custom_dictionary_disabled\0\u{3}c_types_affricate\0\u{3}f_types_hyphen\0\u{3}khinsiann_in_hanji\0\u{3}han_lo_mixed\0\u{3}tps_auto_correct_disabled\0\u{3}tps_auto_correct_rules\0\u{3}auto_space_enabled\0\u{3}han_lo_auto_space_enabled\0\u{3}han_lo_in_word_hyphen_enabled\0\u{b}tone_mode\0\u{b}is_association_recording_enabled\0\u{b}platform_id\0\u{b}hyphenless_roman\0\u{c}\u{1}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{a}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{2}input_mode\0\u{3}oo_doubletap_enabled\0\u{3}nn_doubletap_enabled\0\u{3}is_hanji_first\0\u{4}\u{3}output_both_scripts\0\u{3}candidate_display_mode\0\u{4}\u{2}force_lowercase_nasal_marker\0\u{3}tps_or_maps_to_er\0\u{3}hanji_conversion\0\u{3}syllable_separator\0\u{3}dictionary_sources\0\u{3}custom_dictionary_disabled\0\u{3}c_types_affricate\0\u{3}f_types_hyphen\0\u{3}khinsiann_in_hanji\0\u{3}han_lo_mixed\0\u{3}tps_auto_correct_disabled\0\u{3}tps_auto_correct_rules\0\u{3}auto_space_enabled\0\u{3}han_lo_auto_space_enabled\0\u{3}han_lo_in_word_hyphen_enabled\0\u{3}nasal_marker_case_mode\0\u{b}tone_mode\0\u{b}is_association_recording_enabled\0\u{b}platform_id\0\u{b}hyphenless_roman\0\u{c}\u{1}\u{1}\u{c}\u{6}\u{1}\u{c}\u{7}\u{1}\u{c}\u{a}\u{1}")
 
   fileprivate class _StorageClass {
     var _inputMode: String = String()
@@ -697,6 +766,7 @@ nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtob
     var _autoSpaceEnabled: Bool = false
     var _hanLoAutoSpaceEnabled: Bool = false
     var _hanLoInWordHyphenEnabled: Bool = false
+    var _nasalMarkerCaseMode: Taigi_Engine_NasalMarkerCaseMode = .unspecified
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -728,6 +798,7 @@ nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtob
       _autoSpaceEnabled = source._autoSpaceEnabled
       _hanLoAutoSpaceEnabled = source._hanLoAutoSpaceEnabled
       _hanLoInWordHyphenEnabled = source._hanLoInWordHyphenEnabled
+      _nasalMarkerCaseMode = source._nasalMarkerCaseMode
     }
   }
 
@@ -767,6 +838,7 @@ nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtob
         case 23: try { try decoder.decodeSingularBoolField(value: &_storage._autoSpaceEnabled) }()
         case 24: try { try decoder.decodeSingularBoolField(value: &_storage._hanLoAutoSpaceEnabled) }()
         case 25: try { try decoder.decodeSingularBoolField(value: &_storage._hanLoInWordHyphenEnabled) }()
+        case 26: try { try decoder.decodeSingularEnumField(value: &_storage._nasalMarkerCaseMode) }()
         default: break
         }
       }
@@ -842,6 +914,9 @@ nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtob
       if _storage._hanLoInWordHyphenEnabled != false {
         try visitor.visitSingularBoolField(value: _storage._hanLoInWordHyphenEnabled, fieldNumber: 25)
       }
+      if _storage._nasalMarkerCaseMode != .unspecified {
+        try visitor.visitSingularEnumField(value: _storage._nasalMarkerCaseMode, fieldNumber: 26)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -872,6 +947,7 @@ nonisolated extension Taigi_Engine_AppConfig: SwiftProtobuf.Message, SwiftProtob
         if _storage._autoSpaceEnabled != rhs_storage._autoSpaceEnabled {return false}
         if _storage._hanLoAutoSpaceEnabled != rhs_storage._hanLoAutoSpaceEnabled {return false}
         if _storage._hanLoInWordHyphenEnabled != rhs_storage._hanLoInWordHyphenEnabled {return false}
+        if _storage._nasalMarkerCaseMode != rhs_storage._nasalMarkerCaseMode {return false}
         return true
       }
       if !storagesAreEqual {return false}
@@ -1009,147 +1085,189 @@ nonisolated extension Taigi_Engine_Request: SwiftProtobuf.Message, SwiftProtobuf
   public static let protoMessageName: String = _protobuf_package + ".Request"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{4}\u{2}config_snapshot\0\u{1}generation\0\u{2}\u{6}phonetics\0\u{1}composing\0\u{1}lexicon\0\u{1}nextword\0\u{3}case_transform\0\u{3}user_data\0\u{b}type\0\u{c}\u{2}\u{1}")
 
+  fileprivate class _StorageClass {
+    var _id: UInt32 = 0
+    var _configSnapshot: Taigi_Engine_AppConfig? = nil
+    var _generation: UInt64 = 0
+    var _payload: Taigi_Engine_Request.OneOf_Payload?
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _configSnapshot = source._configSnapshot
+      _generation = source._generation
+      _payload = source._payload
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularUInt32Field(value: &self.id) }()
-      case 3: try { try decoder.decodeSingularMessageField(value: &self._configSnapshot) }()
-      case 4: try { try decoder.decodeSingularUInt64Field(value: &self.generation) }()
-      case 10: try {
-        var v: Taigi_Engine_PhoneticsRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .phonetics(let m) = current {v = m}
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularUInt32Field(value: &_storage._id) }()
+        case 3: try { try decoder.decodeSingularMessageField(value: &_storage._configSnapshot) }()
+        case 4: try { try decoder.decodeSingularUInt64Field(value: &_storage._generation) }()
+        case 10: try {
+          var v: Taigi_Engine_PhoneticsRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .phonetics(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .phonetics(v)
+          }
+        }()
+        case 11: try {
+          var v: Taigi_Engine_ComposingRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .composing(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .composing(v)
+          }
+        }()
+        case 12: try {
+          var v: Taigi_Engine_LexiconRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .lexicon(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .lexicon(v)
+          }
+        }()
+        case 13: try {
+          var v: Taigi_Engine_NextWordRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .nextword(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .nextword(v)
+          }
+        }()
+        case 14: try {
+          var v: Taigi_Engine_CaseRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .caseTransform(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .caseTransform(v)
+          }
+        }()
+        case 15: try {
+          var v: Taigi_Engine_UserDataRequest?
+          var hadOneofValue = false
+          if let current = _storage._payload {
+            hadOneofValue = true
+            if case .userData(let m) = current {v = m}
+          }
+          try decoder.decodeSingularMessageField(value: &v)
+          if let v = v {
+            if hadOneofValue {try decoder.handleConflictingOneOf()}
+            _storage._payload = .userData(v)
+          }
+        }()
+        default: break
         }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .phonetics(v)
-        }
-      }()
-      case 11: try {
-        var v: Taigi_Engine_ComposingRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .composing(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .composing(v)
-        }
-      }()
-      case 12: try {
-        var v: Taigi_Engine_LexiconRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .lexicon(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .lexicon(v)
-        }
-      }()
-      case 13: try {
-        var v: Taigi_Engine_NextWordRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .nextword(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .nextword(v)
-        }
-      }()
-      case 14: try {
-        var v: Taigi_Engine_CaseRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .caseTransform(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .caseTransform(v)
-        }
-      }()
-      case 15: try {
-        var v: Taigi_Engine_UserDataRequest?
-        var hadOneofValue = false
-        if let current = self.payload {
-          hadOneofValue = true
-          if case .userData(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.payload = .userData(v)
-        }
-      }()
-      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if self.id != 0 {
-      try visitor.visitSingularUInt32Field(value: self.id, fieldNumber: 1)
-    }
-    try { if let v = self._configSnapshot {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
-    } }()
-    if self.generation != 0 {
-      try visitor.visitSingularUInt64Field(value: self.generation, fieldNumber: 4)
-    }
-    switch self.payload {
-    case .phonetics?: try {
-      guard case .phonetics(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
-    }()
-    case .composing?: try {
-      guard case .composing(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
-    }()
-    case .lexicon?: try {
-      guard case .lexicon(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
-    }()
-    case .nextword?: try {
-      guard case .nextword(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
-    }()
-    case .caseTransform?: try {
-      guard case .caseTransform(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
-    }()
-    case .userData?: try {
-      guard case .userData(let v)? = self.payload else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
-    }()
-    case nil: break
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._id != 0 {
+        try visitor.visitSingularUInt32Field(value: _storage._id, fieldNumber: 1)
+      }
+      try { if let v = _storage._configSnapshot {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+      } }()
+      if _storage._generation != 0 {
+        try visitor.visitSingularUInt64Field(value: _storage._generation, fieldNumber: 4)
+      }
+      switch _storage._payload {
+      case .phonetics?: try {
+        guard case .phonetics(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 10)
+      }()
+      case .composing?: try {
+        guard case .composing(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 11)
+      }()
+      case .lexicon?: try {
+        guard case .lexicon(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      }()
+      case .nextword?: try {
+        guard case .nextword(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      }()
+      case .caseTransform?: try {
+        guard case .caseTransform(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 14)
+      }()
+      case .userData?: try {
+        guard case .userData(let v)? = _storage._payload else { preconditionFailure() }
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 15)
+      }()
+      case nil: break
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Taigi_Engine_Request, rhs: Taigi_Engine_Request) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs._configSnapshot != rhs._configSnapshot {return false}
-    if lhs.generation != rhs.generation {return false}
-    if lhs.payload != rhs.payload {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._configSnapshot != rhs_storage._configSnapshot {return false}
+        if _storage._generation != rhs_storage._generation {return false}
+        if _storage._payload != rhs_storage._payload {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

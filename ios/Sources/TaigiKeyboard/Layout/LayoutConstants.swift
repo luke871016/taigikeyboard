@@ -15,10 +15,23 @@ enum LayoutConstants {
     }
 
     enum ReturnButton {
+        /// Compact width for Taigi and symbol layouts whose bottom rows also carry 文/A,
+        /// punctuation, or TPS consonants. Mirrors Android `KeyboardLayoutSolver` (`0.15` / `0.095`).
         static let portrait: CGFloat = 0.15
 
         static let landscape: CGFloat = 0.095
+
+        /// Stock iOS / KeyboardKit width for the English alphabetic layout, whose bottom row has
+        /// no extra keys to the right of the space bar (matches Apple's built-in iOS English
+        /// keyboard and centers the space bar on no-globe iPhones).
+        static let englishPortrait: CGFloat = 0.25
+
+        static let englishLandscape: CGFloat = 0.195
     }
+
+    /// The key back to the GoodTaigi grid on the English and symbol rows: what the compact Return leaves
+    /// of the wide one in either orientation, so the English space bar keeps its place and width.
+    static let goodTaigiKey: CGFloat = 0.10
 
     // MARK: - Letter Rows
 

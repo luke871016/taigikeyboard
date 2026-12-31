@@ -4,17 +4,19 @@ import SwiftUI
 struct GoodTaigiGrid: View {
     let parent: TaigiKeyboardView
     let mode: InputMode
-    let page: Taigi_Engine_GoodTaigiPage
     /// The width of the other layouts' punctuation, not the lead script: 文/A flips only the width
     /// where each candidate carries both scripts, and TPS is always full-width.
     let isFullWidth: Bool
     let left: Bool
-    let suggestions: [AutocompleteSuggestion]
+    // Keep the visible cells and the touch targets in the same order until release.
+    @State private var suggestions: [AutocompleteSuggestion] = []
     @State private var choosing = false
     @State private var focused = 0
     @State private var edge = 0
     @State private var pageTurn: Task<Void, Never>?
     @State private var repeatRaw = ""
+    /// The text before the caret when a key that can hold ↻ was last released with nothing composed.
+    @State private var committed = ""
     /// Steps from the end of the preedit back to the caret. An edit at the caret leaves it as is.
     @State private var caretFromEnd = 0
     @State private var tracking = false
@@ -32,6 +34,8 @@ struct GoodTaigiGrid: View {
     @State private var stroke: Taigi_Engine_GoodTaigiStroke?
     @State private var start = Date.distantPast
     @State private var last = Date.distantPast
+    @State private var emptyPair: ActionHandler.GridPair?
+    @State private var wheelOnLeft = false
     @State private var landing = -1
     @State private var endpoint = ""
     @State private var history: [(String, String)] = []
@@ -40,6 +44,7 @@ struct GoodTaigiGrid: View {
     @State private var picked = 0
     @State private var preview = ""
     @State private var position = CGPoint.zero
+    @Environment(\.candidateTheme) private var candidateTheme
     @Binding var selection: Int
     @State private var moved = 0
 
@@ -47,26 +52,32 @@ struct GoodTaigiGrid: View {
         parent.composingManager.rawInput
     }
 
-    /// Whether 文/A could flip anything: not under Romanization Only, TPS or English, where the other layouts drop the key.
+    /// Whether 文/A could flip anything: not under Romanization Only or TPS, where the other layouts drop the key.
     private var isScriptToggleAvailable: Bool {
-        parent.keyboardContext.candidateDisplayMode.allowsSwapToggle && mode != .tps && mode != .english
+        parent.keyboardContext.candidateDisplayMode.allowsSwapToggle && mode != .tps
     }
 
-    /// The keys as the custom layout shown places them. The English page keeps those of the layout it was
-    /// entered from, so its function keys do not move.
+    /// The keys as the custom layout shown places them.
     private var arrangement: GoodTaigiArrangement {
-        let settings = SharedSettings.shared
-        return settings.goodTaigiLayout(for: mode == .english ? settings.lastTaigiInputMode : mode)?.keyArrangement ?? .standard
+        SharedSettings.shared.goodTaigiLayout(for: mode)?.keyArrangement ?? .standard
+    }
+
+    private var letterCase: Taigi_Engine_LetterCase {
+        switch parent.keyboardContext.keyboardCase {
+        case .capsLocked: .capsLocked
+        case .uppercased: .uppercased
+        default: .lowercased
+        }
     }
 
     private func request(_ key: Int) -> Taigi_Engine_GoodTaigiStroke {
         switches.request(
             key: key,
-            page: page,
             raw: raw,
             mode: mode,
             isFullWidth: isFullWidth,
             left: left,
+            letterCase: letterCase,
             layout: SharedSettings.shared.goodTaigiLayout(for: mode),
         )
     }
@@ -77,28 +88,25 @@ struct GoodTaigiGrid: View {
         // Fill and text together or neither: a theme without a callout color keeps the adaptive look.
         let callout = look.colorSettings.calloutFill == nil ? nil : parent.calloutStyle.themed(by: look.colorSettings)
         let highlight = look.colorSettings.goodTaigiHighlight
+        let isLight = look.colorSettings.keyTextColor?.isDark ?? (parent.keyboardContext.colorScheme == .light)
         let arrangement = arrangement
-        let joinsSpace = page == .english && arrangement.joinsEnglishSpace
         GeometryReader { proxy in
             let w = proxy.size.width / 5
             let h = proxy.size.height / 4
             ZStack(alignment: .topLeading) {
                 ForEach(0 ..< GoodTaigiKeys.count, id: \.self) { i in
-                    let key = arrangement.key(at: i, left: left, page: page)
-                    let isJoinedSpace = joinsSpace && key == GoodTaigiKeys.space
-                    // The upper place of a joined space key is covered by the lower one.
-                    if labels.count == 180, let k = key, !isJoinedSpace || GoodTaigiKeys.row(i) == GoodTaigiKeys.row(arrangement.place(of: GoodTaigiKeys.space)) {
-                        cell(k, Array(labels[k * 9 ..< k * 9 + 9]), look: look, w: w, h: isJoinedSpace ? 2 * h : h)
+                    if labels.count == 180, let k = arrangement.key(at: i, left: left) {
+                        cell(k, Array(labels[k * 9 ..< k * 9 + 9]), look: look, w: w, h: h)
                             .overlay {
-                                if page == .taigi, k == 0 && switches.letters || k == 5 && switches.digits {
+                                if k == 0 && switches.letters || k == 5 && switches.digits {
                                     RoundedRectangle(cornerRadius: look.keyCornerRadius).fill(highlight.fill.opacity(0.09))
                                 }
                             }
-                            .position(x: (CGFloat(i % 5) + 0.5) * w, y: (CGFloat(i / 5) + (isJoinedSpace ? 0 : 0.5)) * h)
+                            .position(x: (CGFloat(i % 5) + 0.5) * w, y: (CGFloat(i / 5) + 0.5) * h)
                     }
                 }
                 if touching, choosing {
-                    candidatePanel(w, h, callout: callout, mark: highlight.fill)
+                    candidatePanel(w, h, mark: highlight.fill)
                 } else if touching, tracking {
                     ZStack {
                         floating(RoundedRectangle(cornerRadius: 10), callout: callout)
@@ -110,9 +118,11 @@ struct GoodTaigiGrid: View {
                     }.frame(width: w * 4.7, height: h * 0.64).position(x: w * 2.5, y: max(h / 2, position.y))
                 } else if touching, !preview.isEmpty {
                     if switches.wheel, petals.count == 9, petals.dropFirst().contains(where: { !$0.isEmpty }) {
-                        let radius = min(w * 1.18, h * 1.3)
-                        wheelView(radius, callout: callout, highlight: highlight)
-                            .position(x: min(w * 5 - radius, max(radius, position.x)), y: max(radius, position.y + h * 0.76 - radius))
+                        let cell = CGSize(width: w, height: h)
+                        let touch = CGPoint(x: position.x, y: position.y + h)
+                        let frame = GoodTaigiWheel.placement(touch: touch, cell: cell, top: -candidateTheme.height, onLeft: wheelOnLeft)
+                        wheelView(frame.radius, style: look.goodTaigiWheelStyle, callout: callout, highlight: highlight)
+                            .position(frame.center)
                     } else {
                         Text(preview).font(.title3).padding(10).background(highlight.fill, in: Capsule())
                             .foregroundStyle(highlight.text).position(position)
@@ -120,7 +130,11 @@ struct GoodTaigiGrid: View {
                 }
             }
             .overlay {
-                GoodTaigiTouchSurface(keepsCurrent: { choosing || tracking }) { event in
+                GoodTaigiTouchSurface(
+                    // By the key text, not the color scheme: a custom theme looks the same in both.
+                    trailColor: switches.trail ? (isLight ? GoodTaigiTrail.onLightKeys : GoodTaigiTrail.onDarkKeys).color : nil,
+                    keepsCurrent: { choosing || tracking },
+                ) { event in
                     switch event {
                     case let .changed(samples):
                         touching = true
@@ -135,7 +149,6 @@ struct GoodTaigiGrid: View {
             }
         }
         .onChange(of: mode) { _, _ in resetContact(); finishMark(false); clear() }
-        .onChange(of: page) { _, _ in resetContact(); finishMark(false); clear() }
         .onDisappear { resetContact(); finishMark(false) }
     }
 
@@ -152,32 +165,57 @@ struct GoodTaigiGrid: View {
         }
     }
 
-    private func candidatePanel(_ w: CGFloat, _ h: CGFloat, callout: KeyboardCalloutStyle?, mark: Color) -> some View {
+    // The expand button's cells, with fixed hit targets while the finger is down.
+    private func candidatePanel(_ w: CGFloat, _ h: CGFloat, mark: Color) -> some View {
         let first = focused / 16 * 16
+        let context = parent.keyboardContext
+        let subtitles = CandidateCellHelper.contentHasSubtitles(
+            suggestions,
+            isHanjiFirst: context.isHanjiFirst,
+            isTPSLayout: mode == .tps,
+            candidateDisplayMode: context.candidateDisplayMode,
+        )
         return ZStack(alignment: .topLeading) {
-            callout?.backgroundColor ?? Color(uiColor: .systemGray6)
+            if let surface = candidateTheme.surface {
+                ThemeBackgroundSurface(surface: surface).equatable()
+            } else {
+                Color.keyboardBackground
+            }
             ForEach(0 ..< 16, id: \.self) { j in
                 if suggestions.indices.contains(first + j) {
-                    Text(suggestions[first + j].text).font(.callout).lineLimit(1).minimumScaleFactor(0.5)
-                        .foregroundStyle(callout?.foregroundColor ?? Color.primary)
-                        .frame(width: w * 1.25, height: h)
-                        .overlay(alignment: .bottom) {
-                            if focused == first + j {
-                                Circle().fill(mark).frame(width: 7, height: 7).padding(.bottom, 4)
-                            }
+                    ExpandedCandidateGridCell(
+                        suggestion: suggestions[first + j],
+                        isHanjiFirst: context.isHanjiFirst,
+                        candidateDisplayMode: context.candidateDisplayMode,
+                        contentHasSubtitles: subtitles,
+                        isTPSLayout: mode == .tps,
+                        isSelected: focused == first + j,
+                        isFirstCandidate: first + j == 0,
+                        onTap: { _ in },
+                    )
+                    .minimumScaleFactor(0.5)
+                    .frame(width: w * 1.25, height: h)
+                    .overlay(alignment: .bottom) {
+                        if focused == first + j {
+                            Circle().fill(mark).frame(width: 7, height: 7).padding(.bottom, 2)
                         }
-                        .position(x: (CGFloat(j % 4) + 0.5) * w * 1.25, y: (CGFloat(j / 4) + 0.5) * h)
+                    }
+                    .position(x: (CGFloat(j % 4) + 0.5) * w * 1.25, y: (CGFloat(j / 4) + 0.5) * h)
                 }
             }
-        }.frame(width: w * 5, height: h * 4)
+        }
+        .frame(width: w * 5, height: h * 4)
+        .allowsHitTesting(false)
     }
 
     private func aim(_ value: GoodTaigiTouch, _ w: CGFloat, _ h: CGFloat) {
-        guard !suggestions.isEmpty else { return }
         if !choosing {
-            focused = max(0, min(selection, suggestions.count - 1))
+            let words = currentSuggestions()
+            guard !words.isEmpty else { return }
+            suggestions = words
+            focused = max(0, min(selection, words.count - 1))
+            choosing = true
         }
-        choosing = true
         guard abs(value.translation.width) + abs(value.translation.height) >= h * 0.15 else { return }
         let col = max(0, min(3, Int(value.location.x / (w * 1.25))))
         let row = max(0, min(3, Int(value.location.y / h)))
@@ -210,6 +248,7 @@ struct GoodTaigiGrid: View {
 
     private func resetContact() {
         choosing = false
+        suggestions = []
         edge = 0
         pageTurn?.cancel()
         pageTurn = nil
@@ -234,16 +273,35 @@ struct GoodTaigiGrid: View {
         }
     }
 
-    private func wheelView(_ r: CGFloat, callout: KeyboardCalloutStyle?, highlight: (fill: Color, text: Color)) -> some View {
+    private func wheelView(
+        _ r: CGFloat,
+        style: GoodTaigiWheelStyle,
+        callout: KeyboardCalloutStyle?,
+        highlight: (fill: Color, text: Color),
+    ) -> some View {
         ZStack {
-            floating(Circle(), callout: callout)
+            if style != .beads {
+                floating(Circle(), callout: callout)
+            }
+            if style == .sector {
+                ForEach(1 ..< 9, id: \.self) { i in
+                    GoodTaigiWheelSector(slot: i).fill(i == picked ? highlight.fill : Color.clear)
+                }
+                GoodTaigiWheelSpokes().stroke((callout?.foregroundColor ?? Color.primary).opacity(0.15), lineWidth: 1)
+            }
             ForEach(1 ..< 9, id: \.self) { i in
                 let angle = Double(i - 1) * Double.pi / 4
+                let hasLabel = !petals[i].trimmingCharacters(in: .whitespaces).isEmpty
                 Text(petals[i]).lineLimit(1).minimumScaleFactor(0.4)
                     .font(.system(size: r * 0.2, weight: .medium))
                     .foregroundStyle(i == picked ? highlight.text : callout?.foregroundColor ?? Color.primary)
                     .frame(width: r * 0.46, height: r * 0.46)
-                    .background(i == picked ? highlight.fill : Color.clear, in: Circle())
+                    .background(i == picked && style != .sector ? highlight.fill : Color.clear, in: Circle())
+                    .background {
+                        if style == .beads, hasLabel {
+                            floating(Circle(), callout: callout)
+                        }
+                    }
                     .offset(x: CGFloat(cos(angle)) * r * 0.74, y: CGFloat(sin(angle)) * r * 0.74)
             }
             Text(preview).lineLimit(1).minimumScaleFactor(0.36)
@@ -293,18 +351,6 @@ struct GoodTaigiGrid: View {
         parent.keyboardContext.keyboardType = type
     }
 
-    /// Switches the script and shows its letters. The composition is the old script's: it is
-    /// committed first, as before a space-bar flick, or the mode change would drop it.
-    private func showLetters(in newMode: InputMode, _ handler: ActionHandler) {
-        if newMode != mode {
-            handler.commitCompositionForSpaceFlick()
-            parent.switchInputMode(to: newMode)
-        }
-        if page == .number {
-            show(.alphabetic)
-        }
-    }
-
     /// Shift, Delete, the page switches and Return take the theme's special-key fill.
     private func action(_ key: Int) -> KeyboardAction {
         switch key {
@@ -330,6 +376,9 @@ struct GoodTaigiGrid: View {
         }
     }
 
+    /// The space around a key inside its cell.
+    private static let keyMargin = CGSize(width: 3, height: 4.5)
+
     private func cell(_ key: Int, _ labels: [String], look: SettingsSnapshot, w: CGFloat, h: CGFloat) -> some View {
         let context = parent.keyboardContext
         let isSpecial = [0, 4, 5, 10, 19].contains(key)
@@ -343,7 +392,7 @@ struct GoodTaigiGrid: View {
         return GoodTaigiKey(
             labels: isBlank ? [""] + empty : (switches.hints ? labels : [labels[0]] + empty),
             tapImage: isBlank ? nil : image(key),
-            size: CGSize(width: max(1, w - 6), height: max(1, h - 9)),
+            size: CGSize(width: max(1, w - 2 * Self.keyMargin.width), height: max(1, h - 2 * Self.keyMargin.height)),
             fontType: look.fontType,
             fontScale: look.keyFontSizeScale,
             textColor: look.colorSettings.keyTextColor?.color ?? adaptiveText,
@@ -365,11 +414,32 @@ struct GoodTaigiGrid: View {
         }
     }
 
+    /// When the engine opens the hold of a key (`good_taigi.rs` `hold_ms`), in milliseconds.
+    private static func holdMs(_ key: Int32) -> Int32 {
+        switch key {
+        case 7, 8, 11 ... 13: 190
+        case 16 ... 18: 260
+        default: 300
+        }
+    }
+
+    /// Whether a path sample (x, y, time) lies on the center of its key, where a finger holds.
+    private static func isAtCenter(_ sample: some Sequence<Int32>) -> Bool {
+        sample.prefix(2).allSatisfy { abs($0) < 18 }
+    }
+
+    /// Whether the last `newSamples` brought the finger back to the center, where its hold starts over.
+    private static func isBackAtCenter(_ path: [Int32], newSamples: Int) -> Bool {
+        let recent = path.suffix(3 * (newSamples + 1))
+        return isAtCenter(recent.suffix(3))
+            && stride(from: recent.startIndex, to: recent.endIndex, by: 3).contains { !isAtCenter(recent[$0 ..< $0 + 3]) }
+    }
+
     private func update(_ samples: [GoodTaigiTouch], _ w: CGFloat, _ h: CGFloat, _ ended: Bool) {
         guard w > 0, h > 0, let value = samples.last else { return }
         func index(_ p: CGPoint) -> Int {
             let i = min(3, max(0, Int(p.y / h))) * 5 + min(4, max(0, Int(p.x / w)))
-            return arrangement.key(at: i, left: left, page: page) ?? -1
+            return arrangement.key(at: i, left: left) ?? -1
         }
         if stroke == nil {
             start = value.time
@@ -379,10 +449,15 @@ struct GoodTaigiGrid: View {
             finishMark(!secondMark)
             // A blank 文/A key and the place of a removed emoji key take no touch.
             guard k >= 0, k != 9 || isScriptToggleAvailable else { return }
+            wheelOnLeft = value.startLocation.x >= w * 2.5
+            if k != 4 {
+                emptyPair = nil
+            }
+            (parent.services.actionHandler as? ActionHandler)?.goodTaigiFeedback()
             var s = request(k)
             if secondMark {
                 s.previous = k == 5 ? "@double" : "@mark"
-            } else if k == landing, GoodTaigiKeys.continuesStroke(k, endpoint: endpoint), value.time.timeIntervalSince(last) < 0.38, history.last?.1 == raw || (endpoint == "@again" && repeatRaw == raw) {
+            } else if k == landing, GoodTaigiKeys.continuesStroke(k, endpoint: endpoint), value.time.timeIntervalSince(last) < (k == 17 ? 0.32 : 0.38), history.last?.1 == raw || (endpoint == "@again" && repeatRaw == raw) {
                 s.previous = endpoint
             }
             stroke = s
@@ -399,16 +474,19 @@ struct GoodTaigiGrid: View {
                        Int32(sample.time.timeIntervalSince(start) * 1000)]
         }
         stroke = s
-        let onset = page == .taigi && ((1 ... 3).contains(s.key) || s.key == 6) && s.previous.isEmpty
-        if !ended, onset || s.path.count == 3 {
+        let onset = ((1 ... 3).contains(s.key) || s.key == 6) && s.previous.isEmpty
+        if !ended, onset || s.path.count == 3 || !choosing && Self.isBackAtCenter(s.path, newSamples: samples.count) {
             holdTimer?.cancel()
-            let delay: Int32 = onset ? 125 : (s.key == 14 ? 300 : 350)
+            // The engine's `NG_PAUSE_CENTER_MS` and `NG_PAUSE_FLICKED_MS`.
+            let onsetMs: Int32 = Self.isAtCenter(s.path.suffix(3)) ? 205 : 140
+            // A frame's margin: a sample from before the hold, delivered after it, would close the layer again.
+            let delay = onset ? onsetMs : Self.holdMs(s.key) + 20
             holdTimer = Task { @MainActor in
                 do { try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000) } catch { return }
                 // Cancelled after the sleep, while the main thread was busy: that contact is over.
                 guard !Task.isCancelled, var sample = stroke, sample.path.count >= 3 else { return }
                 let coords = Array(sample.path.suffix(3))
-                guard onset || coords.dropLast().allSatisfy({ abs($0) < 18 }) else { return }
+                guard onset || Self.isAtCenter(coords) else { return }
                 sample.path += [coords[0], coords[1], coords[2] + delay]
                 if let held = RustEngineBridge.goodTaigi(sample) {
                     petals = held.labels
@@ -425,6 +503,16 @@ struct GoodTaigiGrid: View {
         if s.previous == "@quick", let prior = history.last {
             input.raw = prior.0
         }
+        if ended, s.key == GoodTaigiKeys.tone || s.key == GoodTaigiKeys.shortcut {
+            // Read at the release: at the touch the host may still show the previous key's composition.
+            // The second of two taps still means the text before the first, which may be composed by now.
+            if raw.isEmpty {
+                committed = String((parent.controllerContext.textDocumentProxy.documentContextBeforeInput ?? "").suffix(GoodTaigiKeys.committedLookbehind))
+            }
+            if input.raw.isEmpty {
+                input.committed = committed
+            }
+        }
         guard let result = RustEngineBridge.goodTaigi(input) else { stroke = nil; preview = ""; return }
         if ended, value.time.timeIntervalSince(start) < 0.3 {
             // A quick tap whose release waited behind the hold timer is no hold.
@@ -437,12 +525,13 @@ struct GoodTaigiGrid: View {
             if ended {
                 let pick = focused
                 let current = currentSuggestions()
-                let valid = choosing && raw == s.raw && suggestions.indices.contains(pick) && current.indices.contains(pick)
-                    && current[pick].text == suggestions[pick].text && current[pick].subtitle == suggestions[pick].subtitle
+                let item = choosing && raw == s.raw && suggestions.indices.contains(pick) ? suggestions[pick] : nil
                 resetContact()
-                if valid {
+                if let item, let match = current.first(where: {
+                    $0.text == item.text && $0.subtitle == item.subtitle && $0.additionalInfo == item.additionalInfo
+                }) {
                     clear()
-                    parent.onSuggestionTap(current[pick])
+                    pickSuggestion(match)
                 }
             }
             return
@@ -461,6 +550,10 @@ struct GoodTaigiGrid: View {
                         }
                     }
                 } else {
+                    if let handler = parent.services.actionHandler as? ActionHandler {
+                        handler.clearSpaceMarks()
+                        handler.nextWordController.resetAndClearUI()
+                    }
                     parent.controllerContext.textDocumentProxy.adjustTextPosition(byCharacterOffset: change)
                 }
                 moved = steps
@@ -476,9 +569,9 @@ struct GoodTaigiGrid: View {
             landing = GoodTaigiKeys.hasLanding(Int(s.key), isInsideRows: isInsideRows) ? index(value.location) : -1
             guard raw == s.raw, !hasActedOnHold else { return }
             let digit = s.key == 5 && s.digits && result.endpoint == "@double"
-            let mark = page == .taigi && s.key == 18 && s.previous != "@mark" && s.marks.dropFirst(9).contains(where: { !$0.isEmpty })
+            let mark = s.key == 18 && s.previous != "@mark" && (result.preview == "-" || s.marks.dropFirst(9).contains(where: { !$0.isEmpty }))
             if digit || mark,
-               value.time.timeIntervalSince(start) < 0.3,
+               value.time.timeIntervalSince(start) * 1000 < Double(Self.holdMs(s.key)),
                abs(value.translation.width) < w * 0.18, abs(value.translation.height) < h * 0.18
             {
                 pendingKey = Int(s.key)
@@ -486,7 +579,7 @@ struct GoodTaigiGrid: View {
                 pendingGeneration = parent.composingManager.currentGeneration
                 pendingMark = result
                 markTimer = Task { @MainActor in
-                    do { try await Task.sleep(nanoseconds: 300_000_000) } catch { return }
+                    do { try await Task.sleep(nanoseconds: mark ? 320_000_000 : 300_000_000) } catch { return }
                     finishMark(true)
                 }
             } else {
@@ -534,6 +627,21 @@ struct GoodTaigiGrid: View {
         }
     }
 
+    private func resolved(_ item: AutocompleteSuggestion) -> AutocompleteSuggestion {
+        CandidateCellHelper.suggestionToHandle(for: item, isHanjiFirst: parent.keyboardContext.isHanjiFirst, isTPSLayout: mode == .tps)
+    }
+
+    private func pickSuggestion(_ item: AutocompleteSuggestion) {
+        parent.onSuggestionTap(resolved(item))
+    }
+
+    private func punctuation(_ mark: String, handler: ActionHandler) {
+        defer { selection = 0 }
+        let words = raw.isEmpty ? [] : currentSuggestions()
+        let choice = words.isEmpty ? nil : words[GoodTaigiKeys.punctuationChoice(words, selected: selection, hanji: parent.keyboardContext.isHanjiFirst)]
+        emptyPair = handler.insertGridMark(mark, committing: choice.map(resolved))
+    }
+
     private func apply(_ r: Taigi_Engine_GoodTaigiResult) {
         guard let handler = parent.services.actionHandler as? ActionHandler else { return }
         endpoint = ""
@@ -552,9 +660,11 @@ struct GoodTaigiGrid: View {
         }
         let before = raw
         switch r.action {
-        case "abc": showLetters(in: .english, handler)
-        case "taigi":
-            showLetters(in: mode == .english ? parent.settings.lastTaigiInputMode : mode, handler)
+        case "abc":
+            // The composition is the old script's: it is committed first, as before a space-bar flick, or
+            // the mode change would drop it.
+            handler.commitCompositionForSpaceFlick()
+            parent.switchInputMode(to: .english)
         case "numbers": show(.numeric)
         case "shift": handler.handle(.shift(parent.keyboardContext.keyboardCase))
         case "emoji": show(.emojis)
@@ -570,12 +680,18 @@ struct GoodTaigiGrid: View {
             selection = 0
         case "delete":
             selection = 0
+            if let pair = emptyPair {
+                emptyPair = nil
+                if handler.deleteGridPair(pair) {
+                    return
+                }
+            }
             if history.isEmpty {
                 handler.handle(.backspace)
             } else {
                 undo()
             }
-        case "direct": handler.performInputEvent { handler.commitCompositionWithLeadingHyphenSwallow() }
+        case "direct": handler.performInputEvent { handler.commitCompositionWithoutTrailingSpace() }
         case "translate": parent.onTranslateToggle()
         case "space": handler.handle(.space)
         case "cursor":
@@ -592,11 +708,11 @@ struct GoodTaigiGrid: View {
             defer { selection = 0 }
             let current = raw.isEmpty ? [] : currentSuggestions()
             if current.indices.contains(selection) {
-                parent.onSuggestionTap(current[selection])
+                pickSuggestion(current[selection])
             } else {
                 handler.handle(.primary(.return))
             }
-        case "punctuation", "character": handler.handle(.character(r.preview))
+        case "punctuation": punctuation(r.preview, handler: handler)
         default:
             for token in r.tokens {
                 for c in token {
@@ -608,6 +724,7 @@ struct GoodTaigiGrid: View {
                 handler.performInputEvent {
                     handler.commitCompositionWithLeadingHyphenSwallow()
                     handler.hostText.insert(r.literal)
+                    handler.recordExternalCommitAfterComposition(r.literal)
                     // As after Space: the word is learned, but no next-word row follows.
                     handler.nextWordController.clearDisplay()
                 }
@@ -622,7 +739,8 @@ struct GoodTaigiGrid: View {
                 selection = 0
             }
         }
-        if raw.isEmpty {
+        // 斷 with nothing to split keeps its endpoint: a second tap opens the second shortcuts.
+        if raw.isEmpty, r.action != "split" {
             clear()
         }
     }

@@ -29,19 +29,25 @@ extension TaigiInputController {
     /// for a key that ends it.
     @MainActor
     func openSymbolPicker(client: IMKTextInput) {
+        flushPendingSwallowCommit()
+        var preferredStartAnchor: AutoSpaceCaretAnchor?
         if backend.isComposing(sessionToken) {
             // The commit moves the caret; whatever it earns re-arms.
-            armedAutoSpaceCaret = nil
-            let composingArm = composingAutoSpaceCaret
+            armedAutoSpaceAnchor = nil
+            let composingArm = composingAutoSpaceAnchor
             let result = sendOutcome(
                 client: client,
-                armedSwap: composingArm,
+                armedAnchor: composingArm,
                 isComposing: true,
+                deferPostClearSwap: { false },
             ) { backend.commitForSymbolPicker(in: $0) }
-            updateComposingAutoSpaceCaret(wasComposing: true, idleArm: nil, wroteText: result.wroteText)
+            updateComposingAutoSpaceAnchor(wasComposing: true, idleArm: nil, wroteText: result.wroteText)
+            if result.wroteText {
+                preferredStartAnchor = lastCommittedCaretAnchor
+            }
             guard !backend.isComposing(sessionToken) else { return }
         }
-        presentSymbolPicker(in: client)
+        presentSymbolPicker(in: client, preferredStartAnchor: preferredStartAnchor)
     }
 
     /// Shows the whole table anchored to the caret — one list, in file
@@ -78,7 +84,7 @@ extension TaigiInputController {
     /// picker recorded as open over a window nobody can see would go on
     /// swallowing the slot keys.
     @MainActor
-    private func presentSymbolPicker(in client: IMKTextInput) {
+    private func presentSymbolPicker(in client: IMKTextInput, preferredStartAnchor: AutoSpaceCaretAnchor? = nil) {
         // The core's list, recents first, read once: this is the list the
         // pick will index. None — the table did not validate — no picker,
         // and nothing marked for one.
@@ -87,6 +93,8 @@ extension TaigiInputController {
         let selection = client.selectedRange()
         var markedTextLength = 0
         if selection.location == NSNotFound || selection.length == 0 {
+            compositionStartAnchor = preferredStartAnchor
+                ?? (selection.location != NSNotFound ? AutoSpaceCaretAnchor(caret: selection.location) : nil)
             isSymbolPickerPlaceholderMarked = true
             markedTextLength = Self.symbolPickerPlaceholder.utf16.count
             ClientWriter(client: client)
@@ -113,11 +121,20 @@ extension TaigiInputController {
         }
     }
 
+    enum SymbolPickerKeyResult {
+        case consumed
+        case passedThrough(clearedPlaceholder: Bool, preDismissProbe: HostCursorProbeResult?)
+    }
+
     /// One key while the picker is up. Answers whether the key was consumed;
-    /// false means the picker has closed and the key goes on through the
-    /// composing contract as if the picker had never been there.
+    /// `.passedThrough` means the picker has closed and the key goes on through
+    /// the composing contract as if the picker had never been there.
     @MainActor
-    func handleSymbolPickerKey(_ key: KeyEventSnapshot, client: IMKTextInput) -> Bool {
+    func handleSymbolPickerKey(
+        _ key: KeyEventSnapshot,
+        client: IMKTextInput,
+        armedAnchor: AutoSpaceCaretAnchor?,
+    ) -> SymbolPickerKeyResult {
         // Read by desktop-core under this session's settings; a seam failure
         // (logged) takes the picker down and lets the key go on.
         switch KeyRules.symbolPickerIntent(for: key, in: settings.userDefaults) ?? .closeAndPassThrough {
@@ -138,10 +155,30 @@ extension TaigiInputController {
                 client: client,
             )
         case .closeAndPassThrough:
-            dismissSymbolPicker()
-            return false
+            let preDismissProbe = probeSymbolPickerCursor(in: client, armedAnchor: armedAnchor)
+            let clearedPlaceholder = dismissSymbolPicker()
+            return .passedThrough(
+                clearedPlaceholder: clearedPlaceholder,
+                preDismissProbe: clearedPlaceholder ? preDismissProbe : nil,
+            )
         }
-        return true
+        return .consumed
+    }
+
+    /// Probes the cursor around the live symbol-picker placeholder BEFORE
+    /// `dismissSymbolPicker()` clears it so lagging Chromium hosts cannot
+    /// expose the placeholder space as `charAfter`.
+    @MainActor
+    func probeSymbolPickerCursor(in client: IMKTextInput, armedAnchor: AutoSpaceCaretAnchor?) -> HostCursorProbeResult? {
+        guard isSymbolPickerPlaceholderMarked else { return nil }
+        return Self.probeHostCursorWithAnchor(
+            in: client,
+            armedAnchor: armedAnchor,
+            fallbackAnchors: markedRangeFallbackAnchors,
+            isComposing: true,
+            expectedMarkedText: Self.symbolPickerPlaceholder,
+            expectedCaretUTF16: Self.symbolPickerPlaceholder.utf16.count,
+        )
     }
 
     /// Writes the symbol at `index`, closes the picker and moves the symbol
@@ -151,8 +188,14 @@ extension TaigiInputController {
     private func pickSymbolCell(at index: Int?, client: IMKTextInput) {
         guard let index, symbolPickerCells.indices.contains(index) else { return }
         let symbol = symbolPickerCells[index]
-        dismissSymbolPicker()
-        guard insertSymbol(symbol, client: client) else { return }
+        let preDismissProbe = probeSymbolPickerCursor(in: client, armedAnchor: armedAutoSpaceAnchor)
+        let clearedPlaceholder = dismissSymbolPicker()
+        guard insertSymbol(
+            symbol,
+            client: client,
+            clearedMarkedTextBeforeReplay: clearedPlaceholder,
+            preProbedHostCursor: preDismissProbe,
+        ) else { return }
         settings.noteRecentSymbol(symbol)
     }
 
@@ -161,10 +204,20 @@ extension TaigiInputController {
     /// spends the auto-space arm. Returns whether the symbol was actually
     /// written to `client`.
     @MainActor
-    private func insertSymbol(_ symbol: String, client: IMKTextInput) -> Bool {
-        let armedSwap = armedAutoSpaceCaret
-        armedAutoSpaceCaret = nil
-        return sendOutcome(client: client, armedSwap: armedSwap) { backend.insertSymbol(symbol, in: $0) }.wroteText
+    private func insertSymbol(
+        _ symbol: String,
+        client: IMKTextInput,
+        clearedMarkedTextBeforeReplay: Bool = false,
+        preProbedHostCursor: HostCursorProbeResult? = nil,
+    ) -> Bool {
+        let armedSwap = armedAutoSpaceAnchor
+        armedAutoSpaceAnchor = nil
+        return sendOutcome(
+            client: client,
+            armedAnchor: armedSwap,
+            clearedMarkedTextBeforeReplay: clearedMarkedTextBeforeReplay,
+            preProbedHostCursor: preProbedHostCursor,
+        ) { backend.insertSymbol(symbol, in: $0) }.wroteText
     }
 
     /// Takes the list down and its placeholder with it — from `lastClient`,
@@ -178,14 +231,19 @@ extension TaigiInputController {
     /// what went in comes out, so a host never gets an empty region it did
     /// not have (McBopomofo #346); the flag drops before the write, so a
     /// client callback that re-enters here finds nothing left to clear.
+    /// Returns whether a live symbol-picker placeholder marked region was cleared.
     @MainActor
-    func dismissSymbolPicker() {
+    @discardableResult
+    func dismissSymbolPicker() -> Bool {
         symbolPickerCells = []
         symbolPickerPresenter.hide(ownedBy: sessionToken)
-        guard isSymbolPickerPlaceholderMarked else { return }
+        guard isSymbolPickerPlaceholderMarked else { return false }
         isSymbolPickerPlaceholderMarked = false
+        compositionStartAnchor = nil
         if let client = lastClient {
             ClientWriter(client: client).clearMarkedText()
+            return true
         }
+        return false
     }
 }

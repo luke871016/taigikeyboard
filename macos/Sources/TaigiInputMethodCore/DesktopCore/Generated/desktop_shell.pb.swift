@@ -118,6 +118,7 @@ public nonisolated enum Taigi_DesktopShell_HostContextAvailability: SwiftProtobu
   case hostContextUnspecified // = 0
   case hostContextAvailable // = 1
   case hostContextUnavailable // = 2
+  case hostContextSelection // = 3
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -129,6 +130,7 @@ public nonisolated enum Taigi_DesktopShell_HostContextAvailability: SwiftProtobu
     case 0: self = .hostContextUnspecified
     case 1: self = .hostContextAvailable
     case 2: self = .hostContextUnavailable
+    case 3: self = .hostContextSelection
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -138,6 +140,7 @@ public nonisolated enum Taigi_DesktopShell_HostContextAvailability: SwiftProtobu
     case .hostContextUnspecified: return 0
     case .hostContextAvailable: return 1
     case .hostContextUnavailable: return 2
+    case .hostContextSelection: return 3
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -147,6 +150,7 @@ public nonisolated enum Taigi_DesktopShell_HostContextAvailability: SwiftProtobu
     .hostContextUnspecified,
     .hostContextAvailable,
     .hostContextUnavailable,
+    .hostContextSelection,
   ]
 
 }
@@ -738,6 +742,14 @@ public nonisolated struct Taigi_DesktopShell_DesktopRequest: Sendable {
     set {request = .userDataExportFileName(newValue)}
   }
 
+  public var tpsManualConvert: Taigi_DesktopShell_TpsManualConvertRequest {
+    get {
+      if case .tpsManualConvert(let v)? = request {return v}
+      return Taigi_DesktopShell_TpsManualConvertRequest()
+    }
+    set {request = .tpsManualConvert(newValue)}
+  }
+
   /// The key-path settings as they stand for this request, applied before it
   /// runs, so a request and the settings it is read under cross the seam
   /// together. Unset = the last snapshot stays. A snapshot that is refused
@@ -785,6 +797,7 @@ public nonisolated struct Taigi_DesktopShell_DesktopRequest: Sendable {
     case userData(Taigi_DesktopShell_UserDataRequest)
     case userDataRules(Taigi_DesktopShell_UserDataRulesRequest)
     case userDataExportFileName(Taigi_DesktopShell_UserDataExportFileNameRequest)
+    case tpsManualConvert(Taigi_DesktopShell_TpsManualConvertRequest)
 
   }
 
@@ -1407,6 +1420,34 @@ public nonisolated struct Taigi_DesktopShell_TpsKeyboardPressRequest: Sendable {
   fileprivate var _panel: Taigi_DesktopShell_PanelState? = nil
 }
 
+/// A Shift tap while composing TPS: converts the phonetic symbol immediately
+/// before the caret according to the manual conversion table
+/// (`ComposingKeyIntent::TpsManualConvert`). Answered `handled` false, with no
+/// effects, when idle, outside TPS, when manual conversion is disabled, or when
+/// the caret is at index 0. Refused with FAIL_INVARIANT without a panel.
+public nonisolated struct Taigi_DesktopShell_TpsManualConvertRequest: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var token: UInt64 = 0
+
+  public var panel: Taigi_DesktopShell_PanelState {
+    get {_panel ?? Taigi_DesktopShell_PanelState()}
+    set {_panel = newValue}
+  }
+  /// Returns true if `panel` has been explicitly set.
+  public var hasPanel: Bool {self._panel != nil}
+  /// Clears the value of `panel`. Subsequent reads from it will return its default value.
+  public mutating func clearPanel() {self._panel = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _panel: Taigi_DesktopShell_PanelState? = nil
+}
+
 /// The list on screen again under the settings this request carries, after
 /// a switch outside the key path changed them: fetched again (`refetch`) or
 /// the same list presented again. The reply's effects say what became of
@@ -1486,6 +1527,17 @@ public nonisolated struct Taigi_DesktopShell_KeyEvent: Sendable {
   /// Clears the value of `specialKey`. Subsequent reads from it will return its default value.
   public mutating func clearSpecialKey() {self._specialKey = nil}
 
+  /// Set for a click on a TL / POJ cap of the mini keyboard in place of a key
+  /// press: what the cap types. The other fields are then unread.
+  public var miniKeyboardText: String {
+    get {_miniKeyboardText ?? String()}
+    set {_miniKeyboardText = newValue}
+  }
+  /// Returns true if `miniKeyboardText` has been explicitly set.
+  public var hasMiniKeyboardText: Bool {self._miniKeyboardText != nil}
+  /// Clears the value of `miniKeyboardText`. Subsequent reads from it will return its default value.
+  public mutating func clearMiniKeyboardText() {self._miniKeyboardText = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1494,6 +1546,7 @@ public nonisolated struct Taigi_DesktopShell_KeyEvent: Sendable {
   fileprivate var _characters: String? = nil
   fileprivate var _charactersIgnoringModifiers: String? = nil
   fileprivate var _specialKey: UInt32? = nil
+  fileprivate var _miniKeyboardText: String? = nil
 }
 
 /// 1-character host cursor snapshot around the caret (auto-space FSM).
@@ -1829,7 +1882,7 @@ public nonisolated struct Taigi_DesktopShell_Navigate: Sendable {
   public init() {}
 }
 
-/// The engine took a TPS key: the on-screen key panel flashes the cap that
+/// The engine took a key: the on-screen mini keyboard flashes the cap that
 /// types it (desktop TPS roadmap D6). Both counted from 0, as
 /// `TpsKeyboardRowsReply` lists the rows and their caps.
 public nonisolated struct Taigi_DesktopShell_TpsKeyboardKeyTyped: Sendable {
@@ -2198,13 +2251,17 @@ public nonisolated struct Taigi_DesktopShell_SwitchInputModeReply: Sendable {
   fileprivate var _lastRomanizationMode: String? = nil
 }
 
-/// The on-screen TPS key panel's rows (desktop TPS roadmap D6), built in the
-/// core from the TPS layout table so the Swift panel cannot drift from what
-/// the keys type. Pure, no snapshot; never refused.
+/// The on-screen mini keyboard's rows under one input mode (desktop TPS
+/// roadmap D6), built in the core — from the TPS layout table under TPS — so
+/// the Swift panel cannot drift from what the keys type. Pure, no snapshot.
+/// Refused with FAIL_INVARIANT for a mode the core does not know.
 public nonisolated struct Taigi_DesktopShell_TpsKeyboardRowsRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
+
+  /// `tl`, `poj` or `tps`.
+  public var inputMode: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2245,13 +2302,14 @@ public nonisolated struct Taigi_DesktopShell_TpsKeyCap: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The key as its cap is printed (`Q`, `1`, `;`).
+  /// The key as its cap is printed (`Q`, `1`, `;`); empty under TL and POJ,
+  /// where the glyph already is the key.
   public var label: String = String()
 
-  /// What the key types under TPS.
+  /// What the key types.
   public var glyph: String = String()
 
-  /// What it types with Shift; unset where that layer is not a TPS key.
+  /// What it types with Shift; unset where that layer types nothing here.
   public var shiftGlyph: String {
     get {_shiftGlyph ?? String()}
     set {_shiftGlyph = newValue}
@@ -2260,6 +2318,9 @@ public nonisolated struct Taigi_DesktopShell_TpsKeyCap: Sendable {
   public var hasShiftGlyph: Bool {self._shiftGlyph != nil}
   /// Clears the value of `shiftGlyph`. Subsequent reads from it will return its default value.
   public mutating func clearShiftGlyph() {self._shiftGlyph = nil}
+
+  /// A click on the cap's top half asks for the Shift layer.
+  public var isTopHalfShift: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -2339,10 +2400,11 @@ public nonisolated struct Taigi_DesktopShell_SymbolPickerReply: Sendable {
   public init() {}
 }
 
-/// Whether a key would consume an armed auto space, read under the settings
-/// snapshot this request must carry:
-/// - When `is_composing` is false (`pass_through_may_swap`): an idle Space
-///   swallow or attaching-punctuation swap before `KeyRequest.PanelState`.
+/// Whether a key would consume an armed auto space or prepend a Han-Lo leading
+/// space, read under the settings snapshot this request must carry:
+/// - When `is_composing` is false: `(is_armed && pass_through_may_swap)` for
+///   an idle Space swallow or attaching-punctuation swap, OR
+///   `pass_through_may_prepend` for an idle alphanumeric key after Hanji.
 /// - When `is_composing` is true (`composing_key_may_swallow`): a committing
 ///   key that would finalize a leading-hyphen composition and swallow its
 ///   preceding auto-inserted space.
@@ -2364,6 +2426,8 @@ public nonisolated struct Taigi_DesktopShell_PassThroughSwapRequest: Sendable {
   public var isComposing: Bool = false
 
   public var isListOnScreen: Bool = false
+
+  public var isArmed: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3378,7 +3442,7 @@ nonisolated extension Taigi_DesktopShell_SettingKind: SwiftProtobuf._ProtoNamePr
 }
 
 nonisolated extension Taigi_DesktopShell_HostContextAvailability: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0HOST_CONTEXT_UNSPECIFIED\0\u{1}HOST_CONTEXT_AVAILABLE\0\u{1}HOST_CONTEXT_UNAVAILABLE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0HOST_CONTEXT_UNSPECIFIED\0\u{1}HOST_CONTEXT_AVAILABLE\0\u{1}HOST_CONTEXT_UNAVAILABLE\0\u{1}HOST_CONTEXT_SELECTION\0")
 }
 
 nonisolated extension Taigi_DesktopShell_CandidateNavigation: SwiftProtobuf._ProtoNameProviding {
@@ -3415,7 +3479,7 @@ nonisolated extension Taigi_DesktopShell_UserDataExportKind: SwiftProtobuf._Prot
 
 nonisolated extension Taigi_DesktopShell_DesktopRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DesktopRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}configure\0\u{2}\u{2}prepare\0\u{1}activate\0\u{1}key\0\u{3}commit_composition\0\u{1}cancel\0\u{1}release\0\u{1}settings\0\u{3}commit_for_symbol_picker\0\u{3}insert_symbol\0\u{1}represent\0\u{1}press\0\u{1}chord\0\u{3}composing_shortcuts\0\u{3}symbol_picker_key\0\u{3}switch_input_mode\0\u{3}tps_keyboard_rows\0\u{3}tps_keyboard_press\0\u{3}dictionary_search\0\u{3}pass_through_swap\0\u{3}symbol_picker_symbols\0\u{3}note_recent_symbol\0\u{3}symbol_swap\0\u{3}user_data\0\u{3}user_data_rules\0\u{3}user_data_export_file_name\0\u{c}\u{3}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}version\0\u{1}configure\0\u{2}\u{2}prepare\0\u{1}activate\0\u{1}key\0\u{3}commit_composition\0\u{1}cancel\0\u{1}release\0\u{1}settings\0\u{3}commit_for_symbol_picker\0\u{3}insert_symbol\0\u{1}represent\0\u{1}press\0\u{1}chord\0\u{3}composing_shortcuts\0\u{3}symbol_picker_key\0\u{3}switch_input_mode\0\u{3}tps_keyboard_rows\0\u{3}tps_keyboard_press\0\u{3}dictionary_search\0\u{3}pass_through_swap\0\u{3}symbol_picker_symbols\0\u{3}note_recent_symbol\0\u{3}symbol_swap\0\u{3}user_data\0\u{3}user_data_rules\0\u{3}user_data_export_file_name\0\u{3}tps_manual_convert\0\u{c}\u{3}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -3762,6 +3826,19 @@ nonisolated extension Taigi_DesktopShell_DesktopRequest: SwiftProtobuf.Message, 
           self.request = .userDataExportFileName(v)
         }
       }()
+      case 29: try {
+        var v: Taigi_DesktopShell_TpsManualConvertRequest?
+        var hadOneofValue = false
+        if let current = self.request {
+          hadOneofValue = true
+          if case .tpsManualConvert(let m) = current {v = m}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.request = .tpsManualConvert(v)
+        }
+      }()
       default: break
       }
     }
@@ -3882,6 +3959,10 @@ nonisolated extension Taigi_DesktopShell_DesktopRequest: SwiftProtobuf.Message, 
     case .userDataExportFileName?: try {
       guard case .userDataExportFileName(let v)? = self.request else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 28)
+    }()
+    case .tpsManualConvert?: try {
+      guard case .tpsManualConvert(let v)? = self.request else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
     }()
     default: break
     }
@@ -4935,6 +5016,45 @@ nonisolated extension Taigi_DesktopShell_TpsKeyboardPressRequest: SwiftProtobuf.
   }
 }
 
+nonisolated extension Taigi_DesktopShell_TpsManualConvertRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".TpsManualConvertRequest"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}token\0\u{1}panel\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularUInt64Field(value: &self.token) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._panel) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.token != 0 {
+      try visitor.visitSingularUInt64Field(value: self.token, fieldNumber: 1)
+    }
+    try { if let v = self._panel {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Taigi_DesktopShell_TpsManualConvertRequest, rhs: Taigi_DesktopShell_TpsManualConvertRequest) -> Bool {
+    if lhs.token != rhs.token {return false}
+    if lhs._panel != rhs._panel {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
 nonisolated extension Taigi_DesktopShell_RepresentRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RepresentRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}token\0\u{1}refetch\0\u{1}panel\0")
@@ -4981,7 +5101,7 @@ nonisolated extension Taigi_DesktopShell_RepresentRequest: SwiftProtobuf.Message
 
 nonisolated extension Taigi_DesktopShell_KeyEvent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".KeyEvent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}key_code\0\u{1}characters\0\u{3}characters_ignoring_modifiers\0\u{3}modifier_flags\0\u{3}special_key\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}key_code\0\u{1}characters\0\u{3}characters_ignoring_modifiers\0\u{3}modifier_flags\0\u{3}special_key\0\u{3}mini_keyboard_text\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -4994,6 +5114,7 @@ nonisolated extension Taigi_DesktopShell_KeyEvent: SwiftProtobuf.Message, SwiftP
       case 3: try { try decoder.decodeSingularStringField(value: &self._charactersIgnoringModifiers) }()
       case 4: try { try decoder.decodeSingularUInt64Field(value: &self.modifierFlags) }()
       case 5: try { try decoder.decodeSingularUInt32Field(value: &self._specialKey) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self._miniKeyboardText) }()
       default: break
       }
     }
@@ -5019,6 +5140,9 @@ nonisolated extension Taigi_DesktopShell_KeyEvent: SwiftProtobuf.Message, SwiftP
     try { if let v = self._specialKey {
       try visitor.visitSingularUInt32Field(value: v, fieldNumber: 5)
     } }()
+    try { if let v = self._miniKeyboardText {
+      try visitor.visitSingularStringField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -5028,6 +5152,7 @@ nonisolated extension Taigi_DesktopShell_KeyEvent: SwiftProtobuf.Message, SwiftP
     if lhs._charactersIgnoringModifiers != rhs._charactersIgnoringModifiers {return false}
     if lhs.modifierFlags != rhs.modifierFlags {return false}
     if lhs._specialKey != rhs._specialKey {return false}
+    if lhs._miniKeyboardText != rhs._miniKeyboardText {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6195,18 +6320,29 @@ nonisolated extension Taigi_DesktopShell_SwitchInputModeReply: SwiftProtobuf.Mes
 
 nonisolated extension Taigi_DesktopShell_TpsKeyboardRowsRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TpsKeyboardRowsRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap()
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}input_mode\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    // Load everything into unknown fields
-    while try decoder.nextFieldNumber() != nil {}
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.inputMode) }()
+      default: break
+      }
+    }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.inputMode.isEmpty {
+      try visitor.visitSingularStringField(value: self.inputMode, fieldNumber: 1)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Taigi_DesktopShell_TpsKeyboardRowsRequest, rhs: Taigi_DesktopShell_TpsKeyboardRowsRequest) -> Bool {
+    if lhs.inputMode != rhs.inputMode {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6279,7 +6415,7 @@ nonisolated extension Taigi_DesktopShell_TpsKeyboardRow: SwiftProtobuf.Message, 
 
 nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".TpsKeyCap"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}glyph\0\u{3}shift_glyph\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}label\0\u{1}glyph\0\u{3}shift_glyph\0\u{3}is_top_half_shift\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6290,6 +6426,7 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
       case 1: try { try decoder.decodeSingularStringField(value: &self.label) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.glyph) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self._shiftGlyph) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.isTopHalfShift) }()
       default: break
       }
     }
@@ -6309,6 +6446,9 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
     try { if let v = self._shiftGlyph {
       try visitor.visitSingularStringField(value: v, fieldNumber: 3)
     } }()
+    if self.isTopHalfShift != false {
+      try visitor.visitSingularBoolField(value: self.isTopHalfShift, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6316,6 +6456,7 @@ nonisolated extension Taigi_DesktopShell_TpsKeyCap: SwiftProtobuf.Message, Swift
     if lhs.label != rhs.label {return false}
     if lhs.glyph != rhs.glyph {return false}
     if lhs._shiftGlyph != rhs._shiftGlyph {return false}
+    if lhs.isTopHalfShift != rhs.isTopHalfShift {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -6426,7 +6567,7 @@ nonisolated extension Taigi_DesktopShell_SymbolPickerReply: SwiftProtobuf.Messag
 
 nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PassThroughSwapRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}event\0\u{3}is_composing\0\u{3}is_list_on_screen\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}event\0\u{3}is_composing\0\u{3}is_list_on_screen\0\u{3}is_armed\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -6437,6 +6578,7 @@ nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.M
       case 1: try { try decoder.decodeSingularMessageField(value: &self._event) }()
       case 2: try { try decoder.decodeSingularBoolField(value: &self.isComposing) }()
       case 3: try { try decoder.decodeSingularBoolField(value: &self.isListOnScreen) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.isArmed) }()
       default: break
       }
     }
@@ -6456,6 +6598,9 @@ nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.M
     if self.isListOnScreen != false {
       try visitor.visitSingularBoolField(value: self.isListOnScreen, fieldNumber: 3)
     }
+    if self.isArmed != false {
+      try visitor.visitSingularBoolField(value: self.isArmed, fieldNumber: 4)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -6463,6 +6608,7 @@ nonisolated extension Taigi_DesktopShell_PassThroughSwapRequest: SwiftProtobuf.M
     if lhs._event != rhs._event {return false}
     if lhs.isComposing != rhs.isComposing {return false}
     if lhs.isListOnScreen != rhs.isListOnScreen {return false}
+    if lhs.isArmed != rhs.isArmed {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

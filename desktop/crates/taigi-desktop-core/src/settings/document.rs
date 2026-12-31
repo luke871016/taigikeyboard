@@ -292,6 +292,37 @@ impl SettingsDocument {
         self.is_typing_tps()
     }
 
+    /// Whether manual TPS conversion via Shift tap applies: TPS input mode only.
+    pub fn allows_tps_manual_conversion(&self) -> bool {
+        self.is_typing_tps()
+    }
+
+    /// Whether tapping Shift inside the TPS buffer triggers manual conversion.
+    pub fn is_tps_manual_conversion_enabled(&self) -> bool {
+        self.allows_tps_manual_conversion() && self.bool(&keys::IS_TPS_MANUAL_CONVERSION_ENABLED)
+    }
+
+    /// Whether manual TPS conversion includes `ㆳ` in the `ㄧ` cycle
+    /// (`ㄧ → ㆪ → ㆳ → ㄧ` instead of `ㄧ ↔ ㆪ`). Active only when manual
+    /// conversion itself is active.
+    pub fn is_tps_manual_conversion_inn_variant_enabled(&self) -> bool {
+        self.is_tps_manual_conversion_enabled()
+            && self.bool(&keys::IS_TPS_MANUAL_CONVERSION_INN_VARIANT_ENABLED)
+    }
+
+    /// Whether TPS direct candidate window mode may take effect: TPS input
+    /// mode with `IS_CANDIDATE_WINDOW_ENABLED` on.
+    pub fn allows_tps_direct_candidate_window(&self) -> bool {
+        self.is_typing_tps() && self.bool(&keys::IS_CANDIDATE_WINDOW_ENABLED)
+    }
+
+    /// Whether TPS opens and refreshes the candidate window directly while
+    /// typing (rather than on demand).
+    pub fn is_tps_direct_candidate_window_enabled(&self) -> bool {
+        self.allows_tps_direct_candidate_window()
+            && self.bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED)
+    }
+
     /// Annotate in Brackets as the engine gets it: the stored switch where
     /// [`Self::allows_output_both_scripts`].
     pub fn effective_output_both_scripts(&self) -> bool {
@@ -338,13 +369,6 @@ impl SettingsDocument {
             return KeyboardLayout::Qwerty;
         }
         self.choice(&keys::KEYBOARD_LAYOUT)
-    }
-
-    /// Whether the on-screen TPS key panel should be up: the user asked for
-    /// it and TPS is being typed (desktop TPS roadmap D6). macOS twin:
-    /// `SettingsStore.isTpsKeyboardWanted`.
-    pub fn is_tps_keyboard_wanted(&self) -> bool {
-        self.is_typing_tps() && self.bool(&keys::TPS_KEYBOARD_SHOWN)
     }
 
     /// Whether the Telex guide should be up: the user asked for it and TPS,
@@ -448,11 +472,23 @@ impl SettingsDocument {
             is_literal_roman_candidate_enabled: input_mode != InputMode::Tps
                 && self.bool(&keys::IS_LITERAL_ROMAN_CANDIDATE_ENABLED),
             syllable_separator: self.choice(&keys::SYLLABLE_SEPARATOR),
-            is_nasal_marker_uppercase_enabled: self.bool(&keys::IS_NASAL_MARKER_UPPERCASE_ENABLED),
+            nasal_marker_case_mode: if self.contains(keys::NASAL_MARKER_CASE_MODE.name) {
+                self.choice(&keys::NASAL_MARKER_CASE_MODE)
+            } else if !self.bool(&keys::IS_NASAL_MARKER_UPPERCASE_ENABLED) {
+                super::NasalMarkerCaseMode::AlwaysLowercase
+            } else {
+                super::NasalMarkerCaseMode::FollowPreviousLetter
+            },
             is_custom_dict_enabled: self.bool(&keys::IS_CUSTOM_DICT_ENABLED),
             dictionary_sources: self.dictionary_sources(),
+            // Inline Hanji conversion (and its word-only ListShape::Word
+            // candidate list) belongs to on-demand desktop TPS. Under TPS
+            // direct candidate window mode it stays off so the engine uses
+            // ListShape::Sentence and lists whole-sentence / phrase candidates
+            // directly, matching TL / POJ.
             is_hanji_conversion_enabled: input_mode == InputMode::Tps
-                && self.bool(&keys::IS_CANDIDATE_WINDOW_ENABLED),
+                && self.bool(&keys::IS_CANDIDATE_WINDOW_ENABLED)
+                && !self.is_tps_direct_candidate_window_enabled(),
             // A romanization initial: off under TPS, whose `c` key is a glyph.
             is_c_affricate_enabled: self.allows_c_affricate()
                 && self.bool(&keys::IS_C_AFFRICATE_ENABLED),
@@ -723,27 +759,6 @@ mod tests {
     }
 
     #[test]
-    fn the_tps_key_panel_is_wanted_under_tps_with_its_key_on_and_reset_clears_it() {
-        // trace: is_tps_keyboard_wanted = mode Tps && tpsKeyboardShown; the
-        // key survives a switch away and back; GENERAL_KEYS removes it.
-        let mut doc = SettingsDocument::default();
-        doc.set_bool(&keys::TPS_KEYBOARD_SHOWN, true);
-        assert!(!doc.is_tps_keyboard_wanted(), "TL: nothing to show");
-        doc.switch_input_mode(InputModeRequest::ToggleTps);
-        assert!(doc.is_tps_keyboard_wanted());
-        doc.switch_input_mode(InputModeRequest::ToggleTps);
-        assert!(!doc.is_tps_keyboard_wanted());
-        assert!(doc.bool(&keys::TPS_KEYBOARD_SHOWN), "kept for the way back");
-        doc.switch_input_mode(InputModeRequest::ToggleTps);
-        doc.set_bool(&keys::TPS_KEYBOARD_SHOWN, false);
-        assert!(!doc.is_tps_keyboard_wanted());
-        doc.set_bool(&keys::TPS_KEYBOARD_SHOWN, true);
-        doc.reset_general();
-        assert!(!doc.contains(keys::TPS_KEYBOARD_SHOWN.name));
-        assert!(!doc.is_tps_keyboard_wanted());
-    }
-
-    #[test]
     fn the_telex_guide_is_wanted_outside_tps_with_its_key_on_and_reset_clears_it() {
         // trace: is_telex_guide_wanted = mode != Tps && telexGuideShown; the
         // key survives a switch to TPS and back; GENERAL_KEYS removes it.
@@ -1000,16 +1015,35 @@ mod tests {
 
     #[test]
     fn nasal_marker_uppercase_reads_the_stored_switch() {
+        use super::super::NasalMarkerCaseMode;
         let mut doc = SettingsDocument::default();
-        assert!(
-            doc.engine_settings().is_nasal_marker_uppercase_enabled,
-            "ships ON"
+        assert_eq!(
+            doc.engine_settings().nasal_marker_case_mode,
+            NasalMarkerCaseMode::FollowPreviousLetter,
+            "ships FollowPreviousLetter"
         );
+        // Legacy bool fallback when nasalMarkerCaseMode is absent.
         doc.set_bool(&keys::IS_NASAL_MARKER_UPPERCASE_ENABLED, false);
-        assert!(!doc.engine_settings().is_nasal_marker_uppercase_enabled);
+        assert_eq!(
+            doc.engine_settings().nasal_marker_case_mode,
+            NasalMarkerCaseMode::AlwaysLowercase
+        );
+        // Explicit three-state choice takes precedence over the legacy bool.
+        doc.set_choice(
+            &keys::NASAL_MARKER_CASE_MODE,
+            NasalMarkerCaseMode::FollowFirstN,
+        );
+        assert_eq!(
+            doc.engine_settings().nasal_marker_case_mode,
+            NasalMarkerCaseMode::FollowFirstN
+        );
         doc.reset_general();
         assert!(
             !doc.contains(keys::IS_NASAL_MARKER_UPPERCASE_ENABLED.name),
+            "一般's key"
+        );
+        assert!(
+            !doc.contains(keys::NASAL_MARKER_CASE_MODE.name),
             "一般's key"
         );
     }
@@ -1113,7 +1147,7 @@ mod tests {
             candidate_display_mode: CandidateDisplayMode::SideBySide,
             is_literal_roman_candidate_enabled: true,
             syllable_separator: SyllableSeparator::None,
-            is_nasal_marker_uppercase_enabled: false,
+            nasal_marker_case_mode: super::super::NasalMarkerCaseMode::AlwaysLowercase,
             is_custom_dict_enabled: false,
             dictionary_sources: DictionarySourceToggles {
                 kautian: false,
@@ -1162,10 +1196,17 @@ mod tests {
     #[test]
     fn only_tps_with_the_candidate_window_on_converts_to_hanji() {
         // trace: `engine_settings` — `input_mode == Tps &&
-        // IS_CANDIDATE_WINDOW_ENABLED` (default on).
+        // IS_CANDIDATE_WINDOW_ENABLED && !is_tps_direct_candidate_window_enabled()`.
         let mut doc = SettingsDocument::default();
         assert!(!doc.engine_settings().is_hanji_conversion_enabled);
         doc.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+        assert!(doc.engine_settings().is_hanji_conversion_enabled);
+        doc.set_bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED, true);
+        assert!(
+            !doc.engine_settings().is_hanji_conversion_enabled,
+            "direct candidate window mode uses sentence-level candidates instead of inline word-only conversion"
+        );
+        doc.set_bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED, false);
         assert!(doc.engine_settings().is_hanji_conversion_enabled);
         doc.set_bool(&keys::IS_CANDIDATE_WINDOW_ENABLED, false);
         assert!(!doc.engine_settings().is_hanji_conversion_enabled);
@@ -1276,5 +1317,32 @@ mod tests {
         assert!(!doc.contains(keys::IS_TPS_AC_STOP_H_ENABLED.name));
         assert!(doc.engine_settings().is_tps_auto_correct_enabled);
         assert!(doc.engine_settings().tps_auto_correct_rules.stop_h);
+    }
+
+    #[test]
+    fn tps_manual_conversion_defaults_on_only_under_tps_and_resets_with_general() {
+        let mut doc = SettingsDocument::default();
+        assert!(!doc.allows_tps_manual_conversion());
+        assert!(!doc.is_tps_manual_conversion_enabled());
+        assert!(!doc.is_tps_manual_conversion_inn_variant_enabled());
+
+        doc.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+        assert!(doc.allows_tps_manual_conversion());
+        assert!(doc.is_tps_manual_conversion_enabled());
+        assert!(!doc.is_tps_manual_conversion_inn_variant_enabled());
+
+        doc.set_bool(&keys::IS_TPS_MANUAL_CONVERSION_INN_VARIANT_ENABLED, true);
+        assert!(doc.is_tps_manual_conversion_inn_variant_enabled());
+
+        doc.set_bool(&keys::IS_TPS_MANUAL_CONVERSION_ENABLED, false);
+        assert!(!doc.is_tps_manual_conversion_enabled());
+        assert!(!doc.is_tps_manual_conversion_inn_variant_enabled());
+
+        doc.reset_general();
+        assert!(!doc.contains(keys::IS_TPS_MANUAL_CONVERSION_ENABLED.name));
+        assert!(!doc.contains(keys::IS_TPS_MANUAL_CONVERSION_INN_VARIANT_ENABLED.name));
+        doc.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+        assert!(doc.is_tps_manual_conversion_enabled());
+        assert!(!doc.is_tps_manual_conversion_inn_variant_enabled());
     }
 }

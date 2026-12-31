@@ -198,18 +198,23 @@ test("a chord's write keeps the font and the language", async ({ page }) => {
   await expect.poll(() => stored(page)).toMatchObject({ fontType: "iansui" });
   await expect(firstSection(page)).toHaveText("一般");
   // trace: desktop.menuSettings ja.
-  await expect(toggle(page)).toHaveAttribute("title", "台湾語キーボードの設定");
+  await expect(toggle(page)).toHaveAttribute("title", "TaigiKeyboardの設定");
 });
 
 /** @type {ReadonlyArray<readonly [string, string]>} */
 const CAPTIONED_GENERAL_ROWS = [
   ["toneInputScheme", "settings.toneSchemeStandardInfo"],
+  ["tpsManualConversionEnabled", "settings.tpsManualConversionInfo"],
+  ["tpsDirectCandidateWindowEnabled", "settings.tpsDirectCandidateWindowInfo"],
   ["hanLoMixedEnabled", "settings.hanLoMixedInfo"],
   ["literalRomanCandidateEnabled", "desktop.literalRomanCandidateInfo"],
   ["outputBothScripts", "settings.outputBothScriptsInfo"],
   ["khinsiannInHanjiEnabled", "settings.khinsiannInHanjiInfo"],
   ["syllableSeparator", "settings.syllableSeparatorInfo"],
+  ["nasalMarkerCaseMode", "settings.nasalMarkerUppercaseInfo"],
   ["autoSpaceEnabled", "settings.autoSpaceInfo"],
+  ["hanLoAutoSpaceEnabled", "settings.hanLoAutoSpaceInfo"],
+  ["hanLoInWordHyphenEnabled", "settings.hanLoInWordHyphenInfo"],
 ];
 
 /**
@@ -233,7 +238,7 @@ function stringFor(lang, key) {
 test("General settings show inline captions and swap Tone Keys live", async ({
   page,
 }) => {
-  expect(Object.keys(CAPTIONS)).toHaveLength(8);
+  expect(Object.keys(CAPTIONS)).toHaveLength(13);
   await open(page, { settings: { displayLanguage: "en" } });
 
   for (const [name, captionKey] of CAPTIONED_GENERAL_ROWS) {
@@ -313,6 +318,8 @@ test("disabled captioned rows dim both label and caption", async ({ page }) => {
     "hanLoMixedEnabled",
     "outputBothScripts",
     "khinsiannInHanjiEnabled",
+    "hanLoAutoSpaceEnabled",
+    "hanLoInWordHyphenEnabled",
   ]) {
     const row = settingRow(page, name);
     await expect(row.locator("input")).toBeDisabled();

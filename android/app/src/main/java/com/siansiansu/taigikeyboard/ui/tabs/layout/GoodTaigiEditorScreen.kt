@@ -50,7 +50,6 @@ import androidx.compose.ui.unit.min
 import com.siansiansu.taigikeyboard.R
 import com.siansiansu.taigikeyboard.engine.RustEngineBridge
 import com.siansiansu.taigikeyboard.engine.goodTaigi
-import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage
 import com.siansiansu.taigikeyboard.i18n.LocalStringResolver
 import com.siansiansu.taigikeyboard.i18n.generated.L10n
 import com.siansiansu.taigikeyboard.i18n.generated.StringKey
@@ -88,8 +87,9 @@ internal fun GoodTaigiEditorScreen(
     isEditing: Boolean,
     /** The grid's switches; the banks they carry are not used. */
     grid: GridSettings,
-    /** The script in use, which a universal layout's board pictures. */
-    inputMode: String,
+    fullWidth: Boolean,
+    /** The romanization script used last, which a universal layout's board pictures and its edit is saved for. */
+    romanizationMode: String,
     allowsScriptToggle: Boolean,
     onSave: (GoodTaigiCustomLayout) -> Unit,
     onNavigateBack: () -> Unit,
@@ -111,7 +111,7 @@ internal fun GoodTaigiEditorScreen(
     // The state before each edit, oldest first.
     val history = remember { mutableStateListOf<GoodTaigiEdit>() }
     var showNameDialog by rememberSaveable { mutableStateOf(false) }
-    var pendingUse by rememberSaveable { mutableStateOf(LayoutUse.UNIVERSAL) }
+    var pendingUse by rememberSaveable { mutableStateOf(initial.use) }
     val view = LocalView.current
     val stringResolver by rememberUpdatedState(LocalStringResolver.current)
 
@@ -239,7 +239,7 @@ internal fun GoodTaigiEditorScreen(
                 actions = {
                     TextButton(onClick = {
                         if (isEditing) {
-                            pendingUse = draft.use
+                            pendingUse = draft.use.goodTaigiUse(romanizationMode)
                             showNameDialog = true
                         } else {
                             onSave(draft)
@@ -262,15 +262,16 @@ internal fun GoodTaigiEditorScreen(
             // Besides the board the base chip, bubble, buttons and gaps (400) and some tray (95) need this much. With less,
             // the board scrolls with the tray: a small or landscape screen.
             val scrollsWhole = maxHeight - boardWidth / GALLERY_PREVIEW_ASPECT < 495.dp
-            val mode = draft.use.cardMode(inputMode)
+            val mode = draft.use.cardMode(romanizationMode)
             // Each engine key's labels as the draft makes them.
+            val wide = mode == "tps" || fullWidth
             val labels =
-                remember(draft, bank, grid, mode) {
+                remember(draft, bank, grid, mode, wide) {
                     // The tone key shows the bank being edited.
                     val tones = if (bank == GoodTaigiSlotBank.STOPPED_TONES) GoodTaigiSlotBank.STOPPED_TONES else GoodTaigiSlotBank.OPEN_TONES
                     val request =
                         GridSettings(grid.encodeWith(draft.slots + (GoodTaigiSlotBank.OPEN_TONES to values(tones))))
-                            .request(GoodTaigiPage.GOOD_TAIGI_PAGE_TAIGI, mode, raw = "", isFullWidth = true, left = false)
+                            .request(mode, raw = "", isFullWidth = wide, left = false)
                     RustEngineBridge
                         .goodTaigi(request)
                         ?.labelsList
@@ -280,7 +281,30 @@ internal fun GoodTaigiEditorScreen(
             val shownBank = bank
             // The key the bubble is about: the open one, unless it is the place of the removed emoji key.
             val shownKey = openKey.takeUnless { it == EMOJI_KEY && !draft.arrangement.hasEmojiKey }
-            val slots = if (shownBank != null) values(shownBank) else shownKey?.let(labels::getOrNull).orEmpty()
+            // Ask the same decoder that draws the keys. Retain the canonical values for edits:
+            // the two Roman & labels have different Hanji counterparts.
+            val marks = GoodTaigiSlotBank.MARKS
+            val display = remember(draft, shownBank, mode, wide, grid) {
+                if (shownBank != marks) {
+                    emptyMap()
+                } else {
+                    val entries = (values(marks) + GoodTaigiSlotBank.PUNCTUATION).distinct()
+                    val request = grid.request(mode, raw = "", isFullWidth = wide, left = false)
+                    entries
+                        .chunked(GoodTaigiSlotBank.LAYER_SLOTS)
+                        .flatMap { row ->
+                            val result = RustEngineBridge.goodTaigi(
+                                request
+                                    .toBuilder()
+                                    .clearMarks()
+                                    .addAllMarks(row + List(marks.slotCount - row.size) { "" })
+                                    .build(),
+                            )
+                            row.zip(result?.labelsList.orEmpty().drop(marks.key * GoodTaigiSlotBank.LAYER_SLOTS))
+                        }.toMap()
+                }
+            }
+            val slots = if (shownBank != null) values(shownBank).map { display[it] ?: it } else shownKey?.let(labels::getOrNull).orEmpty()
             val layerTitles = listOf(L10n.layoutGridFlick, L10n.layoutGridHoldFlick)
             val header: @Composable () -> Unit = {
                 Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
@@ -395,7 +419,7 @@ internal fun GoodTaigiEditorScreen(
                         }
                         if (shownBank == GoodTaigiSlotBank.MARKS) {
                             LayoutTraySection(L10n.layoutGridMarks) {
-                                LayoutSpareGrid(GoodTaigiSlotBank.PUNCTUATION, onTap = ::mark, isDimmed = nothingDimmed, marked = marked)
+                                LayoutSpareGrid(GoodTaigiSlotBank.PUNCTUATION, onTap = ::mark, isDimmed = nothingDimmed, marked = marked, labels = display)
                             }
                         }
                         if (shownBank == GoodTaigiSlotBank.QUICK || isTone) {
@@ -427,7 +451,7 @@ internal fun GoodTaigiEditorScreen(
                 },
                 onDismiss = { showNameDialog = false },
             ) {
-                UseMenu(uses = LayoutUse.entries, selected = pendingUse, onSelect = { pendingUse = it })
+                UseMenu(uses = LayoutUse.goodTaigi, selected = pendingUse, onSelect = { pendingUse = it })
             }
         }
     }

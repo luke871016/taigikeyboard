@@ -6,7 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.siansiansu.taigikeyboard.engine.RustEngineBridge
 import com.siansiansu.taigikeyboard.engine.goodTaigi
-import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage
 import com.siansiansu.taigikeyboard.engine.proto.GoodTaigiStroke
 import com.siansiansu.taigikeyboard.typeface.TypefaceLoader
 import org.junit.Assert.assertEquals
@@ -29,12 +28,7 @@ class GoodTaigiKeyLabelsEngineTest {
         for (font in TypefaceLoader.FontType.entries) {
             val paint = Paint().apply { typeface = TypefaceLoader.getTypefaceByType(font.value, context) }
             for (mode in listOf("tl", "poj", "tps")) {
-                for (config in configs) assertApart(GridSettings(config).request(GoodTaigiPage.GOOD_TAIGI_PAGE_TAIGI, mode, raw = "", isFullWidth = true, left = false), paint, "$font $mode $config")
-            }
-            for (page in listOf(GoodTaigiPage.GOOD_TAIGI_PAGE_ENGLISH, GoodTaigiPage.GOOD_TAIGI_PAGE_NUMBER)) {
-                for (isFullWidth in listOf(false, true)) {
-                    assertApart(GridSettings("1").request(page, "tl", raw = "", isFullWidth = isFullWidth, left = false), paint, "$font $page isFullWidth=$isFullWidth")
-                }
+                for (config in configs) assertApart(GridSettings(config).request(mode, raw = "", isFullWidth = true, left = false), paint, "$font $mode $config")
             }
         }
     }
@@ -60,9 +54,10 @@ class GoodTaigiKeyLabelsEngineTest {
         val placed =
             GoodTaigiKeyLabels.place(labels, size) { slot, fontSize ->
                 paint.textSize = fontSize
-                labels[slot].lines().maxOf(paint::measureText)
+                labels[slot].lines().maxOf { line -> paint.withFontFor(line) { measureText(line) } }
             }
         assertEquals(context, labels.count { it.isNotEmpty() }, placed.size)
+        placed.forEach { assertTrue("$context: ${labels[it.slot]} has no width", it.frame.width > 0) }
         placed.forEachIndexed { index, item ->
             val frame = item.frame.inflate(-0.01f)
             val isInside = frame.left >= 0 && frame.top >= 0 && frame.right <= size.width && frame.bottom <= size.height

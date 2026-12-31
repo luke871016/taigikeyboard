@@ -364,6 +364,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.LAYOUT_GRID_DIGITS)
     val layoutGridWheel: String
         @Composable get() = stringRes(StringKey.LAYOUT_GRID_WHEEL)
+    val layoutGridTrail: String
+        @Composable get() = stringRes(StringKey.LAYOUT_GRID_TRAIL)
     val layoutGridOpen: String
         @Composable get() = stringRes(StringKey.LAYOUT_GRID_OPEN)
     val layoutGridStopped: String
@@ -422,8 +424,6 @@ object L10n {
         @Composable get() = stringRes(StringKey.LAYOUT_TL_LAYOUTS_SECTION)
     val layoutPojLayoutsSection: String
         @Composable get() = stringRes(StringKey.LAYOUT_POJ_LAYOUTS_SECTION)
-    val layoutTpsLayoutsSection: String
-        @Composable get() = stringRes(StringKey.LAYOUT_TPS_LAYOUTS_SECTION)
     val layoutStandardLayout: String
         @Composable get() = stringRes(StringKey.LAYOUT_STANDARD_LAYOUT)
     val layoutPhahTaigiLayout: String
@@ -446,6 +446,8 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_RESET)
     val settingsInputMode: String
         @Composable get() = stringRes(StringKey.SETTINGS_INPUT_MODE)
+    val settingsKeyboardLayout: String
+        @Composable get() = stringRes(StringKey.SETTINGS_KEYBOARD_LAYOUT)
     val settingsDisplayLanguage: String
         @Composable get() = stringRes(StringKey.SETTINGS_DISPLAY_LANGUAGE)
     val settingsDisplayLanguageAutomatic: String
@@ -490,6 +492,14 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_AUTO_SPACE)
     val settingsAutoSpaceHelp: String
         @Composable get() = stringRes(StringKey.SETTINGS_AUTO_SPACE_HELP)
+    val settingsHanLoAutoSpace: String
+        @Composable get() = stringRes(StringKey.SETTINGS_HAN_LO_AUTO_SPACE)
+    val settingsHanLoAutoSpaceInfo: String
+        @Composable get() = stringRes(StringKey.SETTINGS_HAN_LO_AUTO_SPACE_INFO)
+    val settingsHanLoInWordHyphen: String
+        @Composable get() = stringRes(StringKey.SETTINGS_HAN_LO_IN_WORD_HYPHEN)
+    val settingsHanLoInWordHyphenInfo: String
+        @Composable get() = stringRes(StringKey.SETTINGS_HAN_LO_IN_WORD_HYPHEN_INFO)
     val settingsKeyboardSectionTitle: String
         @Composable get() = stringRes(StringKey.SETTINGS_KEYBOARD_SECTION_TITLE)
     val settingsToolbarAutoCollapse: String
@@ -500,6 +510,10 @@ object L10n {
         @Composable get() = stringRes(StringKey.SETTINGS_GLOBE_KEY)
     val settingsGlobeKeyInfo: String
         @Composable get() = stringRes(StringKey.SETTINGS_GLOBE_KEY_INFO)
+    val settingsSpaceFlick: String
+        @Composable get() = stringRes(StringKey.SETTINGS_SPACE_FLICK)
+    val settingsSpaceFlickInfoAndroid: String
+        @Composable get() = stringRes(StringKey.SETTINGS_SPACE_FLICK_INFO_ANDROID)
     val settingsSplitKeyboard: String
         @Composable get() = stringRes(StringKey.SETTINGS_SPLIT_KEYBOARD)
     val settingsSplitKeyboardInfo: String
@@ -632,6 +646,12 @@ object L10n {
         @Composable get() = stringRes(StringKey.THEME_COLOR_CANDIDATE_HIGHLIGHT)
     val themeColorGoodTaigiHighlight: String
         @Composable get() = stringRes(StringKey.THEME_COLOR_GOOD_TAIGI_HIGHLIGHT)
+    val themeWheelCircle: String
+        @Composable get() = stringRes(StringKey.THEME_WHEEL_CIRCLE)
+    val themeWheelSector: String
+        @Composable get() = stringRes(StringKey.THEME_WHEEL_SECTOR)
+    val themeWheelBeads: String
+        @Composable get() = stringRes(StringKey.THEME_WHEEL_BEADS)
     val themeKeyHeight: String
         @Composable get() = stringRes(StringKey.THEME_KEY_HEIGHT)
     val themeKeyFontSize: String

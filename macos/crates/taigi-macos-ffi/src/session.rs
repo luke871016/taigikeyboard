@@ -23,17 +23,18 @@ use taigi_desktop_core::engine::{
     HostCursorContext as EngineHostCursorContext,
 };
 use taigi_desktop_core::keys::{
-    CandidateNavigation, ComposingKeyBindings, ComposingKeyIntent, KeyEventSnapshot, TpsKeyCapIndex,
+    CandidateNavigation, ComposingAction, ComposingKeyBindings, ComposingKeyIntent,
+    KeyEventSnapshot, TpsKeyCapIndex,
 };
 use taigi_desktop_core::runtime::DesktopRuntime;
-use taigi_desktop_core::settings::keys;
+use taigi_desktop_core::settings::{keys, InputMode};
 
 use crate::key_translation;
 use crate::proto::{
     self, effect, ActivateRequest, CancelRequest, CandidateCell, CandidatesChanged,
     CommitCompositionRequest, CommitForSymbolPickerRequest, Effect, InsertSymbolRequest,
     KeyRequest, PanelState, ReleaseRequest, RepresentRequest, SessionReply,
-    TpsKeyboardPressRequest,
+    TpsKeyboardPressRequest, TpsManualConvertRequest,
 };
 use crate::runtime::{Refusal, DESKTOP_PLATFORM};
 
@@ -88,6 +89,9 @@ impl Session {
             request.token,
             panel,
             |manager, candidates, surface| {
+                if key_translation::is_stale_click(event) {
+                    return false;
+                }
                 // One read for the whole key: the window check, the bindings and
                 // the executor see the same settings.
                 let settings = runtime.settings.current();
@@ -117,7 +121,23 @@ impl Session {
                         surface,
                     );
                 }
-                let key = key_translation::snapshot(event);
+                let snapshot = key_translation::snapshot(event);
+                // Under TPS on macOS, Option (⌥) replaces Control (⌃) for
+                // punctuation chords and bare keys in
+                // `policies::is_bare_shifted_chord_key` (except `=`) type
+                // their Shift mark. A composing chord the user recorded keeps
+                // its action (`ComposingKeyIntent::intent` tier 4).
+                let has_recorded_binding = manager.composing_state().is_composing()
+                    && bindings
+                        .action_for(&snapshot, DESKTOP_PLATFORM)
+                        .is_some_and(|action| action != ComposingAction::CommitAlternateScript);
+                let key = if settings.choice(&keys::INPUT_MODE) == InputMode::Tps
+                    && !has_recorded_binding
+                {
+                    key_translation::tps_punctuation_snapshot(event, &snapshot).unwrap_or(snapshot)
+                } else {
+                    snapshot
+                };
                 let intent = ComposingKeyIntent::intent(
                     &key,
                     manager.composing_state(),
@@ -253,6 +273,44 @@ impl Session {
                 // before it types.
                 let no_key = KeyEventSnapshot::default();
                 perform_intent(&intent, &no_key, &settings, manager, candidates, surface)
+            },
+        )
+    }
+
+    /// A Shift tap while composing TPS: converts the phonetic symbol
+    /// immediately before the caret according to the manual conversion table
+    /// (`ComposingKeyIntent::TpsManualConvert`). Answered `handled` false,
+    /// with no effects, when idle, outside TPS, when manual conversion is
+    /// disabled, or when the caret is at index 0.
+    pub(crate) fn tps_manual_convert(
+        &mut self,
+        runtime: &DesktopRuntime,
+        request: &TpsManualConvertRequest,
+    ) -> Result<SessionReply, Refusal> {
+        let panel = required(&request.panel, "tps_manual_convert.panel")?;
+        self.run_owned(
+            runtime,
+            request.token,
+            panel,
+            |manager, candidates, surface| {
+                let settings = runtime.settings.current();
+                if !settings.is_tps_manual_conversion_enabled()
+                    || !manager.is_composing()
+                    || !manager.is_tps_composition()
+                    || manager.is_left_by_mode_change(settings.choice(&keys::INPUT_MODE))
+                    || manager.display_caret_utf16() == 0
+                {
+                    return false;
+                }
+                let no_key = KeyEventSnapshot::default();
+                perform_intent(
+                    &ComposingKeyIntent::TpsManualConvert,
+                    &no_key,
+                    &settings,
+                    manager,
+                    candidates,
+                    surface,
+                )
             },
         )
     }
@@ -492,6 +550,9 @@ impl ComposingEffectExecutor for RecordingSurface<'_> {
                     }
                     proto::HostContextAvailability::HostContextUnavailable => {
                         EngineHostContextAvailability::HostContextUnavailable as i32
+                    }
+                    proto::HostContextAvailability::HostContextSelection => {
+                        EngineHostContextAvailability::HostContextSelection as i32
                     }
                 },
                 caret_matches_arm: host.caret_matches_arm,
@@ -1115,6 +1176,7 @@ mod tests {
         typist.type_text("l");
         let reply = typist.key(typed(","), list(Some(0)));
         assert!(reply.handled && !reply.is_composing);
+        // trace (production dictionaries): 來 lâi is counted more often than 你 lí (69 575 : 68 198).
         assert_eq!(effects(&reply), vec![insert("來，"), closed()]);
 
         typist.type_text("l");
@@ -1641,7 +1703,7 @@ mod tests {
         typist.type_text("ta");
         let reply = typist.key(typed(" "), no_list());
         assert!(reply.handled && !reply.is_composing);
-        assert_eq!(effects(&reply), vec![insert("ta "), closed(), arm()]);
+        assert_eq!(effects(&reply), vec![insert("ta "), closed()]);
     }
 
     /// The window switched off since the last key: the list comes down
@@ -1885,6 +1947,28 @@ mod tests {
             effects(&over_list),
             vec![marked("絞", 1), flashed(0, 3), closed()]
         );
+    }
+
+    /// A click on a TL / POJ cap is that key pressed: it composes, a digit
+    /// with no composition is written — the client got no such key — and a
+    /// glyph no romanization cap types is nothing.
+    #[test]
+    fn a_mini_keyboard_click_under_a_romanization_is_the_key() {
+        let (_engine, shell) = engine_shell();
+        let tl = Typist::activated(shell, vec![]);
+        let click = |text: &str| KeyEvent {
+            mini_keyboard_text: Some(text.to_owned()),
+            ..KeyEvent::default()
+        };
+        let digit = tl.key(click("7"), no_list());
+        assert!(digit.handled);
+        assert_eq!(effects(&digit), vec![insert("7")]);
+        let stale = tl.key(click("ㄅ"), no_list());
+        assert!(!stale.handled && !stale.is_composing);
+        assert_eq!(effects(&stale), vec![]);
+        let letter = tl.key(click("g"), no_list());
+        assert!(letter.handled && letter.is_composing);
+        assert!(effects(&letter).contains(&marked("g", 1)));
     }
 
     /// A press is not handled outside TPS — a click that raced a switch —
@@ -2286,6 +2370,77 @@ mod tests {
             })),
             "tps_keyboard_press.panel"
         );
+        assert_eq!(
+            missing(Request::TpsManualConvert(TpsManualConvertRequest {
+                token,
+                panel: None,
+            })),
+            "tps_manual_convert.panel"
+        );
+    }
+
+    #[test]
+    fn tps_manual_convert_converts_before_caret_and_respects_guards() {
+        let (_engine, shell) = engine_shell();
+        let convert = |typist: &Typist<'_>| {
+            typist.serve(Request::TpsManualConvert(TpsManualConvertRequest {
+                token: typist.token,
+                panel: Some(no_list()),
+            }))
+        };
+
+        // Idle under TPS: unhandled, no effects.
+        let tps = Typist::activated(shell, vec![text("inputMode", "tps")]);
+        let idle = convert(&tps);
+        assert!(!idle.handled);
+        assert!(effects(&idle).is_empty());
+
+        // Active TPS composition: ㄚ (`8`) -> ㆩ -> ㄚ, and ㄣ (`p`) <-> ㆬ.
+        tps.key(typed("8"), no_list());
+        let first = convert(&tps);
+        assert!(first.handled);
+        assert_eq!(effects(&first), vec![marked("ㆩ", 1)]);
+        let back = convert(&tps);
+        assert!(back.handled);
+        assert_eq!(effects(&back), vec![marked("ㄚ", 1)]);
+
+        // Caret at index 0: unhandled, no effects.
+        tps.key(chord("\u{F702}", 0, Some(LEFT_ARROW)), no_list());
+        let at_zero = convert(&tps);
+        assert!(!at_zero.handled);
+        assert!(effects(&at_zero).is_empty());
+
+        // Option disabled: unhandled, no effects.
+        let disabled = Typist {
+            shell,
+            token: tps.token,
+            settings: vec![
+                text("inputMode", "tps"),
+                boolean("tpsManualConversionEnabled", false),
+            ],
+        };
+        tps.key(chord("\u{F703}", 0, Some(RIGHT_ARROW)), no_list());
+        let off = convert(&disabled);
+        assert!(!off.handled);
+        assert!(effects(&off).is_empty());
+
+        // ㄧ cycle: default OFF is ㄧ <-> ㆪ; ON is ㄧ -> ㆪ -> ㆳ -> ㄧ.
+        let tps_inn_off = Typist::activated(shell, vec![text("inputMode", "tps")]);
+        tps_inn_off.key(typed("u"), no_list());
+        assert_eq!(effects(&convert(&tps_inn_off)), vec![marked("ㆪ", 1)]);
+        assert_eq!(effects(&convert(&tps_inn_off)), vec![marked("ㄧ", 1)]);
+
+        let tps_inn_on = Typist::activated(
+            shell,
+            vec![
+                text("inputMode", "tps"),
+                boolean("tpsManualConversionInnVariantEnabled", true),
+            ],
+        );
+        tps_inn_on.key(typed("u"), no_list());
+        assert_eq!(effects(&convert(&tps_inn_on)), vec![marked("ㆪ", 1)]);
+        assert_eq!(effects(&convert(&tps_inn_on)), vec![marked("ㆳ", 1)]);
+        assert_eq!(effects(&convert(&tps_inn_on)), vec![marked("ㄧ", 1)]);
     }
 
     /// rust-ffi-safety.md §6 T3 on the session: eight threads type into one
@@ -2356,5 +2511,109 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn under_tps_option_punctuation_chords_work_and_exclude_equal_ctrl_and_keypad() {
+        let (_engine, shell) = engine_shell();
+        let typist = Typist::activated(shell, vec![text("inputMode", "tps")]);
+
+        let mac_key = |chars: &str, unmod: &str, flags: u64, key_code: Option<u32>| KeyEvent {
+            key_code,
+            characters: Some(chars.to_owned()),
+            characters_ignoring_modifiers: Some(unmod.to_owned()),
+            modifier_flags: flags,
+            special_key: None,
+            mini_keyboard_text: None,
+        };
+
+        // Option + bare-shifted keys and mapped punctuation produce full-width marks.
+        for (chars, unmod, flags, key_code, expected) in [
+            ("≤", ",", OPTION, Some(0x2B), "，"),
+            ("≥", ".", OPTION, Some(0x2F), "。"),
+            ("…", ";", OPTION, Some(0x29), "；"),
+            ("“", "[", OPTION, Some(0x21), "「"),
+            ("¡", "1", OPTION, Some(0x12), "！"),
+            ("§", "6", OPTION, Some(0x16), "……"),
+            ("–", "-", OPTION, Some(0x1B), "——"),
+            ("÷", "/", OPTION, Some(0x2C), "？"),
+            ("¯", "<", OPTION | SHIFT, Some(0x2B), "《"),
+        ] {
+            let reply = typist.key(mac_key(chars, unmod, flags, key_code), no_list());
+            assert!(reply.handled, "{unmod}");
+            assert_eq!(effects(&reply), vec![insert(expected)], "{unmod}");
+        }
+
+        // Plain `+` (Shift + =) still outputs full-width `＋`.
+        let plain_plus = typist.key(mac_key("+", "+", SHIFT, Some(0x18)), no_list());
+        assert!(plain_plus.handled);
+        assert_eq!(effects(&plain_plus), vec![insert("＋")]);
+
+        // Option + =, Control + =, Control + , / [, and Option + keypad keys
+        // all pass through to the host.
+        for (chars, unmod, flags, key_code) in [
+            ("≠", "=", OPTION, Some(0x18)),
+            ("=", "=", CONTROL, Some(0x18)),
+            (",", ",", CONTROL, Some(0x2B)),
+            ("\u{1B}", "[", CONTROL, Some(0x21)),
+            ("¡", "1", OPTION | NUMERIC_PAD, Some(0x53)),
+            ("–", "-", OPTION | NUMERIC_PAD, Some(0x4E)),
+            ("≠", "=", OPTION | NUMERIC_PAD, Some(0x51)),
+        ] {
+            let reply = typist.key(mac_key(chars, unmod, flags, key_code), no_list());
+            assert!(
+                !reply.handled,
+                "{unmod} flags={flags:#x} key_code={key_code:?}"
+            );
+            assert!(effects(&reply).is_empty(), "{unmod}");
+        }
+    }
+
+    #[test]
+    fn under_tps_recorded_composing_binding_keeps_priority_over_option_and_ctrl_rewrite() {
+        let (_engine, shell) = engine_shell();
+        // Bind CommitLiteral to Option+1 (`o|0031` — macOS spells Option as `o`).
+        let typist = Typist::activated(
+            shell,
+            vec![
+                text("inputMode", "tps"),
+                text("composingShortcut.commitLiteral", "o|0031"),
+            ],
+        );
+        // Type a TPS glyph (`1` -> `ㄅ`), then press Option+1: should commit as
+        // typed (`ㄅ`), NOT insert `！`.
+        assert!(typist.key(typed("1"), no_list()).handled);
+        let option_one = KeyEvent {
+            key_code: Some(0x12),
+            characters: Some("¡".to_owned()),
+            characters_ignoring_modifiers: Some("1".to_owned()),
+            modifier_flags: OPTION,
+            special_key: None,
+            mini_keyboard_text: None,
+        };
+        let reply = typist.key(option_one, no_list());
+        assert!(reply.handled);
+        assert_eq!(effects(&reply), vec![insert("ㄅ"), closed()]);
+
+        // Bind CommitLiteral to Control+, (`c|002C`).
+        let typist_ctrl = Typist::activated(
+            shell,
+            vec![
+                text("inputMode", "tps"),
+                text("composingShortcut.commitLiteral", "c|002C"),
+            ],
+        );
+        assert!(typist_ctrl.key(typed("1"), no_list()).handled);
+        let ctrl_comma = KeyEvent {
+            key_code: Some(0x2B),
+            characters: Some(",".to_owned()),
+            characters_ignoring_modifiers: Some(",".to_owned()),
+            modifier_flags: CONTROL,
+            special_key: None,
+            mini_keyboard_text: None,
+        };
+        let reply = typist_ctrl.key(ctrl_comma, no_list());
+        assert!(reply.handled);
+        assert_eq!(effects(&reply), vec![insert("ㄅ"), closed()]);
     }
 }

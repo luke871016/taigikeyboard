@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use taigi_desktop_core::composing::{
-    composing_key_may_swallow, insert_symbol, pass_through_may_consume, pass_through_may_swap,
-    perform_intent, represent_list, represent_list_following, spaces_candidate_commits,
-    symbol_may_swap, ArmedAutoSpace, CandidateSource, ComposingEffectExecutor, ComposingManager,
-    EngineNextWord, IntentSurface, SystemClock,
+    composing_key_may_swallow, insert_symbol, pass_through_may_consume, pass_through_may_prepend,
+    pass_through_may_swap, perform_intent, represent_list, represent_list_following,
+    spaces_candidate_commits, symbol_may_swap, ArmedAutoSpace, CandidateSource,
+    ComposingEffectExecutor, ComposingManager, EngineNextWord, IntentSurface, SystemClock,
 };
 use taigi_desktop_core::dictionary_artifacts::DictionaryArtifacts;
 use taigi_desktop_core::engine::{self, Effect, HostContextAvailability, HostCursorContext};
@@ -22,7 +22,7 @@ use taigi_desktop_core::keys::{
 use taigi_desktop_core::platform::DesktopPlatform;
 use taigi_desktop_core::settings::{
     keys, CandidateDisplayMode, InputMode, SettingsDocument, SettingsProvider,
-    StaticSettingsProvider,
+    StaticSettingsProvider, SyllableSeparator,
 };
 
 /// One lock, one lexicon install: the engine is one per process.
@@ -563,11 +563,18 @@ fn a_picked_symbol_swaps_only_when_it_attaches() {
     let mut rig = new_rig(true);
     rig.arm_roman_space();
     rig.surface.can_swap = true;
+    insert_symbol("「", &rig.settings, &mut rig.manager, &mut rig.surface);
+    assert_eq!(
+        rig.calls(),
+        ["insert \"「\""],
+        "opening bracket is not attaching: no swap asked"
+    );
+    rig.arm_roman_space();
     insert_symbol("·", &rig.settings, &mut rig.manager, &mut rig.surface);
     assert_eq!(
         rig.calls(),
-        ["insert \"·\""],
-        "not attaching: no swap asked"
+        ["swap \"·\""],
+        "khinsiann dot joins RomanSpace outside SyllableSeparator::Space"
     );
     rig.arm_roman_space();
     insert_symbol("，", &rig.settings, &mut rig.manager, &mut rig.surface);
@@ -579,6 +586,27 @@ fn a_picked_symbol_swaps_only_when_it_attaches() {
     rig.arm_roman_space();
     insert_symbol(",", &rig.settings, &mut rig.manager, &mut rig.surface);
     assert_eq!(rig.calls(), ["swap \", \"", "arm"], "half width keeps it");
+    drop(rig);
+
+    let mut space_rig = configured_rig(true, |settings| {
+        settings.set_choice(
+            &keys::SYLLABLE_SEPARATOR,
+            taigi_desktop_core::settings::SyllableSeparator::Space,
+        );
+    });
+    space_rig.arm_roman_space();
+    space_rig.surface.can_swap = true;
+    insert_symbol(
+        "·",
+        &space_rig.settings,
+        &mut space_rig.manager,
+        &mut space_rig.surface,
+    );
+    assert_eq!(
+        space_rig.calls(),
+        ["insert \"·\""],
+        "Space separator keeps the space before khinsiann dot"
+    );
 }
 
 /// No chord types the other width (USER 2026-10-07): outside TPS, Ctrl on a
@@ -951,6 +979,89 @@ fn a_key_that_finishes_the_composition_then_belongs_to_the_client() {
     rig.type_word("ho");
     assert!(!rig.run(ComposingKeyIntent::CommitThenPassThrough, &no_key()));
     assert_eq!(rig.calls(), ["commit ho", "list closed"]);
+}
+
+#[test]
+fn commit_then_pass_through_preserves_composing_swallow_and_han_lo_prepend_then_disarms() {
+    for buffer in ["-", "--", "-xyz"] {
+        let mut rig = new_rig(true);
+        rig.type_word("gua2");
+        assert!(rig.run(ComposingKeyIntent::Commit, &no_key()));
+        rig.surface.calls.clear();
+        rig.surface.can_swallow_composing = true;
+
+        rig.type_word(buffer);
+        assert!(
+            !rig.run(ComposingKeyIntent::CommitThenPassThrough, &no_key()),
+            "buffer={buffer:?}"
+        );
+        assert_eq!(
+            rig.calls(),
+            [format!("swallow_commit {buffer}"), "list closed".to_owned()],
+            "buffer={buffer:?}"
+        );
+
+        // Any engine arm left by the commit (`RomanSpace` / `BareHanji`) must be
+        // disarmed so the passed-through host key never leaves a stale arm.
+        rig.surface.can_swap = true;
+        rig.surface.can_swallow = true;
+        assert_eq!(
+            rig.manager
+                .resolve_idle_key(".", false, false, &rig.surface)
+                .map(|r| r.action()),
+            Some(engine::IdleAutoSpaceAction::IdleAutoSpaceNone),
+            "buffer={buffer:?} dot"
+        );
+        assert_eq!(
+            rig.manager
+                .resolve_idle_key(" ", true, false, &rig.surface)
+                .map(|r| r.action()),
+            Some(engine::IdleAutoSpaceAction::IdleAutoSpaceNone),
+            "buffer={buffer:?} space"
+        );
+    }
+
+    // Strict ASCII space guard: NBSP before the caret must not be swallowed.
+    let mut rig = new_rig(true);
+    rig.type_word("gua2");
+    assert!(rig.run(ComposingKeyIntent::Commit, &no_key()));
+    rig.surface.calls.clear();
+    rig.surface.can_swallow_composing = true;
+    rig.surface.host_cursor = Some(HostCursorContext {
+        availability: HostContextAvailability::HostContextAvailable as i32,
+        caret_matches_arm: true,
+        char_before: "\u{00A0}".to_owned(),
+        char_after: String::new(),
+        can_delete_surrounding: true,
+    });
+    rig.type_word("-");
+    assert!(!rig.run(ComposingKeyIntent::CommitThenPassThrough, &no_key()));
+    assert_eq!(rig.calls(), ["commit -", "list closed"]);
+    drop(rig);
+
+    // Han-Lo ON look-behind still prepends on CommitThenPassThrough and disarms afterward.
+    let mut rig = configured_rig(true, |settings| {
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    });
+    rig.surface.host_cursor = Some(HostCursorContext {
+        availability: HostContextAvailability::HostContextAvailable as i32,
+        caret_matches_arm: false,
+        char_before: "我".to_owned(),
+        char_after: String::new(),
+        can_delete_surrounding: true,
+    });
+    rig.type_word("xyz");
+    assert!(!rig.run(ComposingKeyIntent::CommitThenPassThrough, &no_key()));
+    assert_eq!(rig.calls(), ["commit  xyz", "list closed"]);
+    rig.surface.host_cursor = None;
+    rig.surface.can_swap = true;
+    rig.surface.can_swallow = true;
+    assert_eq!(
+        rig.manager
+            .resolve_idle_key(".", false, false, &rig.surface)
+            .map(|r| r.action()),
+        Some(engine::IdleAutoSpaceAction::IdleAutoSpaceNone)
+    );
 }
 
 #[test]
@@ -1654,6 +1765,19 @@ fn symbol_may_swap_follows_attaching_punctuation_and_commit_spacing_switches() {
     assert!(!symbol_may_swap("}", &settings));
     assert!(!symbol_may_swap("』", &settings));
 
+    // Idle khinsiann joiner `·` may swap under Hyphen / None, never under Space or TPS.
+    settings.set_choice(&keys::INPUT_MODE, InputMode::Tl);
+    settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+    settings.set_choice(&keys::SYLLABLE_SEPARATOR, SyllableSeparator::Hyphen);
+    assert!(symbol_may_swap("·", &settings));
+    settings.set_choice(&keys::SYLLABLE_SEPARATOR, SyllableSeparator::None);
+    assert!(symbol_may_swap("·", &settings));
+    settings.set_choice(&keys::SYLLABLE_SEPARATOR, SyllableSeparator::Space);
+    assert!(!symbol_may_swap("·", &settings));
+    settings.set_choice(&keys::SYLLABLE_SEPARATOR, SyllableSeparator::Hyphen);
+    settings.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+    assert!(!symbol_may_swap("·", &settings));
+
     // Auto-Space off, Annotate in Brackets on: swaps outside Romanization Only.
     settings.set_choice(&keys::INPUT_MODE, InputMode::Tl);
     settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, false);
@@ -1664,6 +1788,36 @@ fn symbol_may_swap_follows_attaching_punctuation_and_commit_spacing_switches() {
         CandidateDisplayMode::RomanOnly,
     );
     assert!(!symbol_may_swap("，", &settings));
+}
+
+#[test]
+fn composing_key_may_swallow_masks_candidates_when_window_is_disabled() {
+    let mut settings = SettingsDocument::default();
+    settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+    settings.set_bool(&keys::IS_CANDIDATE_WINDOW_ENABLED, false);
+    let slot_q = KeyEventSnapshot::text("q", KeyModifiers::NONE);
+    assert!(
+        !composing_key_may_swallow(&slot_q, true, &settings, DesktopPlatform::MacOS),
+        "stale list flag must not trigger client cursor IPC when candidate window is off"
+    );
+    let down = KeyEventSnapshot::navigation(NavigationKey::DownArrow, KeyModifiers::NONE);
+    assert!(
+        composing_key_may_swallow(&down, true, &settings, DesktopPlatform::MacOS),
+        "candidate-requiring navigation commits when candidate window is off"
+    );
+    settings.set_bool(&keys::IS_CANDIDATE_WINDOW_ENABLED, true);
+    assert!(composing_key_may_swallow(
+        &slot_q,
+        true,
+        &settings,
+        DesktopPlatform::MacOS
+    ));
+    assert!(!composing_key_may_swallow(
+        &down,
+        true,
+        &settings,
+        DesktopPlatform::MacOS
+    ));
 }
 
 #[test]
@@ -2415,4 +2569,391 @@ fn han_lo_prepend_swallow_bracket_preservation_char_after_and_tps_exemption() {
     assert!(!tps.settings.effective_han_lo_auto_space());
     assert!(!tps.settings.effective_han_lo_in_word_hyphen());
     assert!(!spaces_candidate_commits(&tps.settings));
+}
+
+/// The flash under a romanization: each key the composition took, and only
+/// while the mini keyboard is wanted.
+#[test]
+fn a_romanization_key_flashes_its_cap_only_while_the_panel_is_wanted() {
+    for (is_shown, expected) in [
+        (false, vec![]),
+        // trace: `g` is row 2 cap 4 (a s d f g), `7` row 0 cap 6.
+        (
+            true,
+            vec![
+                TpsKeyCapIndex { row: 2, cap: 4 },
+                TpsKeyCapIndex { row: 0, cap: 6 },
+            ],
+        ),
+    ] {
+        let mut rig = new_rig(true);
+        rig.settings.set_bool(&keys::TPS_KEYBOARD_SHOWN, is_shown);
+        for key in ["g", "7"] {
+            assert!(rig.run(ComposingKeyIntent::Input(key.to_owned()), &no_key()));
+        }
+        assert_eq!(rig.surface.typed_tps_caps, expected);
+    }
+}
+
+#[test]
+fn idle_alphanumeric_prepend_gates_and_executes_without_arming_trailing_space() {
+    use taigi_desktop_core::keys::ToneInputScheme;
+
+    let key = |ch: &str| KeyEventSnapshot::text(ch, KeyModifiers::NONE);
+    let cursor = |before: &str| {
+        Some(HostCursorContext {
+            availability: HostContextAvailability::HostContextAvailable as i32,
+            caret_matches_arm: false,
+            char_before: before.to_owned(),
+            char_after: String::new(),
+            can_delete_surrounding: true,
+        })
+    };
+
+    // Gate truth table: `pass_through_may_prepend` / `pass_through_may_consume`.
+    let mut settings = SettingsDocument::default();
+    settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+    settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    // Standard: `q` starts composition (false), digits, non-ASCII Latin, and Hanji pass through (true).
+    assert!(!pass_through_may_prepend(&key("q"), &settings));
+    assert!(pass_through_may_prepend(&key("1"), &settings));
+    assert!(pass_through_may_prepend(&key("箍"), &settings));
+    assert!(pass_through_may_consume(
+        &key("1"),
+        &settings,
+        ArmedAutoSpace::None
+    ));
+    assert!(pass_through_may_consume(
+        &key("箍"),
+        &settings,
+        ArmedAutoSpace::None
+    ));
+    assert!(pass_through_may_prepend(&key("é"), &settings));
+    assert!(!pass_through_may_prepend(&key("５"), &settings));
+    assert!(!pass_through_may_prepend(&key("a"), &settings));
+    assert!(!pass_through_may_prepend(
+        &KeyEventSnapshot::chord(None, "q", KeyModifiers::CONTROL),
+        &settings
+    ));
+    // Telex: tone keys `q`/`w`/`Q`, digits, and Hanji pass through and may prepend.
+    settings.set_choice(&keys::TONE_INPUT_SCHEME, ToneInputScheme::Telex);
+    for ch in ["q", "w", "Q", "1", "箍"] {
+        assert!(pass_through_may_prepend(&key(ch), &settings), "{ch}");
+        assert!(
+            pass_through_may_consume(&key(ch), &settings, ArmedAutoSpace::None),
+            "{ch}"
+        );
+    }
+    assert!(!pass_through_may_prepend(&key("a"), &settings));
+    // Han-Lo OFF and TPS never prepend.
+    settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, false);
+    assert!(!pass_through_may_prepend(&key("q"), &settings));
+    assert!(!pass_through_may_prepend(&key("1"), &settings));
+    assert!(!pass_through_may_prepend(&key("箍"), &settings));
+    settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    settings.set_choice(&keys::INPUT_MODE, InputMode::Tps);
+    assert!(!pass_through_may_prepend(&key("q"), &settings));
+    assert!(!pass_through_may_prepend(&key("1"), &settings));
+    assert!(!pass_through_may_prepend(&key("箍"), &settings));
+
+    // Execution: 我 + q -> " q" (no arm), then w -> unhandled.
+    let mut rig = configured_rig(true, |settings| {
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+        settings.set_choice(&keys::TONE_INPUT_SCHEME, ToneInputScheme::Telex);
+    });
+    rig.surface.host_cursor = cursor("我");
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &key("q")));
+    assert_eq!(rig.calls(), ["insert \" q\""]);
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = cursor("q");
+    assert!(!rig.run(ComposingKeyIntent::PassThrough, &key("w")));
+    assert!(rig.calls().is_empty(), "{:?}", rig.calls());
+
+    // Execution: 我 + 1 -> " 1", then 0 -> unhandled.
+    rig.surface.host_cursor = cursor("我");
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &key("1")));
+    assert_eq!(rig.calls(), ["insert \" 1\""]);
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = cursor("1");
+    assert!(!rig.run(ComposingKeyIntent::PassThrough, &key("0")));
+    assert!(rig.calls().is_empty(), "{:?}", rig.calls());
+
+    // Execution: 0| + idle PassThrough Hanji "箍" -> " 箍"; 我| + "箍" -> unhandled.
+    rig.surface.host_cursor = cursor("0");
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &key("箍")));
+    assert_eq!(rig.calls(), ["insert \" 箍\""]);
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = cursor("我");
+    assert!(!rig.run(ComposingKeyIntent::PassThrough, &key("箍")));
+    assert!(rig.calls().is_empty(), "{:?}", rig.calls());
+
+    // Execution: 0| + commit Hanji "我" under Han-Lo ON -> " 我".
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = cursor("0");
+    rig.type_word("gua");
+    rig.select_cell("我");
+    assert!(rig.run(ComposingKeyIntent::CommitHighlightedCandidate, &no_key()));
+    assert_eq!(rig.calls(), ["commit  我", "list closed"]);
+    rig.surface.calls.clear();
+
+    // Remapped key: 我 + remapped q -> " q"; q + remapped q -> "q".
+    rig.surface.host_cursor = cursor("我");
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &remapped(key("q"))));
+    assert_eq!(rig.calls(), ["insert \" q\""]);
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = cursor("q");
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &remapped(key("q"))));
+    assert_eq!(rig.calls(), ["insert \"q\""]);
+    rig.surface.calls.clear();
+
+    // Unavailable host falls back to BareHanji once; Selection suppresses prepend.
+    rig.surface.host_cursor = cursor("我");
+    rig.type_word("gua");
+    rig.select_cell("我");
+    assert!(rig.run(ComposingKeyIntent::CommitHighlightedCandidate, &no_key()));
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = Some(HostCursorContext {
+        availability: HostContextAvailability::HostContextUnavailable as i32,
+        ..HostCursorContext::default()
+    });
+    assert!(rig.run(ComposingKeyIntent::PassThrough, &key("q")));
+    assert_eq!(rig.calls(), ["insert \" q\""]);
+    rig.surface.calls.clear();
+    assert!(!rig.run(ComposingKeyIntent::PassThrough, &key("w")));
+    assert!(rig.calls().is_empty(), "{:?}", rig.calls());
+
+    rig.surface.host_cursor = cursor("我");
+    rig.type_word("gua");
+    rig.select_cell("我");
+    assert!(rig.run(ComposingKeyIntent::CommitHighlightedCandidate, &no_key()));
+    rig.surface.calls.clear();
+    rig.surface.host_cursor = Some(HostCursorContext {
+        availability: HostContextAvailability::HostContextSelection as i32,
+        ..HostCursorContext::default()
+    });
+    assert!(!rig.run(ComposingKeyIntent::PassThrough, &key("q")));
+    assert!(rig.calls().is_empty(), "{:?}", rig.calls());
+    drop(rig);
+
+    // (ON, OFF) and TPS never prepend even after Hanji or digits.
+    let mut off = new_rig(true);
+    off.surface.host_cursor = cursor("我");
+    assert!(!off.run(ComposingKeyIntent::PassThrough, &key("1")));
+    assert!(off.calls().is_empty(), "{:?}", off.calls());
+    off.surface.host_cursor = cursor("0");
+    off.type_word("gua");
+    off.select_cell("我");
+    assert!(off.run(ComposingKeyIntent::CommitHighlightedCandidate, &no_key()));
+    assert_eq!(off.calls(), ["commit 我", "list closed"]);
+    drop(off);
+
+    let mut tps = configured_tps_rig(|settings| {
+        settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    });
+    tps.surface.host_cursor = cursor("我");
+    assert!(!tps.run(ComposingKeyIntent::PassThrough, &key("1")));
+    assert!(tps.calls().is_empty(), "{:?}", tps.calls());
+}
+
+#[test]
+fn tps_direct_candidate_window_lists_sentence_candidates_and_obeys_master_toggle() {
+    let mut rig = configured_tps_rig(|settings| {
+        settings.set_bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED, true);
+    });
+    rig.type_tps("ㄏㄛˋ");
+    assert!(
+        !rig.list.is_empty(),
+        "typing TPS glyphs opens the candidate list directly"
+    );
+
+    // Typing a multi-word TPS sequence produces a whole-sentence candidate
+    // (ListShape::Sentence), matching TL / POJ rather than on-demand TPS's
+    // single-word ListShape::Word.
+    rig.type_tps("ㄌㄤˊㄏㄛˋ");
+    assert!(!rig.list.is_empty());
+    let first = rig.list.resolve(0, false).expect("slot 0 candidate").0;
+    assert_eq!(
+        first.syllable_count, 3,
+        "slot 0 should cover all 3 syllables as a whole-sentence candidate, got {:?}",
+        first
+    );
+    let whole_sentence = first.display_text.clone();
+
+    // Moving the caret keeps the whole-sentence list open untouched (as under TL / POJ).
+    rig.surface.calls.clear();
+    assert!(rig.run(
+        ComposingKeyIntent::MoveCaret(CaretDirection::Left),
+        &no_key()
+    ));
+    assert!(
+        !rig.list.is_empty(),
+        "caret move keeps the candidate list open in direct mode"
+    );
+
+    // Deleting backward refreshes instead of closing.
+    rig.run(
+        ComposingKeyIntent::MoveCaret(CaretDirection::End),
+        &no_key(),
+    );
+    assert!(rig.run(ComposingKeyIntent::DeleteBackward, &no_key()));
+    assert!(
+        !rig.list.is_empty(),
+        "delete backward refreshes the candidate list in direct mode"
+    );
+
+    // Re-complete the last syllable and confirm highlighted cell 0 (whole sentence): commits and closes.
+    rig.type_tps("ˋ");
+    rig.surface.selected = Some(0);
+    rig.surface.calls.clear();
+    assert!(rig.run(ComposingKeyIntent::CommitHighlightedCandidate, &no_key()));
+    assert_eq!(
+        rig.calls(),
+        [format!("commit {whole_sentence}"), "list closed".to_owned()]
+    );
+    assert!(rig.list.is_empty());
+    drop(rig);
+
+    // With candidateWindowEnabled OFF, direct mode does not open a list.
+    let mut suppressed = configured_tps_rig(|settings| {
+        settings.set_bool(&keys::IS_CANDIDATE_WINDOW_ENABLED, false);
+        settings.set_bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED, true);
+    });
+    suppressed.type_tps("ㄏㄛˋ");
+    assert!(suppressed.list.is_empty());
+}
+
+#[test]
+fn tps_direct_candidate_window_off_preserves_original_tps_behavior() {
+    let mut rig = configured_tps_rig(|settings| {
+        settings.set_bool(&keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED, false);
+    });
+    assert!(rig.settings.engine_settings().is_hanji_conversion_enabled);
+    rig.type_tps("ㄏㄛˋㄌㄤˊㄏㄛˋ");
+    assert!(
+        rig.list.is_empty(),
+        "on-demand TPS must not open the candidate list while typing"
+    );
+
+    // Opening on demand lists single-word candidates for the word before the caret (ListShape::Word).
+    rig.open_window();
+    let first = rig.list.resolve(0, false).expect("slot 0 candidate").0;
+    assert_eq!(
+        first.display_text, "好",
+        "on-demand TPS keeps single-word ListShape::Word candidates for the last word"
+    );
+    assert_eq!(first.syllable_count, 1);
+
+    // Moving the caret still closes the on-demand list.
+    assert!(rig.run(
+        ComposingKeyIntent::MoveCaret(CaretDirection::Left),
+        &no_key()
+    ));
+    assert!(
+        rig.list.is_empty(),
+        "on-demand TPS closes the candidate list on caret move"
+    );
+}
+
+#[test]
+fn digit_before_roman_commit_and_mid_composition_han_lo_digit_insert() {
+    use taigi_desktop_core::keys::ToneInputScheme;
+
+    let cursor = |before: &str| {
+        Some(HostCursorContext {
+            availability: HostContextAvailability::HostContextAvailable as i32,
+            caret_matches_arm: false,
+            char_before: before.to_owned(),
+            char_after: String::new(),
+            can_delete_surrounding: true,
+        })
+    };
+
+    // (ON, OFF, *): 0| + Roman commit prepends; 0| + Hanji commit does not.
+    let mut on_off = new_rig(true);
+    on_off.surface.host_cursor = cursor("0");
+    on_off.type_word("gua2");
+    assert!(on_off.run(ComposingKeyIntent::Commit, &no_key()));
+    assert_eq!(
+        on_off.calls(),
+        ["commit  guá", "list closed", "insert \" \"", "arm"]
+    );
+    on_off.surface.calls.clear();
+    on_off.surface.host_cursor = cursor("0");
+    on_off.type_word("gua");
+    on_off.select_cell("我");
+    assert!(on_off.run(ComposingKeyIntent::CommitAlternateScript, &no_key()));
+    assert_eq!(
+        on_off.calls(),
+        ["commit  guá", "list closed", "insert \" \"", "arm"]
+    );
+    drop(on_off);
+
+    // (ON, ON, *): 0| + Roman commit prepends.
+    let mut on_on = configured_rig(true, |settings| {
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    });
+    on_on.surface.host_cursor = cursor("0");
+    on_on.type_word("gua2");
+    assert!(on_on.run(ComposingKeyIntent::Commit, &no_key()));
+    assert_eq!(
+        on_on.calls(),
+        ["commit  guá", "list closed", "insert \" \"", "arm"]
+    );
+    on_on.surface.calls.clear();
+    on_on.surface.host_cursor = cursor("0");
+    on_on.type_word("gua");
+    on_on.select_cell("我");
+    assert!(on_on.run(ComposingKeyIntent::CommitAlternateScript, &no_key()));
+    assert_eq!(
+        on_on.calls(),
+        ["commit  guá", "list closed", "insert \" \"", "arm"]
+    );
+    drop(on_on);
+
+    // (OFF, *, *) and TPS do not prepend before Roman commits after a digit.
+    let mut off = new_rig(false);
+    off.surface.host_cursor = cursor("0");
+    off.type_word("gua2");
+    assert!(off.run(ComposingKeyIntent::Commit, &no_key()));
+    assert_eq!(off.calls(), ["commit guá", "list closed"]);
+    drop(off);
+
+    let mut tps = configured_tps_rig(|settings| {
+        settings.set_bool(&keys::IS_AUTO_SPACE_ENABLED, true);
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+    });
+    tps.surface.host_cursor = cursor("0");
+    tps.type_word("gua2");
+    assert!(tps.run(ComposingKeyIntent::Commit, &no_key()));
+    assert_eq!(tps.calls(), ["commit guá", "list closed"]);
+    drop(tps);
+
+    // Mid-composition Telex: gua (我) + CommitThenInsert("0") spaces under (ON, ON, *) only.
+    let mut telex_on = configured_rig(true, |settings| {
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, true);
+        settings.set_choice(&keys::TONE_INPUT_SCHEME, ToneInputScheme::Telex);
+    });
+    telex_on.surface.host_cursor = cursor("");
+    telex_on.type_word("gua");
+    telex_on.select_cell("我");
+    assert!(telex_on.run(
+        ComposingKeyIntent::CommitThenInsert("0".to_owned()),
+        &no_key()
+    ));
+    assert_eq!(telex_on.calls(), ["commit 我 0", "list closed"]);
+    drop(telex_on);
+
+    let mut telex_off = configured_rig(true, |settings| {
+        settings.set_bool(&keys::IS_HAN_LO_AUTO_SPACE_ENABLED, false);
+        settings.set_choice(&keys::TONE_INPUT_SCHEME, ToneInputScheme::Telex);
+    });
+    telex_off.surface.host_cursor = cursor("");
+    telex_off.type_word("gua");
+    telex_off.select_cell("我");
+    assert!(telex_off.run(
+        ComposingKeyIntent::CommitThenInsert("0".to_owned()),
+        &no_key()
+    ));
+    assert_eq!(telex_off.calls(), ["commit 我0", "list closed"]);
 }

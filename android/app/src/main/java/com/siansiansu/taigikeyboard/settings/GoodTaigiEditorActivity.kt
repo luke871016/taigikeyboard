@@ -13,7 +13,7 @@ import com.siansiansu.taigikeyboard.ui.tabs.layout.GoodTaigiEditorScreen
 import java.util.UUID
 
 // Hosts the custom GoodTaigi layout editor (create or edit), launched from the Layout tab like
-// LayoutEditorActivity. Save stores and applies the layout (PrefHelper.saveGoodTaigiLayout).
+// LayoutEditorActivity. Save stores the layout (PrefHelper.saveGoodTaigiLayout).
 class GoodTaigiEditorActivity : ComponentActivity() {
     companion object {
         private const val EXTRA_LAYOUT_ID = "layout_id"
@@ -63,7 +63,8 @@ class GoodTaigiEditorActivity : ComponentActivity() {
                 initial = initial,
                 isEditing = editing != null,
                 grid = grid,
-                inputMode = prefs.inputMode,
+                fullWidth = prefs.isFullWidthPunctuation,
+                romanizationMode = prefs.layoutScriptOwner.inputMode,
                 allowsScriptToggle = prefs.candidateDisplayMode.allowsSwapToggle,
                 // A failed save (a new layout past the cap) keeps the editor open with the draft.
                 onSave = { layout -> if (prefs.saveGoodTaigiLayout(layout)) finish() },

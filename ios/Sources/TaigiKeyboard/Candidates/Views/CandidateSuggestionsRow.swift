@@ -17,6 +17,7 @@ struct CandidateSuggestionsRow: View {
 
     @EnvironmentObject private var expandState: CandidateExpandState
     @Environment(\.candidateTheme) private var theme
+    @Environment(\.leavesExpandSlotEmpty) private var leavesExpandSlotEmpty
 
     // Resolves the expand-chevron a11y label under the display-language picker (live-switch on read).
     @Environment(DisplayLanguageStore.self) private var lang
@@ -32,12 +33,18 @@ struct CandidateSuggestionsRow: View {
             } else {
                 taigiCandidateList
 
-                separator
+                if leavesExpandSlotEmpty {
+                    Color.clear
+                        .frame(width: Self.expandSlotWidth, height: theme.rowHeight)
+                        .anchorPreference(key: CandidateExpandSlotKey.self, value: .bounds) { $0 }
+                } else {
+                    separator
 
-                Spacer()
-                    .frame(width: 0)
+                    Spacer()
+                        .frame(width: 0)
 
-                expandChevronButton
+                    expandChevronButton
+                }
             }
         }
     }
@@ -64,6 +71,9 @@ struct CandidateSuggestionsRow: View {
         }
         return style
     }
+
+    private static let expandSlotWidth: CGFloat = 42
+    private static let rowID = "candidate_row"
 
     private var taigiCandidateList: some View {
         // §42: whether any cell in the strip renders a subtitle — computed ONCE
@@ -95,6 +105,7 @@ struct CandidateSuggestionsRow: View {
                     }
                 }
                 .padding(.horizontal, CandidateViewModels.Spacing.small)
+                .id(Self.rowID)
                 .onChange(of: selectedCandidateIndex) { _, newIndex in
                     if newIndex >= 0 {
                         let animationDuration = if #available(iOS 16.0, *) {
@@ -103,7 +114,16 @@ struct CandidateSuggestionsRow: View {
                             0.15
                         }
                         withAnimation(.easeInOut(duration: animationDuration)) {
-                            proxy.scrollTo("candidate_\(newIndex)", anchor: .center)
+                            // CROSS-PLATFORM INVARIANT — mirrors android .../candidates/CandidateStrip.kt reveal.
+                            if newIndex == 0 {
+                                // The first candidate is where a new list starts, padding included.
+                                proxy.scrollTo(Self.rowID, anchor: .leading)
+                            } else {
+                                // Without an anchor the row scrolls only as far as it takes to show all of
+                                // the candidate, so those in view stay where they are. One wider than the
+                                // row shows its end, where Android shows its start.
+                                proxy.scrollTo("candidate_\(newIndex)")
+                            }
                         }
                     }
                 }
@@ -123,15 +143,14 @@ struct CandidateSuggestionsRow: View {
     }
 
     private var expandChevronButton: some View {
-        Button(action: { expandState.toggle() }) {
+        BarButton(action: { expandState.toggle() }) { isPressed in
             Image(latinSystemName: expandState.isExpanded ? "chevron.up" : "chevron.down")
                 .font(KeyboardFonts.globalFont(size: 18))
                 .foregroundColor(theme.primaryTextColor)
                 .scaleEffect(1.2)
-                .frame(width: 42, height: theme.height)
-                .contentShape(Rectangle())
+                .opacity(isPressed ? 0.5 : 1.0)
+                .frame(width: Self.expandSlotWidth, height: theme.rowHeight)
         }
-        .buttonStyle(.plain)
         .accessibilityLabel(lang.string(.keyboardExpandCandidates))
     }
 }

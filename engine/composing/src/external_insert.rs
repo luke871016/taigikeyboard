@@ -17,29 +17,47 @@ pub(crate) struct AugmentedInsert {
 /// attaching punctuation lands before the space (`guá? `) — a full-width
 /// mark in place of it (`guá？`), arming nothing — everything else after it
 /// (`guá (`). A typed space is left alone (the engine already appends it) and
-/// arms the swap only when `should_append_space(composing_display_text)` holds
-/// (so a trailing-`-` display arms nothing). `composing_display_text` is the
-/// preedit about to be committed — its trailing hyphen is the committed
-/// text's trailing hyphen.
+/// arms nothing (aligns with mobile `AutoSpaceArmNone` so user-typed spaces
+/// are never swallowed, D10). `composing_display_text` is the preedit about
+/// to be committed — its trailing hyphen is the committed text's trailing
+/// hyphen.
 #[cfg(test)]
 pub(crate) fn augment_insert(
     text: &str,
     composing_display_text: &str,
     gate_active: bool,
 ) -> AugmentedInsert {
-    augment_insert_with_after(text, composing_display_text, gate_active, false)
+    augment_insert_with_after(text, composing_display_text, gate_active, false, false)
 }
 
-/// [`augment_insert`], suppressing a trailing auto space when the host's
-/// `char_after` probe reports whitespace (including `\u{00A0}`) or attaching
-/// punctuation (D10).
+/// [`augment_insert`], applying Han-Lo alphanumeric boundary spacing when
+/// `han_lo_auto_space` is on and suppressing a trailing auto space when the
+/// host's `char_after` probe reports whitespace (including `\u{00A0}`) or
+/// attaching punctuation (D10).
 pub(crate) fn augment_insert_with_after(
     text: &str,
     composing_display_text: &str,
     gate_active: bool,
+    han_lo_auto_space: bool,
     suppress_trailing: bool,
 ) -> AugmentedInsert {
-    if !gate_active || text.is_empty() {
+    if text.is_empty() {
+        return AugmentedInsert {
+            text: text.to_owned(),
+            leaves_trailing_auto_space: false,
+        };
+    }
+    if !gate_active {
+        if han_lo_auto_space
+            && !composing_display_text.is_empty()
+            && !composing_display_text.ends_with('-')
+            && phonetics::api::is_han_lo_alphanumeric_boundary(composing_display_text, text)
+        {
+            return AugmentedInsert {
+                text: format!(" {text}"),
+                leaves_trailing_auto_space: false,
+            };
+        }
         return AugmentedInsert {
             text: text.to_owned(),
             leaves_trailing_auto_space: false,
@@ -48,9 +66,7 @@ pub(crate) fn augment_insert_with_after(
     if text.chars().any(char::is_whitespace) {
         return AugmentedInsert {
             text: text.to_owned(),
-            leaves_trailing_auto_space: text == " "
-                && !suppress_trailing
-                && should_append_space(composing_display_text),
+            leaves_trailing_auto_space: false,
         };
     }
     if !should_append_space(composing_display_text) {
@@ -92,7 +108,7 @@ mod tests {
     fn augment_insert_places_the_space_around_the_character() {
         // trace: `augment_insert` — attaching → "? " (arms the swap), a
         // full-width attaching mark → "？" (arms nothing), other →
-        // " (", a typed space passes through but arms it, a trailing hyphen
+        // " (", a typed space passes through without arming, a trailing hyphen
         // or the gate off writes the text as is.
         let attaching = augment_insert("?", "guá", true);
         assert_eq!(attaching.text, "? ");
@@ -111,7 +127,10 @@ mod tests {
         assert!(!opening.leaves_trailing_auto_space);
         let space = augment_insert(" ", "guá", true);
         assert_eq!(space.text, " ", "a typed space is not doubled");
-        assert!(space.leaves_trailing_auto_space, "but still arms the swap");
+        assert!(
+            !space.leaves_trailing_auto_space,
+            "a user-typed space arms nothing so it is never swallowed"
+        );
         let hyphen = augment_insert("?", "guá-", true);
         assert_eq!(hyphen.text, "?");
         assert!(!hyphen.leaves_trailing_auto_space);
@@ -125,5 +144,28 @@ mod tests {
         assert_eq!(off.text, "?");
         assert!(!off.leaves_trailing_auto_space);
         assert_eq!(augment_insert("", "guá", true).text, "");
+    }
+
+    #[test]
+    fn augment_insert_spaces_han_lo_alphanumeric_boundary_when_enabled() {
+        for (display, text, expected) in [
+            ("我", "0", " 0"),
+            ("我", "é", " é"),
+            ("110", "箍", " 箍"),
+            ("我", "５", "５"),
+            ("我", ",", ","),
+            ("我", "(", "("),
+            ("我", " ", " "),
+            ("110", "0", "0"),
+            ("110", "é", "é"),
+            ("我-", "0", "0"),
+        ] {
+            let on = augment_insert_with_after(text, display, false, true, false);
+            assert_eq!(on.text, expected, "on: {display:?} + {text:?}");
+            assert!(!on.leaves_trailing_auto_space);
+            let off = augment_insert_with_after(text, display, false, false, false);
+            assert_eq!(off.text, text, "off: {display:?} + {text:?}");
+            assert!(!off.leaves_trailing_auto_space);
+        }
     }
 }

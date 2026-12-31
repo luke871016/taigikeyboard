@@ -296,13 +296,53 @@ public interface GoodTaigiStrokeOrBuilder extends
       getRingBytes(int index);
 
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @return The enum numeric value on the wire for page.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @return The enum numeric value on the wire for letterCase.
    */
-  int getPageValue();
+  int getLetterCaseValue();
   /**
-   * <code>.taigi.engine.GoodTaigiPage page = 21;</code>
-   * @return The page.
+   * <pre>
+   * The Shift state. It cases the labels and the preview; the host cases the typed tokens.
+   * </pre>
+   *
+   * <code>.taigi.engine.LetterCase letter_case = 22;</code>
+   * @return The letterCase.
    */
-  com.siansiansu.taigikeyboard.engine.proto.GoodTaigiPage getPage();
+  com.siansiansu.taigikeyboard.engine.proto.LetterCase getLetterCase();
+
+  /**
+   * <pre>
+   * as `AppConfig`'s: ⁿ stays ⁿ in capitals
+   * </pre>
+   *
+   * <code>bool force_lowercase_nasal_marker = 23;</code>
+   * @return The forceLowercaseNasalMarker.
+   */
+  boolean getForceLowercaseNasalMarker();
+
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @return The committed.
+   */
+  java.lang.String getCommitted();
+  /**
+   * <pre>
+   * The text before the caret, for ↻ to repeat the letters at its end. Sent only on the release of
+   * the tone or shortcut key, and only while nothing is composed.
+   * </pre>
+   *
+   * <code>string committed = 24;</code>
+   * @return The bytes for committed.
+   */
+  com.google.protobuf.ByteString
+      getCommittedBytes();
 }

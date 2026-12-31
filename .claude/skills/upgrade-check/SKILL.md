@@ -41,12 +41,12 @@ These four DBs persist on-device and migrate forward via `PRAGMA user_version`. 
 
 | DB | Constant (engine) |
 |---|---|
-| 自訂詞 custom dict | `engine/userdata/src/custom_dictionary.rs` `SCHEMA_VERSION` (+ `HIGHEST_KNOWN_VERSION`) |
+| 自訂詞 custom dict | `engine/userdata/src/custom_dictionary.rs` `SCHEMA_VERSION` |
 | 詞關聯 association | `engine/userdata/src/association.rs` `SCHEMA_VERSION` |
 | 詞頻 frequency | `engine/userdata/src/frequency.rs` `SCHEMA_VERSION` |
 | 自造詞 learned phrases | `engine/userdata/src/learned_phrases.rs` `SCHEMA_VERSION` |
 
-For each: compare the constant at `<base>` vs `<target>`. The engine takes over a file a platform's older build wrote and never lowers that platform's stamp (U7 / U8); `engine/userdata/tests/takeover.rs` holds a fixture for every released shape on every platform.
+For each: compare the constant at `<base>` vs `<target>`. The engine takes over a file a platform's older build wrote and stamps its own number, never a lower one; an older engine build then refuses the file (U7 / U8); `engine/userdata/tests/takeover.rs` holds a fixture for every released shape on every platform.
 
 - **Unchanged** → no migration runs on upgrade. SAFE.
 - **Bumped** → a migration must exist and be:
@@ -100,7 +100,7 @@ For each deleted asset, ask: **does any persisted user state reference it by an 
 
 ### 7. Version monotonicity (store gate)
 
-- **Android** `android/app/build.gradle.kts` `versionCode` — must strictly increase or the store / installer refuses the update. This repo computes `versionCode = (System.currentTimeMillis()/60_000)` → monotonic by construction; just confirm the expression is unchanged. A hardcoded or decreased versionCode → BLOCKING.
+- **Android** `android/app/build.gradle.kts` `versionCode` — must strictly increase or the store / installer refuses the update. It is a literal in epoch minutes that `make version-mobile` and `make release-mobile` stamp upwards. An unchanged literal is not a finding, because `make release-mobile` stamps a new one; a decreased one, or an expression → BLOCKING.
 - **iOS** `MARKETING_VERSION` in `project.pbxproj` — must increase for App Store; `make version-mobile x.y.z` writes it on iOS + Android together (the mobile train). macOS + Windows + Linux + ChromeOS + the browser extension are the separately numbered **desktop train** (`make version-desktop YYYY.M.P`; `CFBundleVersion` = `MAJOR*10000 + MINOR*100 + PATCH` must increase per shipped pkg). A desktop audit takes `desktop-<version>` (the tag a desktop release creates in this repo since 2026-09-09) or, for anything older, a main-repo commit — the earlier `macos-v*` / `windows-v*` tags live on the website repo and are not in this history. `CURRENT_PROJECT_VERSION` stays 1 by design — App Store Connect numbers a marketing version's uploads itself — so a build number that did not move is not a finding. **pbxproj is user-owned** (`AGENTS.md` Core Principle #1) — never edit it; read both targets (app + keyboard-extension), and when a bump is needed name the `make version-mobile` / `make version-desktop` command as a user action item.
 
 ## Output

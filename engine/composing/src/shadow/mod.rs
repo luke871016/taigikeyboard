@@ -12,7 +12,7 @@ mod lattice;
 pub(crate) use keys::{
     abbrev_query, build_continuous_keys, build_partial_prefix_key, custom_toneless_key,
     greedy_longest_syllabification, oov_reading_barriers, span_key, span_min_syllable_count,
-    whole_buffer_tone_pin, ContinuousKeys, SpanKey,
+    tl_literal_toneless_key, whole_buffer_tone_pin, ContinuousKeys, SpanKey,
 };
 pub(crate) use lattice::{build_shadow_lattice_with_barriers, ShadowLattice};
 
@@ -67,7 +67,8 @@ struct SeparatorLayers {
     shadow_to_hyphenless: Vec<usize>,
     /// Hyphen + space barriers, shadow coordinates, sorted.
     barriers: Vec<usize>,
-    /// The TPS space barriers alone — the §41 whole-buffer pin signal.
+    /// The TPS space barriers alone — the §41 Space-closed pin signal (merged
+    /// with strictly interior hyphen barriers in [`fused_shadow_with_barriers`]).
     space_barriers: Vec<usize>,
     /// The hyphen barriers with their run length, `(shadow offset, run)`:
     /// two or more is the khinsiann `--` the §52 pin tells from a plain
@@ -275,29 +276,49 @@ fn strip_ascii_tone_digits(s: &str) -> String {
 /// toned buffer verbatim ([`fst_body_for_span`]).
 ///
 /// [`fst_body_for_span`]: keys::fst_body_for_span
+pub(super) struct FusedShadow {
+    pub shadow: String,
+    pub barriers: Vec<usize>,
+    pub space_barriers: Vec<usize>,
+    pub hyphen_runs: Vec<(usize, usize)>,
+}
+
 fn fused_shadow(raw: &str, mode: InputMode) -> String {
-    fused_shadow_with_barriers(raw, mode).0
+    fused_shadow_with_barriers(raw, mode).shadow
 }
 
 /// [`fused_shadow`] plus the barriers (shadow coordinates) a whole-buffer
 /// key pins on, and the typed `-` runs among them: for TL / POJ the typed `-` boundaries (§52, the custom /
-/// learned / partial-prefix pin); for TPS the stripped-space barriers
-/// alone — the §41 pin signal — never a typed hyphen, which there only
-/// gates the §35 ambiguity expansion the whole-buffer callers discard.
-fn fused_shadow_with_barriers(
-    raw: &str,
-    mode: InputMode,
-) -> (String, Vec<usize>, Vec<(usize, usize)>) {
+/// learned / partial-prefix pin); for TPS the stripped-space barriers (§41)
+/// plus strictly interior typed hyphen barriers (so `ㄍ-ㄧ-ㄅ` blocks
+/// phonetic partial-prefix leaks while trailing `ㄒㄧ-` and leading `-ㄉㄎ`
+/// leave §41 unpinned).
+fn fused_shadow_with_barriers(raw: &str, mode: InputMode) -> FusedShadow {
     let lower = lookup_form(raw);
     let (canonical, _) = canonicalize_poj_shadow(&lower, mode);
     let layers = separator_layers(&canonical, mode);
-    let (barriers, hyphen_runs) = match mode {
-        InputMode::Tps => (layers.space_barriers, Vec::new()),
+    let (barriers, space_barriers, hyphen_runs) = match mode {
+        InputMode::Tps => {
+            let space_barriers = layers.space_barriers;
+            let mut barriers = space_barriers.clone();
+            for &b in &layers.barriers {
+                if b > 0 && b < layers.shadow.len() && !barriers.contains(&b) {
+                    barriers.push(b);
+                }
+            }
+            barriers.sort_unstable();
+            (barriers, space_barriers, Vec::new())
+        }
         InputMode::Tl | InputMode::Poj | InputMode::English => {
-            (layers.barriers, layers.hyphen_runs)
+            (layers.barriers, Vec::new(), layers.hyphen_runs)
         }
     };
-    (layers.shadow, barriers, hyphen_runs)
+    FusedShadow {
+        shadow: layers.shadow,
+        barriers,
+        space_barriers,
+        hyphen_runs,
+    }
 }
 
 /// Canonicalize POJ-display input (`pe̍h-ōe-jī`, `chóa`, `peⁿ`, `so͘`)

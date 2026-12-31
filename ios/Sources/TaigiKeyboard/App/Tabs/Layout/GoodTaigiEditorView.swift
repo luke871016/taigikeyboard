@@ -92,7 +92,7 @@ struct GoodTaigiEditorView: View {
                 Button(lang.string(.commonSave)) {
                     if isEditing {
                         pendingName = draft.name
-                        pendingUse = draft.use
+                        pendingUse = draft.use.goodTaigiUse(current: SharedSettings.shared.layoutScriptOwner.inputMode)
                         showsSaveSheet = true
                     } else if SharedSettings.shared.saveGoodTaigiLayout(draft) {
                         // A failed write (past the cap) keeps the editor open with the draft.
@@ -109,6 +109,7 @@ struct GoodTaigiEditorView: View {
             LayoutDetailsSheet(
                 name: $pendingName,
                 use: $pendingUse,
+                uses: LayoutUse.goodTaigi,
                 confirmTitle: lang.string(.commonSave),
                 onConfirm: commit,
             )
@@ -157,7 +158,7 @@ struct GoodTaigiEditorView: View {
                     }
                 }
                 layerPicker
-                GoodTaigiSlotBoard(bank: bank, layer: layer, values: bank.map { draft[$0] } ?? shownKey.map { faceLabels(of: $0, in: labels) } ?? [], selected: selected, partner: partner, onTap: tap)
+                GoodTaigiSlotBoard(bank: bank, layer: layer, values: bank.map { $0 == .marks ? markLabels(draft[$0]) : draft[$0] } ?? shownKey.map { faceLabels(of: $0, in: labels) } ?? [], selected: selected, partner: partner, onTap: tap)
             }
             .calloutBubble { proxy in
                 guard let shownKey else { return nil }
@@ -182,12 +183,28 @@ struct GoodTaigiEditorView: View {
 
     /// The script the board pictures.
     private var mode: InputMode {
-        draft.use.cardMode(current: SharedSettings.shared.inputMode)
+        draft.use.cardMode(current: SharedSettings.shared.layoutScriptOwner.inputMode)
     }
 
-    /// Every key's labels as the draft makes them, `layerSlots` for each engine key.
+    private var fullWidth: Bool {
+        mode == .tps || SharedSettings.shared.isFullWidthPunctuation
+    }
+
+    // Use the decoder’s width mapping without changing the saved slots.
+    private func markLabels(_ values: [String]) -> [String] {
+        let width = GoodTaigiSlotBank.layerSlots
+        var request = switches.request(mode: mode, isFullWidth: fullWidth, layout: draft)
+        return stride(from: 0, to: values.count, by: width).flatMap { start -> [String] in
+            let row = Array(values.dropFirst(start).prefix(width))
+            request.marks = row + Array(repeating: "", count: GoodTaigiSlotBank.marks.slotCount - row.count)
+            guard let result = RustEngineBridge.goodTaigi(request) else { return row }
+            return Array(faceLabels(of: GoodTaigiSlotBank.marks.key, in: result.labels).prefix(row.count))
+        }
+    }
+
+    /// Every key's labels as the draft makes them.
     private var labels: [String] {
-        var request = switches.request(mode: mode, isFullWidth: true, layout: draft)
+        var request = switches.request(mode: mode, isFullWidth: fullWidth, layout: draft)
         // The tone key shows the bank being edited.
         request.tones = draft[bank == .stoppedTones ? .stoppedTones : .openTones]
         return RustEngineBridge.goodTaigi(request)?.labels ?? []
@@ -238,7 +255,9 @@ struct GoodTaigiEditorView: View {
             if bank == .marks {
                 LayoutTraySection(title: lang.string(.layoutGridMarks)) {
                     LayoutTrayGrid {
-                        ForEach(GoodTaigiSlotBank.punctuation, id: \.self) { spareButton($0, $0) }
+                        let marks = GoodTaigiSlotBank.punctuation
+                        let display = markLabels(marks)
+                        ForEach(marks.indices, id: \.self) { spareButton(marks[$0], display[$0]) }
                     }
                 }
             }
@@ -258,7 +277,9 @@ struct GoodTaigiEditorView: View {
         LayoutTrayButton(isSelected: spare == marked, action: { mark(spare) }) {
             Text(verbatim: label)
                 .lineLimit(1)
-                .padding(.horizontal, 8)
+                // A pair of full-width marks is wider than the 44 pt cell less a full inset.
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 4)
         }
     }
 
@@ -396,7 +417,7 @@ struct GoodTaigiEditorView: View {
         show(previous.key, previous.bank, layer: previous.layer)
     }
 
-    /// Names the draft from the sheet (blank → "New Layout") and sets its use, saves and applies it,
+    /// Names the draft from the sheet (blank → "New Layout") and sets its use, saves it,
     /// then closes the sheet and the editor. A failed write keeps the sheet open with the draft intact.
     private func commit() {
         let trimmed = pendingName.trimmingCharacters(in: .whitespacesAndNewlines)

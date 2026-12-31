@@ -25,7 +25,7 @@ class KeyboardLayoutSolverTest {
 
         assertEquals(98, result.desiredKeyWidth)
         assertEquals(200, result.desiredKeyHeight)
-        assertEquals(1.0f, result.keyHeightFactor)
+        assertEquals(1.0f, result.smartbarHeightFactor)
     }
 
     @Test
@@ -41,8 +41,27 @@ class KeyboardLayoutSolverTest {
             ),
         )
 
-        assertEquals(0.85f, result.keyHeightFactor)
+        assertEquals(0.85f, result.smartbarHeightFactor)
         assertEquals(170, result.desiredKeyHeight)
+    }
+
+    @Test
+    fun `candidate text size scales the bar and leaves the keys alone`() {
+        val result = KeyboardLayoutSolver.solveKeyDimensions(
+            KeyDimensionsInput(
+                containerWidth = 1000,
+                keyMarginH = 0,
+                keyMarginV = 0,
+                baseKeyHeight = 100f,
+                isLandscape = false,
+                keyHeightScale = 1.2f,
+                candidateTextSizeScale = 1.15f,
+            ),
+        )
+
+        // 1.2 * 1.15 = 1.38
+        assertEquals(1.38f, result.smartbarHeightFactor, 1e-5f)
+        assertEquals(120, result.desiredKeyHeight)
     }
 
     @Test
@@ -59,7 +78,7 @@ class KeyboardLayoutSolverTest {
         )
 
         // 1.0 * 1.38 = 1.38
-        assertEquals(1.38f, result.keyHeightFactor, 1e-5f)
+        assertEquals(1.38f, result.smartbarHeightFactor, 1e-5f)
         assertEquals(138, result.desiredKeyHeight)
     }
 
@@ -183,7 +202,7 @@ class KeyboardLayoutSolverTest {
             ),
         )
 
-        assertEquals(1.0f, result.keyHeightFactor)
+        assertEquals(1.0f, result.smartbarHeightFactor)
         assertEquals(200, result.desiredKeyHeight)
         assertTrue(result.isLandscape)
         assertTrue(result.isSplit)
@@ -221,6 +240,19 @@ class KeyboardLayoutSolverTest {
         assertEquals(110, KeyboardLayoutSolver.keyWidth(KeyCode.TRANSLATE, KeyboardMode.CHARACTERS, "phahTaigi", splitDims))
         assertEquals(110, KeyboardLayoutSolver.keyWidth(KeyCode.TRANSLATE, KeyboardMode.CHARACTERS, "qwerty", splitDims))
         assertEquals(90, KeyboardLayoutSolver.keyWidth('a'.code, KeyboardMode.CHARACTERS, "phahTaigi", splitDims))
+    }
+
+    @Test
+    fun `the key back to the GoodTaigi grid is a letter wide`() {
+        // trace: 1000 * 0.10f - 10 = 90
+        assertEquals(90, width(KeyCode.VIEW_GOOD_TAIGI))
+    }
+
+    @Test
+    fun `ABC keeps its width when it leads to English`() {
+        for (mode in listOf(KeyboardMode.SYMBOLS, KeyboardMode.SYMBOLS2, KeyboardMode.NUMERIC_ADVANCED)) {
+            assertEquals("$mode", width(KeyCode.VIEW_CHARACTERS, mode), width(KeyCode.VIEW_ENGLISH, mode))
+        }
     }
 
     private fun dimensions(isLandscape: Boolean = false): KeyDimensions =

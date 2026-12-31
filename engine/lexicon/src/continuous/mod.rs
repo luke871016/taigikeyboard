@@ -80,7 +80,10 @@ pub use abbrev::{
     fetch_abbrev_candidates, AbbrevLeadingBoundary, AbbrevQuery, AbbrevSegment, AbbrevSegments,
 };
 pub use compound::{compound_hanji_exists, find_dictionary_reading, reading_is_dictionary_word};
-pub use edge::{best_candidate_for_key_with_barriers, homophone_words_for_key, EdgeBest};
+pub use edge::{
+    best_candidate_for_key_with_barriers, edge_words_for_key_with_barriers,
+    homophone_words_for_key, EdgeBest, EdgePlace, EdgeUserRows,
+};
 pub use exact::fetch_candidates_for_keys_with_barriers;
 pub use partial_prefix::{
     fetch_partial_prefix_candidates, fetch_partial_prefix_candidates_unbounded,
@@ -155,7 +158,8 @@ pub struct RawCandidate {
     /// `display_text` so platform UI can render dual-line cells
     /// (roman line + hanji line) the same way the legacy lexicon
     /// path does. At this lexicon layer it equals the underlying
-    /// `DictionaryRecord.tl`; `requests::handle_fetch_at_pos` then
+    /// `DictionaryRecord.tl` (a custom row's saved spelling is converted to
+    /// match, `custom_candidate_roman`); `requests::handle_fetch_at_pos` then
     /// applies the presentation transforms — per-segment recasing and,
     /// in POJ input mode, a TL→POJ-display rewrite (`oo`→`o͘`,
     /// `nn`→`ⁿ`, …) — before emission. NEVER consulted for the engine
@@ -229,10 +233,6 @@ pub struct RawCandidate {
     /// candidate, and from which layer (`ranking::CONTEXT_RANK_*`): the
     /// `CandidateSortKey` dimension below `user_weight` and above `score` (§56).
     pub context_rank: u8,
-    /// `1` when the reading gives a syllable the user closed with an interior
-    /// TPS space a tone other than 1 / 4 in a span with a typed tone mark, else
-    /// `0` (§17 case 4): the `CandidateSortKey` dimension above `context_rank`.
-    pub space_tone_rank: u8,
     /// v3.5.8 Phase 9 Item 10 — coverage kind for the new partial-prefix
     /// path. [`COVERAGE_KIND_FULL`] for the existing
     /// `fetch_candidates_for_keys_with_barriers` lookup-exact path;
@@ -278,7 +278,6 @@ impl RawCandidate {
             consumed_span: self.consumed_span,
             user_weight: self.user_weight,
             context_rank: self.context_rank,
-            space_tone_rank: self.space_tone_rank,
             walker_cost: self.walker_cost,
             score: self.score,
             frequency: self.frequency,
@@ -392,6 +391,10 @@ pub struct ContinuousFetchCtx<'a> {
     /// output (`AppConfig.khinsiann_in_hanji`). Used for custom-vs-builtin
     /// displayed-Hanji collision checks.
     pub khinsiann_in_hanji: bool,
+    /// Word-aware Hanji↔Latin in-word boundary joiner
+    /// (`AppConfig::effective_han_lo_in_word_joiner`). Used alongside
+    /// `khinsiann_in_hanji` for custom-vs-builtin displayed-Hanji collision checks.
+    pub han_lo_in_word_joiner: Option<&'a str>,
     /// Hàn-Lô lām (`AppConfig::lists_roman_twins`, and the fetch's mode is
     /// TL / POJ): every reading also offers its romanization as a word of its
     /// own (`han_lo`). `false` = the dictionary rows as stored.

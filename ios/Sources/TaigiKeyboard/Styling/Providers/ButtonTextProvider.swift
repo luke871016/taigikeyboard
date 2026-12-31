@@ -105,7 +105,7 @@ final class ButtonTextProvider {
             characterText(for: char)
         case .keyboardType(.numeric):
             "123"
-        case .keyboardType(.alphabetic):
+        case .keyboardType(.alphabetic), .goodTaigiEnglish:
             "ABC"
         case .keyboardType(.symbolic):
             "#+="
@@ -115,6 +115,8 @@ final class ButtonTextProvider {
             confirmKeyText()
         case .settings:
             nil
+        case .goodTaigi:
+            "台"
         case let .custom(name):
             name == "translate" ? nil : name
         default:

@@ -28,6 +28,7 @@ All TPS conversion and key-level auto-adjust live in Rust `engine/phonetics` (`t
 | Candidate cell — TL → TPS | engine `CandidateMessage.tps_text` (`composing::requests::tps_cell_text`), filled under the TPS layout; iOS `CandidateCellHelper`, Android `CandidateStrip` / `CandidateOverlayContent`, desktop-core `CandidateCellContent::cell` show it |
 | Input adjust (every platform) | `Method::TpsKey` → `composing::transition::tps_key` → `phonetics::tps_input_adjust`, inside the engine; mobile `ComposingManager.tpsKey` (iOS / Android) |
 | Cycle key ↻ (mobile custom layouts) | `Method::TpsCycle` → `composing::transition::tps_cycle`: the glyph before the caret becomes the next of its key's ring, no auto-correct ([`tps-auto-correct-rules.md` § Cycle Key](../phonetics/tps-auto-correct-rules.md#cycle-key--mobile-custom-layouts-not-auto-correct)) |
+| Manual conversion (Web Shift tap) | `Method::TpsManualConvert` → `composing::transition::tps_manual_convert` → `phonetics::tps_manual_convert`: literal replacement before the caret, no auto-correct ([`tps-auto-correct-rules.md` § Manual Symbol Conversion](../phonetics/tps-auto-correct-rules.md#manual-symbol-conversion-web-shift-tap-not-auto-correct)) |
 | iOS TPS-aware glue | `Layout/TaigiLayouts.swift` (layout def), `Settings/SharedSettings.swift` (`.tps` type), `Candidates/Views/CandidateCellHelper.swift` (candidate TPS display), `Actions/ActionHandler+KeyActions.swift` (sends `TpsKey`) |
 | Android TPS-aware glue | `ime/text/keyboard/TextInputKeyHandler.handleTaigiInput()` (sends `TpsKey`), layout JSON `assets/ime/text/characters/tps.json` |
 
@@ -228,7 +229,7 @@ After the table lookup, `to_zhuyin` applies these display corrections:
 | Step | Rule | Examples |
 |------|------|----------|
 | 5 | Consonant with no vowel is a syllabic nasal: ㄇ→ㆬ, ㄫ→ㆭ | `m7` → ㆬ˫, `ng5` → ㆭˊ |
-| 5b | ㄧㆭ → ㄧㄥ (ㄥ is the dedicated `-ing` rhyme); ㄨㆭ and bare ㆭ unchanged | `ing5` → ㄧㄥˊ, `king5` → ㄍㄧㄥˊ, `ung7` → ㄨㆭ˫ |
+| 5b | ㆭ → ㄥ after any oral vowel (ㄧㄨㆨㄚㄛㄜㄝㄞㆤㄠㆦ); `ang` (`ㄤ`), `ong` (`ㆲ`), and syllabic ㆭ unchanged (`eng` maps directly to `ㄝㄥ`) | `ing5` → ㄧㄥˊ, `ung7` → ㄨㄥ˫, `erng2` → ㄜㄥˋ, `teng2` → ㄉㄝㄥˋ, `kng1` → ㄍㆭ |
 | 6 | Palatalized initial + ㄣㄣ (nn) → nasalized ㆪ | `tsinn5` → ㄐㆪˊ, `tshinn5` → ㄑㆪˊ |
 | 7 | ㄛ → ㆦ before ㆴ/ㆵ/ㆻ (not ㆷ) | `ok4` → ㆦㆻ, `bok4` → ㆠㆦㆻ, `oh4` → ㄛㆷ |
 

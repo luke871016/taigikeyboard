@@ -1,6 +1,6 @@
 // IME root Composable — applies KeyboardMaterialTheme, resolves navbar insets (via declarative
 // WindowInsets, avoiding the imperative-listener dismiss-bug path), solves per-key
-// geometry, pushes keyHeightFactor to the smartbar, and mounts KeyboardLayout for the current mode
+// geometry, pushes smartbarHeightFactor to the smartbar, and mounts KeyboardLayout for the current mode
 // (narrowed + docked with a side panel in one-handed mode).
 
 package com.siansiansu.taigikeyboard.ime.text.keyboard
@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,7 +61,7 @@ import kotlin.math.roundToInt
  *    keyboard dismiss bug; routing insets declaratively
  *    through Compose `WindowInsets` retires that hazard class).
  * 3. Solve per-key [KeyDimensions] via [BoxWithConstraints] + report the
- *    derived `keyHeightFactor` back to the smartbar through
+ *    derived `smartbarHeightFactor` back to the smartbar through
  *    [onHeightFactorChanged] — replaces the legacy
  *    `KeyboardView.onMeasure → smartbarView.setHeightFactor` side effect.
  * 4. Mount [KeyboardLayout] for the active mode, sourced from the immutable
@@ -174,6 +175,8 @@ private fun KeyboardSurface(
             )
         }
         val isSplit = splitSpec != null
+        // Only the letter page says it: the `1 2 / 3 4` page never splits, and a composition carried there keeps its letters' rule.
+        SideEffect { if (layout.mode == KeyboardMode.CHARACTERS) prefs.isSplitKeyboardShown = isSplit }
         val solverWidth = splitSpec?.effectiveKeyAreaWidth ?: containerWidth
         val compactLandscapeHeight = SplitKeyboardPolicy.useCompactLandscapeHeight(
             isLandscape = isLandscape,
@@ -189,6 +192,7 @@ private fun KeyboardSurface(
             compactLandscapeHeight,
             isSplit,
             appearance.keyHeightScale,
+            appearance.candidateTextSizeScale,
         ) {
             KeyboardLayoutSolver.solveKeyDimensions(
                 KeyDimensionsInput(
@@ -198,13 +202,14 @@ private fun KeyboardSurface(
                     baseKeyHeight = baseKeyHeight,
                     isLandscape = isLandscape,
                     keyHeightScale = appearance.keyHeightScale,
+                    candidateTextSizeScale = appearance.candidateTextSizeScale,
                     isSplit = isSplit,
                     compactLandscapeHeight = compactLandscapeHeight,
                 ),
             )
         }
-        LaunchedEffect(keyDimensions.keyHeightFactor) {
-            onHeightFactorChanged(keyDimensions.keyHeightFactor)
+        LaunchedEffect(keyDimensions.smartbarHeightFactor) {
+            onHeightFactorChanged(keyDimensions.smartbarHeightFactor)
         }
         val grid by remember(prefs) { prefs.observeGoodTaigiGridConfig() }.collectAsState(initial = remember(prefs) { prefs.goodTaigiGridConfig })
         val ime = coordinator.dispatcher as? ImeKeyEventDispatcher
@@ -214,12 +219,17 @@ private fun KeyboardSurface(
                 .collectAsState()
                 .value
         }
-        val page = goodTaigiPage(grid, layout.mode, appearance.inputMode, isSplit)
-        if (composer != null && page != null) {
-            GoodTaigiGrid(ime, composer, grid, page, appearance, keyDimensions, layout.rows.size, oneHandedMode == OneHandedMode.LEFT)
+        if (composer != null && showsGoodTaigiGrid(grid, layout.mode, appearance.inputMode, isSplit)) {
+            GoodTaigiGrid(ime, composer, grid, appearance, keyDimensions, layout.rows.size, oneHandedMode == OneHandedMode.LEFT)
         } else {
+            // A field without a composer never shows the grid, so it has nothing to go back to.
+            // The `1 2 / 3 4` page never splits, but beside split letters it has no grid to go back to either.
+            val isLettersSplit = if (layout.mode == KeyboardMode.NUMERIC_ADVANCED) prefs.isSplitKeyboardShown else isSplit
+            val rows = remember(layout, grid, appearance.inputMode, isLettersSplit, composer == null) {
+                if (composer == null) layout else layout.withGoodTaigiKey(grid, appearance.inputMode, isLettersSplit)
+            }
             KeyboardLayout(
-                layoutData = layout,
+                layoutData = rows,
                 keyDimensions = keyDimensions,
                 appearance = appearance,
                 keyVariation = keyVariation,

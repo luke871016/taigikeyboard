@@ -58,13 +58,19 @@ final class SettingsStore: @unchecked Sendable {
             name: "lastRomanizationMode",
             defaultValue: "",
         )
-        /// Whether the on-screen TPS key panel is up while TPS is typed:
-        /// flipped by Show TPS Keyboard, kept across mode switches so the
-        /// panel comes back with TPS (desktop-core `keys::TPS_KEYBOARD_SHOWN`).
+        /// Whether the on-screen mini keyboard is up, whatever the input
+        /// mode: flipped by Show Mini Keyboard (desktop-core
+        /// `keys::TPS_KEYBOARD_SHOWN`).
         static let isTpsKeyboardShown = SettingsKey(
             name: "tpsKeyboardShown",
             defaultValue: false,
         )
+        /// Where the user dragged the mini keyboard, as shares of the free
+        /// room in ten-thousandths (negative until it is moved), and its scale
+        /// in percent (desktop-core `keys::MINI_KEYBOARD_X` / `_Y` / `_SCALE`).
+        static let miniKeyboardX = SettingsKey(name: "miniKeyboardX", defaultValue: -1)
+        static let miniKeyboardY = SettingsKey(name: "miniKeyboardY", defaultValue: -1)
+        static let miniKeyboardScale = SettingsKey(name: "miniKeyboardScale", defaultValue: 100)
         /// Whether the Telex guide is up while a romanization is typed: flipped
         /// by its shortcut, kept across mode switches so the guide comes back
         /// when TPS is left (desktop-core `keys::TELEX_GUIDE_SHOWN`).
@@ -95,6 +101,11 @@ final class SettingsStore: @unchecked Sendable {
         static let isNasalMarkerUppercaseEnabled = SettingsKey(
             name: "nasalMarkerUppercaseEnabled",
             defaultValue: EngineSettings.defaults.isNasalMarkerUppercaseEnabled,
+        )
+        /// Stored as the enum's raw value like `syllableSeparator`.
+        static let nasalMarkerCaseMode = SettingsKey(
+            name: "nasalMarkerCaseMode",
+            defaultValue: EngineSettings.defaults.nasalMarkerCaseMode,
         )
         static let isKhinsiannInHanjiEnabled = SettingsKey(
             name: "khinsiannInHanjiEnabled",
@@ -189,6 +200,19 @@ final class SettingsStore: @unchecked Sendable {
         static let isTpsAcToneEightDotEnabled = SettingsKey(
             name: "tpsAutoCorrectToneEightDotEnabled",
             defaultValue: EngineSettings.defaults.tpsAutoCorrectRules.toneEightDot,
+        )
+        /// TPS Shift-tap manual symbol conversion — desktop-core
+        /// `keys::IS_TPS_MANUAL_CONVERSION_ENABLED`, default ON.
+        static let isTpsManualConversionEnabled = SettingsKey(
+            name: "tpsManualConversionEnabled",
+            defaultValue: true,
+        )
+        /// Whether the `ㄧ` manual conversion cycle includes `ㆳ`
+        /// (`ㄧ → ㆪ → ㆳ → ㄧ` instead of `ㄧ ↔ ㆪ`) — desktop-core
+        /// `keys::IS_TPS_MANUAL_CONVERSION_INN_VARIANT_ENABLED`, default OFF.
+        static let isTpsManualConversionInnVariantEnabled = SettingsKey(
+            name: "tpsManualConversionInnVariantEnabled",
+            defaultValue: false,
         )
         static let isCustomDictEnabled = SettingsKey(
             name: "customDictEnabled",
@@ -797,17 +821,34 @@ final class SettingsStore: @unchecked Sendable {
         bool(Keys.isCandidateWindowEnabled)
     }
 
-    /// The user's wish for the TPS key panel, whatever the mode.
+    /// Whether the mini keyboard should be up, whatever the mode.
     var isTpsKeyboardShown: Bool {
         get { bool(Keys.isTpsKeyboardShown) }
         set { userDefaults.set(newValue, forKey: Keys.isTpsKeyboardShown.name) }
     }
 
-    /// Whether the TPS key panel should be up: asked for, and TPS is typed.
-    /// CROSS-PLATFORM INVARIANT — mirrors desktop-core
-    /// `SettingsDocument::is_tps_keyboard_wanted`.
-    var isTpsKeyboardWanted: Bool {
-        inputMode == .tps && isTpsKeyboardShown
+    /// Where the user left the mini keyboard and at what size. Stored in the
+    /// units of desktop-core `MiniKeyboardPlacement::store`.
+    var miniKeyboardPlacement: MiniKeyboardPlacement {
+        get {
+            func share(_ key: SettingsKey<Int>) -> CGFloat? {
+                let stored = storedInt(key) ?? key.defaultValue
+                return stored >= 0 ? min(CGFloat(stored) / 10000, 1) : nil
+            }
+            var shares: CGPoint?
+            if let x = share(Keys.miniKeyboardX), let y = share(Keys.miniKeyboardY) {
+                shares = CGPoint(x: x, y: y)
+            }
+            let percent = storedInt(Keys.miniKeyboardScale) ?? Keys.miniKeyboardScale.defaultValue
+            return MiniKeyboardPlacement(shares: shares, scale: CGFloat(percent) / 100)
+        }
+        set {
+            if let shares = newValue.shares {
+                userDefaults.set(Int((shares.x * 10000).rounded()), forKey: Keys.miniKeyboardX.name)
+                userDefaults.set(Int((shares.y * 10000).rounded()), forKey: Keys.miniKeyboardY.name)
+            }
+            userDefaults.set(Int((newValue.scale * 100).rounded()), forKey: Keys.miniKeyboardScale.name)
+        }
     }
 
     /// The user's wish for the Telex guide, whatever the mode.
@@ -924,6 +965,9 @@ final class SettingsStore: @unchecked Sendable {
             Keys.keyboardLayout.name,
             Keys.lastRomanizationMode.name,
             Keys.isTpsKeyboardShown.name,
+            Keys.miniKeyboardX.name,
+            Keys.miniKeyboardY.name,
+            Keys.miniKeyboardScale.name,
             Keys.isTelexGuideShown.name,
             Keys.toneInputScheme.name,
             Keys.isHanLoMixedEnabled.name,
@@ -946,6 +990,8 @@ final class SettingsStore: @unchecked Sendable {
             Keys.isTpsAcSyllabicNgBeforeToneEnabled.name,
             Keys.isTpsAcNasalizedDiphthongEnabled.name,
             Keys.isTpsAcToneEightDotEnabled.name,
+            Keys.isTpsManualConversionEnabled.name,
+            Keys.isTpsManualConversionInnVariantEnabled.name,
             Keys.isHanjiFirst.name,
             Keys.isOutputBothScripts.name,
             Keys.isAutoSpaceEnabled.name,
@@ -955,6 +1001,7 @@ final class SettingsStore: @unchecked Sendable {
             Keys.isLiteralRomanCandidateEnabled.name,
             Keys.syllableSeparator.name,
             Keys.isNasalMarkerUppercaseEnabled.name,
+            Keys.nasalMarkerCaseMode.name,
             Keys.isKhinsiannInHanjiEnabled.name,
         )
     }
@@ -1154,6 +1201,16 @@ final class SettingsStore: @unchecked Sendable {
     var isHanLoInWordHyphenEnabled: Bool {
         get { bool(Keys.isHanLoInWordHyphenEnabled) }
         set { userDefaults.set(newValue, forKey: Keys.isHanLoInWordHyphenEnabled.name) }
+    }
+
+    var isTpsManualConversionEnabled: Bool {
+        get { bool(Keys.isTpsManualConversionEnabled) }
+        set { userDefaults.set(newValue, forKey: Keys.isTpsManualConversionEnabled.name) }
+    }
+
+    var isTpsManualConversionInnVariantEnabled: Bool {
+        get { bool(Keys.isTpsManualConversionInnVariantEnabled) }
+        set { userDefaults.set(newValue, forKey: Keys.isTpsManualConversionInnVariantEnabled.name) }
     }
 
     /// The app UI display language tag. Read as a raw tag rather than a `DisplayLanguage` so a value

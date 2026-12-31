@@ -48,6 +48,13 @@ struct GeneralSettingsView: View {
     @AppStorage(SettingsStore.Keys.isTpsAutoCorrectEnabled.name)
     private var isTpsAutoCorrectEnabled = SettingsStore.Keys.isTpsAutoCorrectEnabled.defaultValue
 
+    @AppStorage(SettingsStore.Keys.isTpsManualConversionEnabled.name)
+    private var isTpsManualConversionEnabled = SettingsStore.Keys.isTpsManualConversionEnabled.defaultValue
+
+    @AppStorage(SettingsStore.Keys.isTpsManualConversionInnVariantEnabled.name)
+    private var isTpsManualConversionInnVariantEnabled =
+        SettingsStore.Keys.isTpsManualConversionInnVariantEnabled.defaultValue
+
     /// The STORED swap — the same key the `` ` `` shortcut flips, so the
     /// picker and the chord are one setting seen from two places. Read raw
     /// on purpose: the picker shows what is stored, and `candidateDisplayMode`
@@ -73,8 +80,8 @@ struct GeneralSettingsView: View {
 
     @AppStorage(SettingsStore.Keys.syllableSeparator.name)
     private var syllableSeparator = SettingsStore.Keys.syllableSeparator.defaultValue
-    @AppStorage(SettingsStore.Keys.isNasalMarkerUppercaseEnabled.name)
-    private var isNasalMarkerUppercaseEnabled = SettingsStore.Keys.isNasalMarkerUppercaseEnabled.defaultValue
+    @AppStorage(SettingsStore.Keys.nasalMarkerCaseMode.name)
+    private var nasalMarkerCaseMode = SettingsStore.Keys.nasalMarkerCaseMode.defaultValue
     @AppStorage(SettingsStore.Keys.isKhinsiannInHanjiEnabled.name)
     private var isKhinsiannInHanjiEnabled = SettingsStore.Keys.isKhinsiannInHanjiEnabled.defaultValue
     @AppStorage(SettingsStore.Keys.isHanLoMixedEnabled.name)
@@ -185,6 +192,21 @@ struct GeneralSettingsView: View {
                 }
                 .disabled(inputMode != .tps)
 
+                Toggle(isOn: $isTpsManualConversionEnabled) {
+                    SettingsRowLabel(titleKey: .settingsTpsManualConversion)
+                }
+                .disabled(inputMode != .tps)
+
+                if inputMode == .tps, isTpsManualConversionEnabled {
+                    Picker(selection: $isTpsManualConversionInnVariantEnabled) {
+                        Text(verbatim: "ㄧ↔ㆪ").tag(false)
+                        Text(verbatim: "ㄧ→ㆪ→ㆳ→ㄧ").tag(true)
+                    } label: {
+                        SettingsRowLabel(titleKey: .settingsTpsManualConversionInnVariant)
+                    }
+                    .padding(.leading, 16)
+                }
+
                 // S33 (USER 2026-09-08): off means no window at all — the
                 // user types romanization and Space / Return write it as
                 // typed. Directly above Show Typed Text First, which describes the
@@ -247,16 +269,15 @@ struct GeneralSettingsView: View {
                 }
 
                 // Nasal mark in POJ capitals (§53): the other setting that shapes the
-                // output's romanization — a pop-up over the stored switch, ᴺ or ⁿ.
-                Picker(selection: $isNasalMarkerUppercaseEnabled) {
-                    Text(language.string(.settingsNasalMarkerUppercaseCapital)).tag(true)
-                    Text(language.string(.settingsNasalMarkerUppercaseSmall)).tag(false)
+                // output's romanization — a three-state pop-up: ᴺ, ⁿ, or follow first n.
+                Picker(selection: $nasalMarkerCaseMode) {
+                    ForEach(NasalMarkerCaseMode.allCases, id: \.self) { mode in
+                        Text(language.string(mode.displayNameKey)).tag(mode)
+                    }
                 } label: {
                     SettingsRowLabel(
                         titleKey: .settingsNasalMarkerUppercase,
-                        selectedOptionKey: isNasalMarkerUppercaseEnabled
-                            ? .settingsNasalMarkerUppercaseCapital
-                            : .settingsNasalMarkerUppercaseSmall,
+                        selectedOptionKey: nasalMarkerCaseMode.displayNameKey,
                     )
                 }
 

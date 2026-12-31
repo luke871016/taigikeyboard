@@ -426,10 +426,6 @@ pub enum Intent {
         candidate: Option<ContinuousPick>,
         /// Literal text to append after confirming the composition.
         text: String,
-        /// Spacing for the composition written as shown.
-        auto_space_enabled: bool,
-        /// Spacing for a pick that finalizes the composition.
-        candidate_spacing_enabled: bool,
     },
     /// Abort the active composition and return to `Idle` without committing.
     Reset,
@@ -530,6 +526,12 @@ pub enum Intent {
     TpsCycle {
         /// Key-ring sequences used to cycle the glyph before the caret.
         rings: Vec<Vec<String>>,
+    },
+
+    /// Desktop / Web manual conversion of the TPS glyph before the caret.
+    TpsManualConvert {
+        /// When true, `ㄧ` cycles through `ㆳ` (`ㄧ → ㆪ → ㆳ → ㄧ`).
+        include_inn_variant: bool,
     },
     /// Composing caret — step one char inside the pending tail, one word over
     /// a converted word, or jump to the tail's start / end; see the

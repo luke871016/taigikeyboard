@@ -13,12 +13,27 @@ enum GoodTaigiCard {
 
 /// The grid's engine keys: row-major, 0–19.
 enum GoodTaigiKeys {
+    /// A literal echo can precede the first full Hanji candidate. Never substitute a shorter prefix.
+    static func punctuationChoice(_ words: [AutocompleteSuggestion], selected: Int, hanji: Bool) -> Int {
+        if selected > 0, words.indices.contains(selected) {
+            return selected
+        }
+        guard hanji, let first = words.first, first.additionalInfo["hanji"] == nil, first.additionalInfo["cellScript"] == nil,
+              let span = first.additionalInfo["consumedBytes"] else { return 0 }
+        return words.firstIndex {
+            $0.additionalInfo["hanji"] != nil && $0.additionalInfo["consumedBytes"] == span && $0.additionalInfo["cellScript"] != "roman"
+        } ?? 0
+    }
+
     static let script = 9
+    static let tone = 16
     static let shortcut = 17
-    static let space = 14
     static let emoji = 15
     static let columns = 5
     static let count = 20
+
+    /// How much text before the caret ↻ reads for the letters it repeats.
+    static let committedLookbehind = 32
 
     /// The keys that type: those between the outer columns, which hold the function keys.
     static func isCharacter(_ key: Int) -> Bool {
@@ -47,13 +62,10 @@ enum GoodTaigiKeys {
         row(i) * columns + columns - 1 - i % columns
     }
 
-    /// The flick page for a keyboard page and script, nil for one that keeps its own keys (emoji).
-    static func page(for type: Keyboard.KeyboardType, mode: InputMode) -> Taigi_Engine_GoodTaigiPage? {
-        switch type {
-        case .alphabetic: mode == .english ? .english : .taigi
-        case .numeric: .number
-        default: nil
-        }
+    /// Whether the grid takes the place of the key rows on a keyboard page and script: English, numbers and
+    /// emoji keep their own keys.
+    static func showsGrid(for type: Keyboard.KeyboardType, mode: InputMode) -> Bool {
+        type == .alphabetic && mode != .english
     }
 }
 
@@ -73,6 +85,13 @@ enum GoodTaigiKeyLabels {
     private static let gap: CGFloat = 5
     private static let captionGap: CGFloat = 2
     private static let rows = [[6, 7, 8], [5, 0, 1], [4, 3, 2]]
+
+    /// The font a label is drawn in. Huninn gives `˙` and `ˆ` no width of their own, as for a mark over
+    /// a letter, so alone they would land beside their place: the system font draws those.
+    static func fontType(for label: String, in fontType: FontType) -> FontType {
+        let font = KeyboardFonts.uiFont(for: fontType, size: 20)
+        return (label as NSString).size(withAttributes: [.font: font]).width > 0 ? fontType : .system
+    }
 
     /// Splits a side hint that names two letters (`ㆡ/ㆢ`) over two lines when no corner needs the
     /// room, so it does not shrink the tap label between the sides. A `/` alone is a key of its own.
@@ -95,7 +114,7 @@ enum GoodTaigiKeyLabels {
         let fit = min(1, inner.height / (hasHints ? tap + (isCaptioned ? 1 : 2) * hint + captionGap : tap))
         let pairTop = (size.height - (tap + hint) * fit - captionGap) / 2
         return rows.enumerated().flatMap { index, slots -> [Placement] in
-            let sizes = slots.map { ($0 == 0 ? tap : hint) * fit }
+            let sizes = slots.map { ($0 != 0 ? hint : labels[$0] == "斷" ? tap * 0.78 : tap) * fit }
             let widths = zip(slots, sizes).map { labels[$0].isEmpty ? 0 : width($0, $1) }
             // The middle label stays centred, so both sides reserve the wider one.
             let side = max(widths[0], widths[2])
@@ -154,7 +173,8 @@ struct GoodTaigiKey: View {
                             .scaledToFit()
                             .frame(width: item.frame.width * 0.85, height: item.frame.height * 0.85)
                     } else {
-                        Text(labels[item.slot]).font(KeyboardFonts.font(for: fontType, size: item.fontSize))
+                        let label = labels[item.slot]
+                        Text(label).font(KeyboardFonts.font(for: GoodTaigiKeyLabels.fontType(for: label, in: fontType), size: item.fontSize))
                     }
                 }
                 .foregroundStyle(textColor.opacity(item.slot == 0 ? 1 : 0.63))
@@ -169,7 +189,7 @@ struct GoodTaigiKey: View {
         if isImage {
             return fontSize * 1.3
         }
-        let font = KeyboardFonts.uiFont(for: fontType, size: fontSize)
+        let font = KeyboardFonts.uiFont(for: GoodTaigiKeyLabels.fontType(for: label, in: fontType), size: fontSize)
         return (label as NSString).size(withAttributes: [.font: font]).width
     }
 

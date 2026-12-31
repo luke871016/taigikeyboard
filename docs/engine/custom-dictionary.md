@@ -145,7 +145,7 @@ A custom entry is offered by the same rules as a system dictionary word (behavio
 
 ## Derived Field Generation
 
-Search keys are derived in the engine (`engine/phonetics/src/custom_search.rs` `derive_custom_search_keys`, over `derivation.rs`) whenever an entry is saved or imported, and re-derived once when a file is taken over (`rederive_search_keys_if_needed`).
+Search keys are derived in the engine (`engine/phonetics/src/custom_search.rs` `derive_custom_search_keys`, over `derivation.rs`) whenever an entry is saved or imported, and re-derived once when a file is taken over or its `user_version` is below the store's `SCHEMA_VERSION` (`rederive_search_keys_if_needed`) — raise that number with every change to the derivation. A Latin roman without a POJ-only spelling is filed under both its readings: `téng` as TL `teng` / `ㄉㄝㄥ` and as POJ `eng`, TL `ting` / `ㄉㄧㄥ`.
 
 ### Toneless key (`derive_notone`)
 1. Lowercase → base form (ⁿ / ᴺ → `nn`, `o͘` → `o`) → NFD → remove combining marks + digits + hyphens + spaces → NFC
@@ -182,7 +182,7 @@ None. A fresh install starts with an empty custom dictionary on every platform.
 
 ### The list's romanization
 
-Every platform's list shows each entry's romanization in the input mode in force, whichever spelling was saved: the platform sends `ListCustomEntries.input_mode` (and `tps_or_maps_to_er`), and the engine fills `CustomDictionaryEntry.display_roman` (`phonetics::api::custom_display_roman`). TL and TPS read a Latin spelling as TL, so a TL special final stays (`téng`); POJ reads it as POJ. English shows the saved spelling, and so does TPS for a row Bopomofo cannot spell (`iPhone`, `páh`). The edit form still starts from the saved `roman`, the filter still matches the saved spelling and the Hanji, and the Manage Dictionaries search keeps its own rendering.
+Every platform's list shows each entry's romanization in the input mode in force, whichever spelling was saved: the platform sends `ListCustomEntries.input_mode` (and `tps_or_maps_to_er`), and the engine fills `CustomDictionaryEntry.display_roman` (`phonetics::api::custom_display_roman`). TL and TPS read a Latin spelling as TL, so a TL special final stays (`téng`); POJ reads it as POJ. The candidates follow the same rule (`lexicon` `custom_candidate_roman`), so an English word that spells a POJ syllable (`chat`) reads `tsat` in TL in both. English shows the saved spelling, and so does TPS for a row Bopomofo cannot spell (`iPhone`, `páh`). The edit form still starts from the saved `roman`, the filter still matches the saved spelling and the Hanji, and the Manage Dictionaries search keeps its own rendering.
 
 A mode switch respells the rows on screen on macOS (`@AppStorage` change), Linux (the window's refresh) and Windows (the one-second settings beat); iOS and Android respell them at the page's next load.
 

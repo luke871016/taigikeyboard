@@ -201,8 +201,6 @@ export interface ExplainCandidatePiece {
   placedBy: string;
   preference: "picked" | "custom" | "rest";
   coverage: "full" | "prefix" | "abbreviation";
-  /** `0` or `1`, `CandidateSortKey`'s `space_tone`. */
-  spaceTone: number;
   context: "learned" | "bundled" | "none";
   picks: number;
   syllables: number;
@@ -301,12 +299,74 @@ export interface CaretPoint {
   left: number;
   top: number;
   lineHeight: number;
+  /** The highest the composition may sit: the title's top, above `#editor`; 0 when omitted. */
+  minTop?: number;
+}
+
+export interface HostCursor {
+  available: boolean;
+  hasSelection?: boolean;
+  charBefore: string;
+  charAfter: string;
 }
 
 export interface SurfaceEditor {
-  batch(writes: () => void): void;
+  batch(writes: () => void): string | null;
   insertText(text: string): boolean;
   deleteBefore(count: number): void;
+  cursorContext(): HostCursor;
   state(): unknown;
   snapshot(): unknown;
+}
+
+export interface PracticeReading {
+  tl: string;
+  poj: string;
+  tps: string;
+}
+
+export interface PracticeWord {
+  hanji: string;
+  readings: PracticeReading[];
+}
+
+export type PracticeScriptMode = "hanji" | "tl" | "poj" | "tps";
+
+export type PracticeCheckStatus = "empty" | "prefix" | "match" | "mismatch";
+
+export interface PracticePrompt {
+  scriptMode: PracticeScriptMode;
+  target: string;
+  hint: string;
+}
+
+export type PracticeMode = "time" | "words";
+
+export type PracticeStatus = "ready" | "running" | "finished";
+
+export interface PracticeConfig {
+  mode: PracticeMode;
+  target: number;
+}
+
+export interface PracticeHistoryItem {
+  word: PracticeWord;
+  target: string;
+  skipped: boolean;
+}
+
+export interface PracticeSnapshot {
+  status: PracticeStatus;
+  mode: PracticeMode;
+  target: number;
+  elapsedMs: number;
+  remainingMs: number | null;
+  completed: number;
+  skipped: number;
+  completedChars: number;
+  wpm: number;
+  cpm: number;
+  current: PracticeWord;
+  upcoming: PracticeWord[];
+  history: PracticeHistoryItem[];
 }

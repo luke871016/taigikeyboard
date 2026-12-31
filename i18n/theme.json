@@ -127,12 +127,12 @@
       "values": { "hanji": "放大", "tailo": "Hòng-tuā", "poj": "Hòng-tōa", "en": "Zoom", "ja": "拡大" }
     },
     "previewExpand": {
-      "comment": "Theme editor: VoiceOver / TalkBack label of the chevron that expands the collapsed live keyboard preview pinned at the bottom. 預覽 = ī-lám (dictionary).",
+      "comment": "Theme editor: VoiceOver / TalkBack label of the top bar's chevron that brings back the folded live keyboard preview pinned at the bottom. 預覽 = ī-lám (dictionary).",
       "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
       "values": { "hanji": "展開預覽", "tailo": "Tián-khui ī-lám", "poj": "Tián-khui ī-lám", "en": "Expand Preview", "ja": "プレビューを展開" }
     },
     "previewCollapse": {
-      "comment": "Theme editor: VoiceOver / TalkBack label of the chevron that collapses the live keyboard preview pinned at the bottom (frees room to scroll the settings). 預覽 = ī-lám (dictionary).",
+      "comment": "Theme editor: VoiceOver / TalkBack label of the top bar's chevron that folds away the live keyboard preview pinned at the bottom (frees room to scroll the settings). 預覽 = ī-lám (dictionary).",
       "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
       "values": { "hanji": "收合預覽", "tailo": "Siu-ha̍p ī-lám", "poj": "Siu-ha̍p ī-lám", "en": "Collapse Preview", "ja": "プレビューを折りたたむ" }
     },
@@ -180,6 +180,21 @@
       "comment": "Theme editor color-row label: what is picked on the GoodTaigi keyboard while a key is held (the wheel's center and chosen letter, the bubble, the caret and candidate marks). Untouched = blue.",
       "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
       "values": { "hanji": "滑台語選字色水", "tailo": "Kut Tâi-gí suán-jī sik-tsuí", "poj": "Kut Tâi-gí soán-jī sek-chúi", "en": "GoodTaigi Highlight", "ja": "GoodTaigi の選択色" }
+    },
+    "wheelCircle": {
+      "comment": "Theme editor choice under the Hint wheel label (layout.gridWheel), the look of the GoodTaigi wheel: a disc whose picked letter has a small circle behind it.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
+      "values": { "hanji": "圓形", "tailo": "Înn-hîng", "poj": "Îⁿ-hêng", "en": "Circle", "ja": "円形" }
+    },
+    "wheelSector": {
+      "comment": "Theme editor choice under the Hint wheel label (layout.gridWheel), the look of the GoodTaigi wheel: a disc cut in eight slices, the picked slice filled.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
+      "values": { "hanji": "扇形", "tailo": "Sìnn-hîng", "poj": "Sìⁿ-hêng", "en": "Slices", "ja": "扇形" }
+    },
+    "wheelBeads": {
+      "comment": "Theme editor choice under the Hint wheel label (layout.gridWheel), the look of the GoodTaigi wheel: one small disc per letter and no disc behind them.",
+      "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
+      "values": { "hanji": "圓粒", "tailo": "Înn-lia̍p", "poj": "Îⁿ-lia̍p", "en": "Beads", "ja": "ビーズ" }
     },
     "keyHeight": {
       "comment": "Theme editor slider label: keyboard height scale.",
@@ -232,12 +247,12 @@
       "values": { "hanji": "恢復預設設定", "tailo": "Hue-ho̍k ī-siat siat-tīng", "poj": "Hoe-ho̍k ī-siat siat-tēng", "en": "Reset to Defaults", "ja": "既定値に戻す" }
     },
     "cardMenuApply": {
-      "comment": "Custom-theme card action-menu item: apply this theme.",
+      "comment": "Theme and layout card action-menu item: apply it, as a tap on the card does.",
       "scope": { "platforms": ["android", "ios"], "surfaces": ["host"] },
       "values": { "hanji": "套用", "tailo": "Thò-iōng", "poj": "Thò-iōng", "en": "Apply", "ja": "適用" }
     },
     "cardMenuCustomize": {
-      "comment": "Built-in theme card action-menu item: ask the name of a new custom theme started from this built-in theme, then open the theme editor on it. Linux Appearance uses the same word for the custom color theme. DRAFT TL/POJ (same reading as customThemesSection's 自訂) + en/ja pending USER proofread.",
+      "comment": "Built-in theme card action-menu item: ask the name of a new custom theme started from this built-in theme, then open the theme editor on it. The same item on a built-in layout card of the mobile Layout tab. Linux Appearance uses the same word for the custom color theme. DRAFT TL/POJ (same reading as customThemesSection's 自訂) + en/ja pending USER proofread.",
       "scope": { "platforms": ["android", "ios", "linux"], "surfaces": ["host"] },
       "values": { "hanji": "自訂", "tailo": "Tsū-tīng", "poj": "Chū-tēng", "en": "Customize", "ja": "カスタマイズ" }
     },

@@ -73,8 +73,12 @@ pub fn key_path_settings() -> Vec<KeyPathSetting> {
         keys::IS_TPS_AC_SYLLABIC_NG_BEFORE_TONE_ENABLED,
         keys::IS_TPS_AC_NASALIZED_DIPHTHONG_ENABLED,
         keys::IS_TPS_AC_TONE_EIGHT_DOT_ENABLED,
+        keys::IS_TPS_MANUAL_CONVERSION_ENABLED,
+        keys::IS_TPS_MANUAL_CONVERSION_INN_VARIANT_ENABLED,
         keys::IS_CUSTOM_DICT_ENABLED,
         keys::IS_KAUTIAN_ENABLED,
+        // Whether a typed romanization key flashes its cap.
+        keys::TPS_KEYBOARD_SHOWN,
     ]
     .into_iter()
     .chain(
@@ -95,6 +99,7 @@ pub fn key_path_settings() -> Vec<KeyPathSetting> {
         KeyPathSetting::choice(keys::TONE_INPUT_SCHEME),
         KeyPathSetting::choice(keys::CANDIDATE_DISPLAY_MODE),
         KeyPathSetting::choice(keys::SYLLABLE_SEPARATOR),
+        KeyPathSetting::choice(keys::NASAL_MARKER_CASE_MODE),
     ]
     .into_iter()
     .chain(switches)
@@ -109,19 +114,24 @@ mod tests {
     /// The General pane's keys, the dictionary sources, the display mode,
     /// the custom dictionary switch, one row per composing action — each
     /// once. Not the romanization TPS returns to: only a mode switch reads
-    /// it, never a key. Nor the TPS key panel or the Telex guide, which no key
-    /// reads. Nor the keyboard layout: the Windows key translation reads it
+    /// it, never a key. Nor the mini keyboard's placement or the Telex guide,
+    /// which no key reads. Nor the keyboard layout: the Windows key translation reads it
     /// before a key reaches the shared path, and macOS sets it on IMK, not in
-    /// a snapshot.
+    /// a snapshot. Nor
+    /// `tpsDirectCandidateWindowEnabled`: only Web exposes it, and Web hands the
+    /// core its whole settings document, not this snapshot.
     #[test]
     fn the_key_path_settings_are_the_ones_the_key_path_reads() {
         let mut expected: Vec<String> = keys::GENERAL_KEYS
             .iter()
             .filter(|name| {
                 **name != keys::LAST_ROMANIZATION_MODE.name
-                    && **name != keys::TPS_KEYBOARD_SHOWN.name
+                    && **name != keys::MINI_KEYBOARD_X.name
+                    && **name != keys::MINI_KEYBOARD_Y.name
+                    && **name != keys::MINI_KEYBOARD_SCALE.name
                     && **name != keys::TELEX_GUIDE_SHOWN.name
                     && **name != keys::KEYBOARD_LAYOUT.name
+                    && **name != keys::IS_TPS_DIRECT_CANDIDATE_WINDOW_ENABLED.name
             })
             .chain(&keys::DICTIONARY_SOURCE_KEYS)
             .chain(&[
